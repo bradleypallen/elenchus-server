@@ -8,7 +8,7 @@ and applies them in order inside per-file transactions.
 
 Migration files are named `NNNN_description.sql` and start with a
 `-- version: N` header. Migrations are forward-only; reversal happens
-through restore from backup (see scripts/backup.py).
+through restore from backup (`elenchus restore`, restore.py).
 
 Usage:
 

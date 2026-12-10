@@ -172,8 +172,9 @@ The data directory (`$ELENCHUS_DATA`, default `./dialectics/`) holds:
   assessments (the base consequence relation |∼_B), the bilateral
   position [C : D], open and resolved tensions, and conversation
   history.
-- `backups/elenchus-*.tar.gz` — output of `scripts/backup.py` /
-  `POST /api/admin/backup` (see *Operations* below).
+- `backups/elenchus-*.tar.gz[.enc]` — the server's daily backup and
+  `POST /api/admin/backup`; encrypted when `ELENCHUS_BACKUP_KEY` is set
+  (see *Operations* below).
 
 Schema versions live in each file's `meta.schema_version`. The
 migration runner brings every file forward at open time; see
@@ -201,13 +202,14 @@ curl -sf http://localhost:8741/healthz
 # Audit drift between platform.duckdb and the filesystem.
 elenchus audit
 
-# Run a one-shot backup (everything → backups/elenchus-YYYYmmdd-HHMMSS.tar.gz).
-# Server must be running; this hits POST /api/admin/backup.
+# Backups: the server makes one a day on its own (09:00 UTC by default),
+# encrypted when ELENCHUS_BACKUP_KEY is set and copied to
+# ELENCHUS_BACKUP_COPY_DIR when that is. An extra one, from outside:
 python scripts/backup.py --email admin@local --password ...
 
-# Cron entry (3 AM daily, keep latest 14 archives):
-# 0 3 * * * ELENCHUS_BACKUP_EMAIL=admin@local ELENCHUS_BACKUP_PASSWORD=... \
-#           python /opt/elenchus/scripts/backup.py >> /var/log/elenchus-backup.log 2>&1
+# Check that an archive can be restored, or rebuild a data directory from it.
+elenchus restore backups/elenchus-YYYYmmdd-HHMMSS.tar.gz.enc --verify-only
+elenchus restore ARCHIVE --into /path/to/new-data-dir
 
 # Agent-driven pilot simulation — robustness check before a live study.
 # Drives researcher + participants (both conditions) + judges + export

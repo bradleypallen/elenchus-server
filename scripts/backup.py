@@ -2,9 +2,13 @@
 """
 backup.py — invoke the Elenchus admin backup endpoint over HTTP.
 
-This script is intended for cron. It does NOT open DuckDB files
-directly — DuckDB is single-writer per file, so a parallel process
-opening the same `.duckdb` would conflict with a running server.
+Since 0.15.0 the server makes its own daily backup (backup_schedule.py)
+and nothing here is needed for that. This script remains for an *extra*
+backup triggered from outside the server — before an upgrade, say.
+
+It does NOT open DuckDB files directly — DuckDB is single-writer per
+file, so a parallel process opening the same `.duckdb` would conflict
+with a running server.
 Instead, the script POSTs to `/api/admin/backup`, which runs the
 backup *inside the server process* using `EXPORT DATABASE` under the
 existing locks.

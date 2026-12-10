@@ -212,6 +212,8 @@ copy**.
 | **Dialectics** → **RESEARCH USE** with nobody opted in | *0 accounts*; **EXPORT NOW** is disabled. Tick the choice on the practice account and come back: 1 account; the export builds, downloads, and the account's dialectic shows a *records* entry under *Owner agreed to analysis* |
 | From one of your own dialectics, press **Records** in the top bar | An archive downloads: the position, the conversation, the turn log, the state events |
 | **System** → *Consistency check* | Everything registered has a file, every file is registered, and no session is held by anyone but a dialectic's owner |
+| **System** → **BACKUPS**, the morning after a day of sessions | A line for a *scheduled* backup made since those sessions; on the real site it says *encrypted* and *copied*, and nothing on the card is red |
+| **BACK UP NOW**, then read the card again | One more backup, marked *by hand*; the count kept on the server goes up by one |
 
 ## What you can't probe from the browser
 
@@ -220,7 +222,9 @@ worth asking about rather than assuming:
 
 - What happens to a participant mid-turn when the **service restarts**
   (an upgrade, a reboot).
-- A **restore** from backup, and whether the restore drill has been done.
+- A **restore** from backup (`elenchus restore`): whether the drill has
+  been done with the backup key taken from where it is kept, and how
+  long it took.
 - **Email** — on the practice site the mail provider is sandboxed, so
   invitations and reset links are not emailed to anyone but the account
   owner; the Invites tab tells you so each time. The real site will

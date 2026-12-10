@@ -92,10 +92,14 @@ SMTP_FROM=elenchus@your-institution.edu
 # ELENCHUS_MAX_OPEN_BASES=32
 # ELENCHUS_BASE_IDLE_SECONDS=900
 
-# ── Backup cron auth ──
-ELENCHUS_BACKUP_EMAIL=admin@local
-ELENCHUS_BACKUP_PASSWORD=...
-ELENCHUS_URL=http://localhost:8741
+# ── Backups (§7): the server makes one a day on its own ──
+# The key encrypts every archive. Generate it once (`openssl rand -base64
+# 36`) and KEEP A COPY OFF THE SERVER: it is what opens the copies.
+ELENCHUS_BACKUP_KEY=...
+# Storage separate from this machine that encrypted archives are copied to.
+# ELENCHUS_BACKUP_COPY_DIR=/mnt/backup-share/elenchus
+# ELENCHUS_BACKUP_AT=09:00             # daily, UTC; `off` = no schedule
+# ELENCHUS_BACKUP_RETENTION_DAYS=14
 ```
 
 ### Email via Amazon SES (the AWS path)
@@ -251,23 +255,98 @@ The response also surfaces two config sanity flags worth alerting on:
 
 ## 7. Backups
 
-`scripts/backup.py` calls `POST /api/admin/backup` over HTTP, so the
-backup runs *inside* the server process under DuckDB's locks (a
-parallel process opening the files would conflict). Daily cron:
+The server backs itself up. A task inside the server process — the only
+process that can read its own DuckDB files — makes a backup every day at
+`ELENCHUS_BACKUP_AT` (HH:MM UTC, default `09:00`; `off` = no schedule),
+and catches up after a restart if the server was down at that time. The
+admin's **BACK UP NOW** button (System tab; `POST /api/admin/backup`)
+runs the same pipeline on demand. No cron job and no stored admin
+password are needed; `scripts/backup.py` still works for an extra backup
+triggered from outside.
 
-```cron
-# /etc/cron.d/elenchus-backup  —  03:00 daily, keep 14 archives
-0 3 * * * elenchus . /etc/elenchus/elenchus.env; /home/elenchus/venv/bin/python /home/elenchus/scripts/backup.py --keep 14 >> /var/log/elenchus/backup.log 2>&1
+Each run:
+
+1. writes `$ELENCHUS_DATA/backups/elenchus-YYYYmmdd-HHMMSS.tar.gz` (the
+   time is UTC): a DuckDB `EXPORT DATABASE` dump of the platform DB and
+   of every dialectic, with a `manifest.json` saying which is which;
+2. **encrypts it** when `ELENCHUS_BACKUP_KEY` is set — the file becomes
+   `….tar.gz.enc` (AES-256-GCM in authenticated chunks, key derived with
+   scrypt; the format is written out in `backup_crypto.py`) and the plain
+   archive is removed;
+3. **deletes archives older than** `ELENCHUS_BACKUP_RETENTION_DAYS`
+   (default 14; `0` = never);
+4. **copies every encrypted archive that isn't there yet to**
+   `ELENCHUS_BACKUP_COPY_DIR` — storage separate from the machine, such as
+   a mounted share — checks each copy by SHA-256, and applies the same
+   retention there;
+5. records the run in `backup_runs`, writes one line to the log, and
+   raises an alert if anything failed.
+
+```ini
+# /etc/elenchus/elenchus.env
+ELENCHUS_BACKUP_KEY=...                  # openssl rand -base64 36 — and keep a copy OFF the server
+ELENCHUS_BACKUP_COPY_DIR=/mnt/backup-share/elenchus
+# ELENCHUS_BACKUP_AT=09:00               # UTC
+# ELENCHUS_BACKUP_RETENTION_DAYS=14
 ```
 
-Archives land in `$ELENCHUS_DATA/backups/elenchus-*.tar.gz` (DuckDB
-`EXPORT DATABASE` dumps — restorable with `IMPORT DATABASE`). Copy
-them off-box (object storage) for durability; the cron only handles
-local retention.
+Three rules are built in:
 
-**Restore** (manual, server stopped): extract an archive and
-`IMPORT DATABASE 'path/'` into a fresh DuckDB file per the export
-layout. Restoring is the rollback path — migrations are forward-only.
+- **An unencrypted archive never leaves the machine.** With a copy
+  directory and no key, nothing is copied and an alert says so.
+- **The copy directory is never created.** If the share isn't mounted the
+  copy fails — and is made at the next run that can — rather than filling
+  the local disk under the mount point. The System tab also says when
+  the "copy" is on the same filesystem as the data.
+- **The newest archive in each place is never deleted**, so a schedule
+  that has stopped can't remove the last backup.
+
+**The key.** `ELENCHUS_BACKUP_KEY` is a different secret from
+`ELENCHUS_SECRET_KEY`. Keep a copy of it somewhere that is not the server
+(a password manager): if the machine is lost, the copies on the share
+cannot be read without it. A key shorter than 20 characters is refused,
+and backups then fail loudly rather than being written unencrypted.
+
+The System tab's BACKUPS card shows all of this to an admin: the
+schedule and the next run, whether backups are encrypted, whether and
+where they are copied, the retention period, and the last few runs.
+
+What the application does not prune: tarballs you make yourself around
+an upgrade. They are whole, unencrypted copies of the data directory —
+delete them once the upgrade has settled, or they outlive the retention
+period you have promised.
+
+### Restore
+
+```bash
+# Does this key open this archive, and does everything in it load? Writes nothing.
+ELENCHUS_BACKUP_KEY=... elenchus restore ARCHIVE --verify-only
+
+# Rebuild a data directory — a new, empty one; never over live data.
+elenchus restore ARCHIVE --into /var/lib/elenchus.restored --key-file backup.key
+```
+
+`elenchus restore` runs offline, on any machine with Elenchus installed.
+It decrypts the archive if it is encrypted, loads every dump into DuckDB
+files laid out as the server expects, and prints what it restored and how
+long each phase took (also written to `restore-report.json` in the new
+directory). To put the result into service: stop the server, move the old
+data directory aside, move the restored one into its place with the
+service user as owner, start the server, and check `/healthz` and
+`elenchus audit`. Restoring is also the rollback path for an upgrade —
+migrations are forward-only.
+
+**Do the drill before the first participant, with the key taken from
+where you keep it, not from the server.** It is the only test that the
+key you hold is the key the backups were made with. Time it: the report
+has the figures.
+
+An archive can be opened without Elenchus too: decrypt it (the format is
+in `backup_crypto.py`), untar it, and `IMPORT DATABASE 'dir'` each dump;
+`manifest.json` says which file each one was. Archives made before 0.15.0
+have no manifest, and their per-dialectic dumps list a view before the
+view it reads, so a plain `IMPORT DATABASE` of one fails — `elenchus
+restore` repairs the order as it goes.
 
 ## 8. Per-study data export
 

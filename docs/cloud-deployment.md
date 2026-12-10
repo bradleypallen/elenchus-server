@@ -154,8 +154,8 @@ at a VM on any substrate (including SURF).
 - **Backups — two layers + a drill.**
   - *Block snapshots* (managed schedule, e.g. every 6–24 h, 14-day
     retention) — fast whole-volume restore.
-  - *App `EXPORT DATABASE` archives* (`scripts/backup.py`, the existing
-    cron) synced to the object store — logical, portable across DuckDB
+  - *App `EXPORT DATABASE` archives* (the server's own daily backup,
+    encrypted, since 0.15.0) synced to the object store — logical, portable across DuckDB
     versions; this is the authoritative restore for engine upgrades.
   - **Restore drill on a schedule** — an untested backup is not a backup.
     Periodically restore the latest archive into a throwaway instance and

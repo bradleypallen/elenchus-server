@@ -51,7 +51,7 @@ The [Operations Runbook](OPERATIONS.md) is the canonical procedure:
 dedicated user + venv, the environment file, `systemd` unit (graceful
 shutdown, raised file-descriptor limit, hardening), Nginx for TLS
 termination and reverse proxy (with `X-Forwarded-Proto` so secure cookies
-flow), `/healthz` monitoring, the backup cron, log rotation, per-study
+flow), `/healthz` monitoring, backups and restore, log rotation, per-study
 export, and a pre-pilot checklist. Everything stateful lives in
 `$ELENCHUS_DATA` on persistent, backed-up storage.
 
@@ -66,6 +66,8 @@ runbook):
 | `SESSION_COOKIE_SECURE` | `true` behind HTTPS |
 | `BCRYPT_ROUNDS` | password cost (12 in production) |
 | `ELENCHUS_SECRET_KEY` | master key to encrypt the admin-set API key at rest (so a UI-set key survives restarts) |
+| `ELENCHUS_BACKUP_KEY` | encrypts every backup archive; keep a copy off the server ([Operations Runbook §7](OPERATIONS.md)) |
+| `ELENCHUS_BACKUP_COPY_DIR` | storage separate from the server that encrypted backups are copied to |
 | `ELENCHUS_ENABLE_PHASE_B` | **leave unset** for the Sloan Foundation-funded study |
 
 ## Managed cloud

@@ -62,7 +62,7 @@ import os
 import shutil
 import tarfile
 
-from . import study_enrolment, study_text, text_judging, turn_log
+from . import duckdb_dump, study_enrolment, study_text, text_judging, turn_log
 from .db import get_registry
 from .db import platform as pdb
 from .integrity import compute_base_integrity
@@ -104,10 +104,6 @@ def _versions(con) -> dict:
         # family. Each turn carries its own; this is the "frozen as" line.
         "prompts": prompts.versions(),
     }
-
-
-def _safe_sql_literal(path: str) -> str:
-    return path.replace("'", "''")
 
 
 def _json_default(obj):
@@ -548,6 +544,7 @@ def _export_base(state, dest: str, sid: int, pseudonyms: dict) -> None:
     # Consistent MVCC snapshot of the per-base DB (same mechanism as
     # backup.py). Numeric ids inside are unlinkable without
     # platform.actors, which is not exported.
+    # `export_database` also puts schema.sql in an order IMPORT DATABASE
+    # can load: as DuckDB writes it, a view precedes the view it reads.
     base_dump = os.path.join(dest, "base")
-    os.makedirs(base_dump, exist_ok=True)
-    state.base.con.execute(f"EXPORT DATABASE '{_safe_sql_literal(base_dump)}'")
+    duckdb_dump.export_database(state.base.con, base_dump)
