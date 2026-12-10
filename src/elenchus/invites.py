@@ -17,7 +17,7 @@ from datetime import UTC, datetime, timedelta
 
 from fastapi import HTTPException
 
-from . import auth, email_service
+from . import audit_log, auth, email_service
 from .db import get_registry
 from .db import platform as pdb
 
@@ -195,6 +195,7 @@ def signup_with_invite(
 
         session_token = auth.generate_token()
         pdb.create_auth_session(con, token=session_token, actor_id=actor_id)
+        audit_log.record_login(con, actor_id=actor_id, method="signup")
 
     logger.info(
         "Signup via invite: actor_id=%d, role=%s, email=%s", actor_id, invite["role"], email

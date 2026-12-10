@@ -323,7 +323,10 @@ This writes two things:
 export made for it, newest first. The archive is a link any researcher can
 download (`GET /api/admin/study/{id}/exports/{name}`). The pseudonym map
 is a **separate link that only an admin sees** (`…/{name}/pseudonyms`); it
-asks before downloading and each download is logged at warning level.
+asks before downloading. Making an export, each download of an archive,
+each download of the pseudonym map and each opening of the roster (where
+names sit beside codes) is entered in the **audit log** — the System
+tab, [The audit log](administration.md#the-audit-log).
 Exports also stay on the server, under `{data_dir}/exports/`. Individual
 session failures are recorded in the manifest, not fatal.
 

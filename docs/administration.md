@@ -429,7 +429,10 @@ to the server (`GET /api/admin/system`):
   now**. Backups stay on the server: they guard against a mistake or a bad
   upgrade, not against losing the server. Copying them elsewhere, and
   restoring one, are [server tasks](OPERATIONS.md).
-- **Consistency check** — the audit below, run on demand, reported as
+- **Audit log** — who signed in, made or downloaded an export, downloaded
+  a key from codes to names, opened a study's participant list, or
+  uploaded a file, and when. See [The audit log](#the-audit-log).
+- **Consistency check** — the drift check below, run on demand, reported as
   "everything matches" or the list to pass to whoever maintains the server.
 
 **A failed email is never silent.** Every message goes through
@@ -457,6 +460,45 @@ When the server can't send email, the sign-in page's *forgot password?* and
 *email me a login link* say so and point people to an admin — instead of
 promising a message that never arrives. Reset a password from the **Users**
 tab and send the one-time link yourself.
+
+## The audit log
+
+A study's data management plan will usually promise that sign-ins,
+exports, views of the key from codes to names, and uploads are logged
+with user and time. The **Audit log** card on the System tab is that log
+(`GET /api/admin/audit-log`, admins only). An entry is made when someone:
+
+| does this | it reads |
+|---|---|
+| signs in — a password, an emailed link, a new account, a participant link | *signed in*, and how |
+| makes a study export or a research export | *made an export*: the file, how much it holds, its SHA-256 |
+| downloads one of those archives | *downloaded an export*: the file |
+| downloads a names key (a study's, or a research export's) | *downloaded the key from codes to names* |
+| opens a study's participant list, where names sit beside codes | *looked at the participant register* — once an hour per person and study |
+| uploads a file (today: a provider usage report) | *uploaded a file* |
+
+Each entry carries the person's name and role **as they were at the
+time**, so the log still reads correctly after an account is renamed or
+closed. Filter it by kind, page back with *Show older*, and take the
+whole of it with *Download JSON* — for a data steward, say.
+
+Things to know:
+
+- **Nothing changes an entry.** There is no edit, no delete and no
+  clearing, in the interface or behind it.
+- **No entry, no file.** If the log cannot be written, the export is not
+  made and the download is not served. A sign-in is the one exception:
+  it goes ahead, and a `high` alert (`audit_log.write_failed`) says the
+  log has a fault — otherwise the fault would lock out the person who
+  has to see it.
+- **A session made on the server itself** — by a script, with no sign-in
+  page — is in the log as exactly that.
+- The log is in the database, so it is in every backup. It is not in any
+  export.
+- Looks at someone else's dialectic are a different log, with the reason
+  given each time ([Content access](#what-an-admin-can-and-cannot-see));
+  backups have their own list on the Backups card.
+- Sign-ins before release 0.16.0 are not in it.
 
 ## Integrity and audit
 
@@ -577,6 +619,7 @@ All routes require `require_admin` unless marked *(researcher)*.
 | `GET /api/admin/integrity` · `/{base_id}` | Per-base integrity summary / detail |
 | `GET /api/admin/audit` | Platform ↔ filesystem drift |
 | `GET /api/admin/system` | System tab: release, AI/email configuration (no secrets), disk, backups, recent alerts |
+| `GET /api/admin/audit-log?group=&limit=&before_id=` | The audit log: sign-ins, exports, views of the key, uploads (`group` = `logins` / `exports` / `key_views` / `uploads`) |
 | `POST /api/admin/backup` · `GET` | Run a backup / list archives |
 | `PUT`/`GET /api/admin/study/{study_id}/config` *(researcher)* | Set up / read a study (topics, session gap, task length) |
 | `GET /api/admin/study/{study_id}/exports` · `…/{name}` *(researcher)* | List a study's exports / download an archive |
