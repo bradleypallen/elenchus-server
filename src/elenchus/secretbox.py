@@ -23,10 +23,43 @@ from __future__ import annotations
 import base64
 import hashlib
 import os
+import re
 
 from cryptography.fernet import Fernet, InvalidToken
 
 _ENV_VAR = "ELENCHUS_SECRET_KEY"
+
+# `$(openssl rand -base64 36)` or the same in backticks: the text of a
+# command, where its output was meant.
+_UNEXPANDED = re.compile(r"\$\(.*\)|`.*`", re.DOTALL)
+
+
+def looks_unexpanded(value: str) -> bool:
+    """True when a secret is the *text* of a shell command substitution.
+
+    An env file is not a shell script: systemd's ``EnvironmentFile=`` (and a
+    quoted heredoc) keep ``$(openssl rand -base64 36)`` as those 26
+    characters, so a key written that way is a string anyone can read in the
+    documentation it was copied from. A generated key is base64 and can
+    never have this shape, so the check has no false alarm to weigh.
+    """
+    return bool(_UNEXPANDED.fullmatch((value or "").strip()))
+
+
+def key_problem() -> str | None:
+    """What is wrong with the configured master key, None when nothing is
+    (or when there is none — that is a supported way to run). Never the
+    key itself."""
+    if looks_unexpanded(os.environ.get(_ENV_VAR, "")):
+        return (
+            f"{_ENV_VAR} is the text of a command, not its output — the env "
+            "file is not a shell script, so the command was never run. The "
+            "stored LLM API key is encrypted with a string that is not secret. "
+            "Generate a key (`openssl rand -base64 36`), put the result itself "
+            "in the env file, restart, and enter the LLM API key again in the "
+            "settings."
+        )
+    return None
 
 
 def _fernet() -> Fernet | None:

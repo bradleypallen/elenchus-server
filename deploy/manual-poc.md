@@ -47,17 +47,42 @@ ELENCHUS_MODEL=claude-sonnet-4-6
 PORT=8741
 SESSION_COOKIE_SECURE=true
 BCRYPT_ROUNDS=12
-# Master key so an admin can set/rotate the LLM API key from the UI and
-# have it persist (encrypted) across restarts. Generate once:
-ELENCHUS_SECRET_KEY=$(openssl rand -base64 36)
 ENV
+# Master key so an admin can set/rotate the LLM API key from the UI and
+# have it persist (encrypted) across restarts. Generated once, here, by a
+# command of its own: the block above is quoted (<<'ENV'), so a $(...)
+# inside it is written to the file as those characters and never run.
+echo "ELENCHUS_SECRET_KEY=$(openssl rand -base64 36)" | sudo tee -a /etc/elenchus/elenchus.env >/dev/null
 sudo sed -i "s|sk-ant-REPLACE_ME|<your real key>|" /etc/elenchus/elenchus.env
 sudo chgrp elenchus /etc/elenchus/elenchus.env && sudo chmod 640 /etc/elenchus/elenchus.env
+# No value may be the text of a command. This must print "keys ok":
+sudo grep -Eq '=(\$\(|`)' /etc/elenchus/elenchus.env && echo "STOP: a value is a command, not its output" || echo "keys ok"
 
 # bootstrap the admin BEFORE starting the server (single-writer)
 sudo -u elenchus env ELENCHUS_DATA=/var/lib/elenchus BCRYPT_ROUNDS=12 \
   ELENCHUS_ADMIN_PASSWORD='<choose-a-password>' \
   /opt/elenchus/venv/bin/elenchus admin create --email admin@local --name "PoC Admin"
+```
+
+Until 0.14.3 this block had the `ELENCHUS_SECRET_KEY=$(openssl …)` line
+*inside* the quoted heredoc, which writes the command's text as the key. A
+box set up from it should be checked with the `grep` above; from 0.15.0 the
+server logs an ERROR at startup and raises an alert when its master key has
+that shape. To replace such a key: write a generated one in its place,
+restart, and enter the LLM API key again in the settings (the stored copy
+was encrypted with the old string and can no longer be read).
+
+**Backups.** From 0.15.0 the server makes a backup every day on its own
+([`OPERATIONS.md` §7](../docs/OPERATIONS.md)). Without a backup key the
+archives are plain and stay on the box, which is all a throwaway box with
+synthetic data needs. To encrypt them, generate the key the same way —
+and **keep a copy somewhere that is not this box**, because it is what
+opens the archives:
+
+```bash
+BK=$(openssl rand -base64 36)
+echo "ELENCHUS_BACKUP_KEY=$BK" | sudo tee -a /etc/elenchus/elenchus.env >/dev/null
+echo "Backup key — store it off this server now: $BK"; unset BK
 ```
 
 systemd unit (condensed from OPERATIONS.md §4):

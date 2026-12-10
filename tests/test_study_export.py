@@ -248,6 +248,27 @@ class TestExportStudy:
         assert has("base/schema.sql")
         assert has("base/load.sql")
 
+    def test_the_per_base_dump_loads_with_stock_duckdb(self, tmp_path):
+        """As DuckDB writes it, the dump lists a view before the view it
+        reads and `IMPORT DATABASE` fails; the export repairs the order
+        (`duckdb_dump.export_database`)."""
+        import tarfile
+
+        import duckdb
+
+        _seed_study()
+        result = export_study("PILOT", output_dir=str(tmp_path / "out"))
+        with tarfile.open(result["archive"]) as tar:
+            tar.extractall(tmp_path / "x", filter="data")
+        (schema,) = (tmp_path / "x").rglob("base/schema.sql")
+        con = duckdb.connect(str(tmp_path / "back.duckdb"))
+        try:
+            con.execute(f"IMPORT DATABASE '{schema.parent}'")
+            assert con.execute("SELECT COUNT(*) FROM base_sequents").fetchone()[0] >= 0
+            assert con.execute("SELECT COUNT(*) FROM turn_log").fetchone()[0] >= 0
+        finally:
+            con.close()
+
     def test_session_directory_named_by_pseudonym_and_condition(self, tmp_path):
         _seed_study()
         result = export_study("PILOT", output_dir=str(tmp_path))

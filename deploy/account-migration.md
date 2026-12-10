@@ -97,9 +97,10 @@ exists. In the commands, `--profile elenchus` is the **new** account and
     (`curl -s https://poc.elenchus.chat/healthz` → `version`):
     `pip install "elenchus==X.Y.Z"` (if PyPI doesn't have that version
     yet, its "Release" workflow run is still waiting for approval);
-  - leave `ELENCHUS_API_KEY` **empty** and let
-    `ELENCHUS_SECRET_KEY=$(openssl rand -base64 36)` generate a **fresh**
-    master key;
+  - leave `ELENCHUS_API_KEY` **empty** and let the recipe's
+    `echo "ELENCHUS_SECRET_KEY=$(openssl rand -base64 36)" | sudo tee -a …`
+    line generate a **fresh** master key (run it as a command — pasted
+    into the env file itself, `$(…)` is kept as text and is no key);
   - **skip** `elenchus admin create` — the accounts arrive with the data;
   - add `Environment=TZ=UTC` to the systemd unit
     ([OPERATIONS.md §4](../docs/OPERATIONS.md) explains why);

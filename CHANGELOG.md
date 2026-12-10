@@ -5,6 +5,81 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Added
+
+- **The server backs itself up every day.** A task inside the server
+  (`backup_schedule.py`) makes a backup at `ELENCHUS_BACKUP_AT` (HH:MM UTC,
+  default `09:00`; `off` = none) and catches up after a restart if the
+  server was down at that time. It needs no cron job and no stored admin
+  password. Whether today's backup is still owed is decided from the new
+  `backup_runs` table (platform migration `0027`), which records every
+  run, by schedule or by hand, finished or failed. A failed scheduled
+  backup is retried hourly, three times at most, and each failure raises
+  an alert.
+- **Encrypted backups.** With `ELENCHUS_BACKUP_KEY` set, every archive is
+  written as `….tar.gz.enc` (AES-256-GCM in authenticated chunks, key
+  derived with scrypt; the format is documented in `backup_crypto.py`) and
+  the plain archive is removed. A key that is set but shorter than 20
+  characters makes backups fail rather than fall back to plain. The key
+  must also be kept somewhere other than the server.
+- **A copy off the machine.** `ELENCHUS_BACKUP_COPY_DIR` names a directory
+  on other storage; after every run each encrypted archive that isn't
+  there yet is copied and checked by SHA-256, so a day the storage was
+  unreachable heals at the next run. An unencrypted archive is never
+  copied, and the directory is never created (an unmounted share fails
+  instead of filling the local disk).
+- **Retention by age, in both places.** Archives older than
+  `ELENCHUS_BACKUP_RETENTION_DAYS` (default 14; `0` = for ever) are deleted
+  after every run; the newest is always kept.
+- **`elenchus restore`.** `elenchus restore ARCHIVE --into DIR` rebuilds a
+  data directory from an archive (decrypting it with `ELENCHUS_BACKUP_KEY`
+  or `--key-file`), never over existing data, and reports how long each
+  phase took; `--verify-only` loads everything in memory and writes
+  nothing. `tests/test_restore.py` is the round trip.
+- **The System tab's BACKUPS card** shows the schedule and the next run,
+  whether backups are encrypted, whether and where they are copied, the
+  retention period and the last runs. New alerts: `backup.failed`,
+  `backup.partial`, `backup.copy_failed`, `backup.copy_refused`,
+  `backup.copy_same_disk`.
+- **A key that is the text of a command is caught.** An env file is not a
+  shell script, so `ELENCHUS_SECRET_KEY=$(openssl rand -base64 36)` in one
+  makes those characters the key. A backup key of that shape is refused
+  (the backup fails, as for a key that is too short); for the master key
+  the server logs an ERROR at startup and raises the alert
+  `secret_key.unexpanded`, and keeps running.
+
+### Changed
+
+- `POST /api/admin/backup` runs the same pipeline as the schedule. Without
+  `keep` it applies the age rule instead of keeping the 14 newest; it
+  returns 409 while another backup is running and 500 with a message when
+  the backup fails. Its response also carries `encrypted`, `copy` and
+  `outcome`.
+- Archive names carry UTC, and an archive holds a `manifest.json`; each
+  dialectic's dump is under its file path (`bases/{owner}/{file stem}/`),
+  no longer under its name.
+
+### Fixed
+
+- **A per-dialectic dump could not be loaded back.** DuckDB writes a
+  dump's views in alphabetical order, and `base_sequents` reads
+  `current_assessments`, so `IMPORT DATABASE` failed on every dialectic's
+  dump — in backups, in the study export's `base/` directory and in
+  records archives. Nothing had ever tried to load one. Dumps are now
+  written in an order that loads (`duckdb_dump.py`), and `elenchus restore`
+  repairs older archives as it reads them.
+- **A dialectic's name could steer where a backup wrote.** The dump
+  directory was built from the name as typed, so a dialectic named
+  `../../x` or `/tmp/x` made the backup write its dump outside the backup
+  directory. The layout no longer uses names.
+- A backup now dumps each dialectic under that dialectic's lock and
+  through its own cursor, so it cannot start inside a turn's transaction.
+- **The by-hand setup recipe wrote a command as the master key.**
+  `deploy/manual-poc.md` had `ELENCHUS_SECRET_KEY=$(openssl rand -base64
+  36)` inside a quoted heredoc, which writes the text and never runs it.
+  The recipe now generates the key with a command of its own and checks
+  the file. (The running instance was checked: its key is a generated one.)
+
 ## [0.14.3] — 2026-11-07
 
 ### Changed

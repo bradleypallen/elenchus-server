@@ -4896,8 +4896,11 @@ function AdminSystemTab({ fs }) {
     setBusy(true); setNote(null); setError(null);
     try {
       const r = await api('/api/admin/backup', { method: 'POST', body: JSON.stringify({}) });
-      setNote(`Backup made: every account and study, and ${r.bases_dumped.length} dialectic${r.bases_dumped.length === 1 ? '' : 's'}`
-              + (r.bases_failed.length ? ` — ${r.bases_failed.length} dialectic(s) FAILED to back up` : '') + '.');
+      const copied = { copied: ' It was copied off the server.', up_to_date: ' The copy off the server was already up to date.',
+                       failed: ' It could NOT be copied off the server; see the alerts.',
+                       refused_unencrypted: ' It was NOT copied off the server, because it is not encrypted.' }[r.copy && r.copy.outcome] || '';
+      setNote(`Backup made${r.encrypted ? ' and encrypted' : ''}: every account and study, and ${r.bases_dumped.length} dialectic${r.bases_dumped.length === 1 ? '' : 's'}`
+              + (r.bases_failed.length ? ` — ${r.bases_failed.length} dialectic(s) FAILED to back up` : '') + '.' + copied);
       await load();
     } catch (e) { setError(e.message); }
     setBusy(false);
@@ -4930,6 +4933,10 @@ function AdminSystemTab({ fs }) {
 
   const lastBackup = sys.backups[0];
   const backupAgeDays = lastBackup ? (Date.now() - new Date(lastBackup.modified_utc).getTime()) / 86400000 : null;
+  const bk = sys.backup;
+  const runWord = { ok: 'made', partial: 'made, with dialectics missing', failed: 'FAILED' };
+  const copyWord = { copied: 'copied', up_to_date: 'copy up to date', failed: 'COPY FAILED',
+                     refused_unencrypted: 'not copied (not encrypted)', not_configured: '' };
   // `registered_with_file` is the healthy case; only these are drift.
   const auditProblems = audit ? [
     ['registered_missing_file', audit.registered_missing_file],
@@ -5060,9 +5067,59 @@ function AdminSystemTab({ fs }) {
               {ok(backupAgeDays < 2, backupAgeDays < 1 ? 'less than a day old' : 'a day old', `${Math.floor(backupAgeDays)} days old`)}.
             </div>}
         <div style={{ ...note_, marginTop: 8 }}>
-          A backup is a snapshot of every account, study and dialectic. Take one before and after each day of sessions.
-          Backups stay <b>on the server</b>: they protect against a mistake or a bad upgrade, not against losing the
-          server itself — copying them elsewhere, and restoring one, needs access to the server.
+          <b>Schedule.</b>{' '}
+          {!bk.schedule.enabled
+            ? <span style={{ color: 'var(--deny)' }}>There is none: a backup is made only when someone presses BACK UP NOW.</span>
+            : <span>The server backs itself up every day at {bk.schedule.at_utc} UTC.{' '}
+                {bk.schedule.overdue
+                  ? <span style={{ color: 'var(--deny)' }}>The latest scheduled backup has not been made — look at the alerts.</span>
+                  : bk.schedule.due_now
+                    ? <span>Today's is due and will be made within a few minutes.</span>
+                    : <span>Next: {when(bk.schedule.next_utc)}.</span>}</span>}
+        </div>
+        <div style={{ ...note_, marginTop: 4 }}>
+          <b>Encryption.</b>{' '}
+          {bk.key.problem
+            ? <span style={{ color: 'var(--deny)' }}>Backups are failing: {bk.key.problem}</span>
+            : ok(bk.key.configured, 'Each backup is encrypted with the backup key.',
+                 'Backups are NOT encrypted: the server has no backup key.')}
+        </div>
+        <div style={{ ...note_, marginTop: 4 }}>
+          <b>Copy off the server.</b>{' '}
+          {!bk.copy.configured
+            ? <span style={{ color: 'var(--deny)' }}>None. Backups stay on the server and would be lost with it.</span>
+            : !bk.copy.reachable
+              ? <span style={{ color: 'var(--deny)' }}>The place for copies (<span style={{ fontFamily: 'var(--mono)' }}>{bk.copy.dir}</span>) cannot be reached.</span>
+              : <span>{bk.copy.archives} kept in <span style={{ fontFamily: 'var(--mono)' }}>{bk.copy.dir}</span>
+                  {bk.copy.newest ? <span>, newest {when(bk.copy.newest_utc)}</span> : <span style={{ color: 'var(--deny)' }}> — nothing has been copied yet</span>}.
+                  {bk.copy.separate === false && <span style={{ color: 'var(--tension)' }}> That place is on the server's own disk.</span>}</span>}
+        </div>
+        <div style={{ ...note_, marginTop: 4 }}>
+          <b>How long they are kept.</b>{' '}
+          {bk.retention_days > 0
+            ? <span>A backup is deleted when it is {bk.retention_days} days old, on the server and in the copy. The newest is always kept.</span>
+            : <span>Backups are never deleted.</span>}
+        </div>
+        {bk.runs.length > 0 &&
+          <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: fs(11), marginTop: 10 }}>
+            <tbody>{bk.runs.slice(0, 5).map(r => (
+              <tr key={r.id} style={{ borderTop: '1px solid var(--border)' }}>
+                <td style={{ ...td, whiteSpace: 'nowrap', color: 'var(--text-muted)' }}>{when(r.started_at)}</td>
+                <td style={td}>{r.run_kind === 'scheduled' ? 'scheduled' : 'by hand'}</td>
+                <td style={{ ...td, color: r.outcome === 'ok' ? 'var(--text)' : 'var(--deny)' }}>
+                  {runWord[r.outcome] || r.outcome}{r.outcome !== 'failed' && (r.encrypted ? ', encrypted' : ', not encrypted')}
+                  {r.error ? <span> — {r.error}</span> : null}
+                </td>
+                <td style={{ ...td, color: (r.copy_outcome === 'failed' || r.copy_outcome === 'refused_unencrypted') ? 'var(--deny)' : 'var(--text-muted)' }}>
+                  {copyWord[r.copy_outcome] || ''}
+                </td>
+              </tr>))}</tbody>
+          </table>}
+        <div style={{ ...note_, marginTop: 8 }}>
+          A backup is a snapshot of every account, study and dialectic. It protects against a mistake, a bad upgrade
+          and, once it is copied off the server, the loss of the server itself. Setting the backup key or the place for
+          copies, and restoring a backup, need access to the server — and restoring an encrypted backup needs the
+          backup key, which must be kept somewhere other than the server.
           The study <i>export</i> (Study tab) is what you download to keep the research data.
         </div>
         {note && <div style={{ ...note_, color: 'var(--commit)', marginTop: 8 }}>{note}</div>}

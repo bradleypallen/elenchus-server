@@ -25,6 +25,10 @@ elenchus migrate-legacy [--admin-email admin@local] [--create-admin]
 # Cross-check platform DB ↔ filesystem
 elenchus audit
 
+# Check that a backup can be restored / rebuild a data directory from one
+elenchus restore ARCHIVE --verify-only
+elenchus restore ARCHIVE --into NEW_EMPTY_DIR [--key-file FILE]
+
 # Run CLI REPL (in-memory) — bypasses platform DB
 elenchus-cli --name "Topic"
 
@@ -58,6 +62,18 @@ pytest -v
   encrypt the admin-set LLM API key at rest in `platform_settings` (see
   `secretbox.py`). Unset = the UI-set key is held in memory only and lost
   on restart; non-secret settings (model/endpoint) persist either way.
+- `ELENCHUS_BACKUP_KEY` — encrypts every backup archive (`backup_crypto.py`;
+  any long random string, ≥ 20 characters — a shorter one makes backups
+  **fail**, never fall back to plain). Unset = archives are plain and stay
+  on the machine. A different secret from `ELENCHUS_SECRET_KEY`, and it
+  must also be kept **off the server**: it is what opens the copies.
+- `ELENCHUS_BACKUP_AT` — daily time of the scheduled backup, `HH:MM` **UTC**
+  (default `09:00`); `off` = no schedule. See "Backups".
+- `ELENCHUS_BACKUP_COPY_DIR` — a directory on storage separate from the
+  machine (a mounted share) that **encrypted** archives are copied to.
+  Never created by the server; a plain archive is never copied there.
+- `ELENCHUS_BACKUP_RETENTION_DAYS` — days an archive is kept, locally and
+  in the copy (default `14`; `0` = for ever; the newest is always kept).
 - `ELENCHUS_ENABLE_PHASE_B` — opt in to the theory-articulation speech acts
   (`ASSERT_IMPLICATION` / `INTRODUCE_BEARER` / `RETRACT_IMPLICATION`).
   **Off by default** so the live message route matches the Sloan proposal's
@@ -112,6 +128,8 @@ src/elenchus/
 │       ↓
 │   migrations/{platform,base}/*.sql
 ├── audit.py · backup.py · legacy.py           (operational tools)
+├── backup_crypto.py · backup_schedule.py       (the encrypted archive format; the daily run)
+├── restore.py · duckdb_dump.py                 (`elenchus restore`; dumps that load again)
 ├── turn_log.py                                 (append-only research capture)
 ├── content_access.py                           (an admin's read-only, reasoned, logged view of a dialectic)
 ├── notice.py · research_export.py              (the versioned notice + research-use choice; the opted-in export)
@@ -139,7 +157,7 @@ src/elenchus/
 
 6. **server.py** — FastAPI app. Routes under `/api/auth`, `/api/admin`, `/api/sessions` (primary, session-keyed) and `/api/dialectics` (retained name-keyed alias for the study-participant flow + back-compat). Each `/api/sessions/{id}/*` route resolves `session_id → base` via `_resolve_session_base(id, actor)` and delegates to the name-keyed handler; both return 404 (not 403) for non-owners to avoid leaking that a name/session exists — **and an admin is a non-owner like any other** (see Content Access). See `docs/session-api-migration.md`.
 
-7. **audit.py / backup.py / legacy.py** — Operational tooling. `backup.py` uses DuckDB `EXPORT DATABASE` under the platform lock and per-base MVCC. `audit.py` reports drift between platform DB, the filesystem, and per-base actor refs. `legacy.py` powers `elenchus migrate-legacy`.
+7. **audit.py / backup.py / legacy.py** — Operational tooling. `backup.py` is the whole backup pipeline (snapshot → encrypt → retention → copy off the machine → record; see "Backups"), with `backup_crypto.py`, `backup_schedule.py`, `restore.py` and `duckdb_dump.py` beside it. `audit.py` reports drift between platform DB, the filesystem, and per-base actor refs. `legacy.py` powers `elenchus migrate-legacy`.
 
 8. **migrations/runner.py + migrations/{platform,base}/*.sql** — Numbered, forward-only SQL migrations with `-- version: N` headers. Platform migrations run at FastAPI lifespan startup; per-base migrations run on `MaterialBase.open` / `MaterialBase.create`. See `migrations/README.md` for the workflow.
 
@@ -182,9 +200,9 @@ The Elenchus opponent prompt includes (`elenchus/2026-10-07`):
 
 The data directory (`$ELENCHUS_DATA`, default `./dialectics/`) holds:
 
-- `platform.duckdb` — `actors`, `auth_sessions`, `magic_links`, `invites`, `bases`, `sessions`, `usage`, `platform_settings`, `meta` (schema version), plus the study tables. Held open by the registry for the server's lifetime.
+- `platform.duckdb` — `actors`, `auth_sessions`, `magic_links`, `invites`, `bases`, `sessions`, `usage`, `platform_settings`, `backup_runs`, `meta` (schema version), plus the study tables. Held open by the registry for the server's lifetime.
 - `bases/{actor_id}/{name}.duckdb` — one per dialectic, owned by `actor_id`. Tables: `meta`, `atoms`, `assessments`, `positions`, `tensions`, `conversation`, `cases`, plus the append-only capture tables `turn_log` and `state_events` (see Research Capture). Sets are serialized as sorted comma-separated strings (with `\x1e` for new entries). The `base_sequents` view computes the active consequence relation from `current_assessments` (which filters on `status='active'`).
-- `backups/elenchus-*.tar.gz` — `EXPORT DATABASE` snapshots, one tar per run.
+- `backups/elenchus-{YYYYmmdd-HHMMSS}.tar.gz[.enc]` — one archive per backup run (UTC in the name; `.enc` when `ELENCHUS_BACKUP_KEY` is set): `EXPORT DATABASE` dumps of the platform DB and every base, plus `manifest.json`. See "Backups".
 
 Cross-DB integrity (per-base `contributor_id` / `actor_id` referencing `platform.actors`) is enforced at the application layer; DuckDB does not honor FKs across files. `elenchus audit` reports drift.
 
@@ -231,7 +249,7 @@ Each participant does two sessions — one per condition, a different topic each
 
 ## Self-Serve Operation
 
-The person running a study is an admin with **no shell on the server**, so anything they need day to day must be in the dashboard; when adding a feature, ask whether it leaves them needing SSH. What exists for that: a study's own task length (`study_configs.task_minutes`, platform migration `0015`; NULL = `ELENCHUS_TASK_MINUTES`; read at session time via `_task_minutes(study_id)`, changes logged with the old value); export **downloads** (`GET /api/admin/study/{id}/exports[/{name}]`, researcher; `…/{name}/pseudonyms`, **admin only**, logged at WARNING — a file is served only if `_study_exports(study_id)` lists it, the requested name is never joined into a path); the **System tab** (`GET /api/admin/system`: release, LLM/email configuration without secrets, disk, server time zone, backups with *Back up now*, the consistency check, and recent alerts); **stored alerts** (`alerting.DatabaseAlertChannel`, always on beside the console channel, platform migration `0016`, newest `ALERT_HISTORY_ROWS` kept — it must never raise and must work with or without the platform lock held); **email that never fails silently** (every template goes through `email_service.deliver`, which records the last outcome for the System tab and dispatches `email.send_failed` — a category `EmailAlertChannel` refuses to email, or it would loop; `invites.issue_invite_with_outcome` returns `emailed` True / False / None and the Invites tab says so); and `/healthz` `email_enabled`, which the sign-in page uses to say that reset/login links can't be emailed instead of pretending. What still needs the server: upgrades, restores, copying backups off the box, configuring SMTP, the clock. The runbook (`docs/study-runbook.md`) has an admin track and a practice run that needs nobody's help — **`tests/test_practice_run.py` walks that run step by step from a bare admin account, so change the two together**; `docs/judge-guide.md` is what gets sent to the panel — keep its rubric wording in step with `text_judging.py` (bump `RUBRIC_VERSION` there, then update the guide). `docs/robustness-probes.md` is the tester's checklist for the person running the study (browser only, no shell): every *expect* in it is a claim about behaviour, so a change that alters one must update the page.
+The person running a study is an admin with **no shell on the server**, so anything they need day to day must be in the dashboard; when adding a feature, ask whether it leaves them needing SSH. What exists for that: a study's own task length (`study_configs.task_minutes`, platform migration `0015`; NULL = `ELENCHUS_TASK_MINUTES`; read at session time via `_task_minutes(study_id)`, changes logged with the old value); export **downloads** (`GET /api/admin/study/{id}/exports[/{name}]`, researcher; `…/{name}/pseudonyms`, **admin only**, logged at WARNING — a file is served only if `_study_exports(study_id)` lists it, the requested name is never joined into a path); the **System tab** (`GET /api/admin/system`: release, LLM/email configuration without secrets, disk, server time zone, backups — schedule, encryption, the copy off the machine, retention and recent runs, with *Back up now* — the consistency check, and recent alerts); **stored alerts** (`alerting.DatabaseAlertChannel`, always on beside the console channel, platform migration `0016`, newest `ALERT_HISTORY_ROWS` kept — it must never raise and must work with or without the platform lock held); **email that never fails silently** (every template goes through `email_service.deliver`, which records the last outcome for the System tab and dispatches `email.send_failed` — a category `EmailAlertChannel` refuses to email, or it would loop; `invites.issue_invite_with_outcome` returns `emailed` True / False / None and the Invites tab says so); and `/healthz` `email_enabled`, which the sign-in page uses to say that reset/login links can't be emailed instead of pretending. What still needs the server: upgrades, restores (`elenchus restore`), setting the backup key and copy location, configuring SMTP, the clock. The runbook (`docs/study-runbook.md`) has an admin track and a practice run that needs nobody's help — **`tests/test_practice_run.py` walks that run step by step from a bare admin account, so change the two together**; `docs/judge-guide.md` is what gets sent to the panel — keep its rubric wording in step with `text_judging.py` (bump `RUBRIC_VERSION` there, then update the guide). `docs/robustness-probes.md` is the tester's checklist for the person running the study (browser only, no shell): every *expect* in it is a claim about behaviour, so a change that alters one must update the page.
 
 ## Costs
 
@@ -243,9 +261,25 @@ The person running a study is an admin with **no shell on the server**, so anyth
 
 **Provider reconciliation** (`provider_report.py`, platform migration `0014`): two halves on different machines. *Fetching* (`elenchus-provider-report`, the module's `main`) runs **off the box** with an Admin API key from `ANTHROPIC_ADMIN_KEY` — that key can manage the whole organization and must never reach the server — and calls Anthropic's `GET /v1/organizations/usage_report/messages` (grouped by model + workspace, `bucket_width=1d`, `limit=31`, paginated via `has_more` / `next_page`) and `GET /v1/organizations/cost_report` (grouped by description + workspace; `amount` is **cents as a decimal string**; it has **no API-key filter**, so clean dollars need a workspace of the platform's own). These endpoints are raw HTTP (httpx) — they are not in the Anthropic SDK — and the module must stay importable without pulling in `server` / the registry (a test enforces it). It writes a figures-only JSON file (`FORMAT`). *Importing* (`POST /api/admin/costs/provider-report`) validates the file and **replaces** `provider_usage_daily` rows for the days it covers (derived data, not a ledger), logging each upload in `provider_report_imports`. `reconciliation()` compares provider and platform **over the covered days only**, per model (`canonical_model` strips a trailing release date, never a version), with verdicts `agrees` / `rates_differ` / `provider_saw_more` / `platform_recorded_more`; an imported month wins over a typed-in `llm_provider` figure. The fetcher is tested against a mock transport shaped like the documented responses — it has not been run against the live Admin API.
 
+## Backups
+
+**One pipeline, `backup.run()`, for the button and the schedule** (`POST /api/admin/backup` is `async` and calls it with `run_kind="manual"`; `backup_schedule.loop`, started by the lifespan handler, calls it with `"scheduled"`). It snapshots (`EXPORT DATABASE` of the platform DB and of every base, each base **under its own `handle.lock` and through a cursor**, so a dump never starts inside a turn's transaction and never shares result state with a reader), writes `manifest.json`, tars, **encrypts if `ELENCHUS_BACKUP_KEY` is set** (`backup_crypto.py`: AES-256-GCM in chunks — the STREAM construction — with a per-file scrypt key; the format is in that module's docstring and is versioned by its magic bytes), prunes by age (`ELENCHUS_BACKUP_RETENTION_DAYS`, newest always kept), mirrors every encrypted archive to `ELENCHUS_BACKUP_COPY_DIR` with a SHA-256 read-back, prunes there too, writes one `backup_runs` row (platform migration `0027`; `run_kind`, `outcome` ok / partial / failed, archive **name**, size, sha256, `encrypted`, `copy_outcome`, counts, duration, error) and one INFO line, and raises alerts (`backup.failed`, `.partial`, `.copy_failed`, `.copy_refused`, `.copy_same_disk`). It never raises for a backup that went wrong — only `BackupBusy` when one is already running (the route's 409).
+
+Rules that must survive any change here:
+
+- **A plain archive never leaves the machine.** `sync_copy` copies only `.tar.gz.enc`; a copy directory without a key is `refused_unencrypted` and an alert. A key that is set but too short — or that is the text of a command, `$(openssl …)` pasted into the env file (`secretbox.looks_unexpanded`) — **fails the run**: never a silent fallback to plain, never a key printed in the docs.
+- **The copy directory is never created**, so an unmounted share fails instead of filling the local disk; the next run that can copies everything that is missing.
+- **Nothing in an archive's layout comes from a base's name.** Dumps go under the base's own file path (`_dump_plan`: `bases/{owner}/{stem}/`) and the manifest maps them back; until 0.15.0 the directory was the name as typed, and a dialectic called `../../x` or `/tmp/x` made the backup write there. `restore.py` treats a manifest as untrusted input (`_safe_rel`) and a tar as untrusted (`_extract`).
+- **Every dump goes through `duckdb_dump.export_database`.** DuckDB writes views alphabetically, `base_sequents` reads `current_assessments`, and so a per-base dump as DuckDB writes it **cannot be imported**; `make_loadable` reorders `schema.sql`. The study export's `base/` dump uses it too; a new `EXPORT DATABASE` call site must as well. `restore.py` repairs older dumps as it loads them.
+- **The scheduler decides from `backup_runs`, not from a timer** (`backup_schedule.is_due`: the day's slot is settled by a scheduled run that didn't fail; a failure is retried hourly, three times at most; a manual backup doesn't settle it). No test runs the lifespan, so the loop is tested through `tick` and a driven `loop`.
+- **`restore.py` and `duckdb_dump.py` import neither `server` nor the registry** (a test enforces it): they are what runs on a fresh machine. `elenchus restore` never writes into a directory that isn't empty, and removes what it made if it could not finish.
+- Timestamps are explicit naive UTC (`backup.now_utc`); archive names carry UTC.
+
+`tests/test_restore.py` is the round trip (real data → encrypted backup → restore → opened with `DBRegistry`); run it and `tests/test_duckdb_dump.py` under the box's DuckDB version before a release that touches any of this. What the application does not manage: the tarballs a deploy makes by hand (`pre-<ver>-…tar.gz`), which are plain copies of the whole data directory.
+
 ## Settings
 
-LLM settings (model, API key, base URL/endpoint, protocol) are configured at runtime by an **admin** via the gear-icon settings modal or `PUT /api/settings` (both gated by `require_admin`). They are **persisted server-side** in `platform_settings`: model/base_url/protocol in plaintext, the API key Fernet-encrypted via `secretbox.py` using the `ELENCHUS_SECRET_KEY` master key. At startup (`_apply_persisted_llm_settings` in the lifespan handler) persisted values are loaded and override the env-derived config (precedence: persisted > env). If `ELENCHUS_SECRET_KEY` is unset, a UI-set key is applied live but not persisted (lost on restart); `GET /api/settings` reports `persistence_available` / `key_persisted` and never returns the key value.
+LLM settings (model, API key, base URL/endpoint, protocol) are configured at runtime by an **admin** via the gear-icon settings modal or `PUT /api/settings` (both gated by `require_admin`). They are **persisted server-side** in `platform_settings`: model/base_url/protocol in plaintext, the API key Fernet-encrypted via `secretbox.py` using the `ELENCHUS_SECRET_KEY` master key. At startup (`_apply_persisted_llm_settings` in the lifespan handler) persisted values are loaded and override the env-derived config (precedence: persisted > env). If `ELENCHUS_SECRET_KEY` is unset, a UI-set key is applied live but not persisted (lost on restart); `GET /api/settings` reports `persistence_available` / `key_persisted` and never returns the key value. An env file is not a shell script: a master key written as `$(openssl rand -base64 36)` is those characters, so the lifespan's `_check_master_key` logs an ERROR and raises `secret_key.unexpanded` (it does not refuse the key — that would lose the stored LLM key and stop every session). Deploy recipes must generate keys with a command of their own, never inside a quoted heredoc.
 
 ## Adding a Migration
 

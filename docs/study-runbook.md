@@ -389,9 +389,12 @@ is recorded. Keep it somewhere the data archive is not.
   a rejected key, an email that could not be sent, a day's spend far above
   normal. If a participant
   reports the AI not answering, look here first; note the time.
-- **Back up now** — before the first session of the day and after the
-  last. A backup protects against a mistake or a bad upgrade. It stays on
-  the server; the *export* is what you download to keep the data.
+- **Backups** — the server backs itself up once a day. The card says
+  when the next one is, whether backups are encrypted, and whether they
+  are copied off the server; a red line there is for whoever maintains
+  the server. **Back up now** makes an extra one — worth pressing after
+  the last session of a day. The *export* is what you download to keep
+  the data.
 
 **Don't change the AI model while a study is running** (gear icon → model).
 Every turn records the model it used, so a change would show — but it
@@ -410,8 +413,9 @@ passes a threshold you can set there. See
 Not much, and none of it is part of running a session:
 
 - **upgrading** to a new release, and **restoring** from a backup;
-- **copying backups off the server** (a backup on the server doesn't
-  survive losing the server);
+- **setting up where backups go** — the backup key, and the place they
+  are copied to off the server (a backup on the server doesn't survive
+  losing the server; the System tab says whether there is a copy);
 - **setting up email** (until then: copy links by hand, as above) and
   having alerts emailed;
 - **fixing the server's clock** to UTC if the System tab says it isn't.

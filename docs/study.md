@@ -349,7 +349,9 @@ Runbook §10](OPERATIONS.md)):
       one on its next visit (the service worker fetches the page
       network-first; verify in Chrome and Safari).
 - [ ] Invite + alert emails actually arrive (`EMAIL_BACKEND=smtp`).
-- [ ] Backup cron has produced a readable archive.
+- [ ] The scheduled backup has run, is encrypted and has been copied off
+      the server (System tab), and `elenchus restore --verify-only` reads
+      the copy with the key from where it is kept.
 - [ ] Topics, the baseline prompt, the task instruction, the rubric
       wording and the EEQ wording reviewed and signed off
       ([EEQ packet](eeq-review.md)).

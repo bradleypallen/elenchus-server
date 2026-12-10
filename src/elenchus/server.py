@@ -31,6 +31,7 @@ from . import alerting as alerting_mod
 from . import audit as audit_mod
 from . import (
     auth,
+    backup_schedule,
     content_access,
     invites,
     notice,
@@ -80,16 +81,27 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None]:
     get_registry().log_policy()
     # Apply any admin-persisted LLM settings (model / endpoint / key),
     # overriding the env-derived config the opponent booted with.
+    _check_master_key()
     _apply_persisted_llm_settings()
     _settle_prompt_override()
     # Close per-base connections nobody has used for a while, so memory
     # tracks the bases in use rather than every base ever opened
     # (policy in db/registry.py).
     sweeper = asyncio.create_task(_sweep_open_bases())
+    # The daily backup (backup_schedule.py). The data directory is read
+    # at each look: `--data-dir` reassigns it after this module loads.
+    backup_mod.log_policy()
+    backups = (
+        asyncio.create_task(backup_schedule.loop(lambda: DATA_DIR))
+        if backup_mod.policy().at is not None
+        else None
+    )
     yield
-    sweeper.cancel()
-    with contextlib.suppress(asyncio.CancelledError):
-        await sweeper
+    for task in (sweeper, backups):
+        if task is not None:
+            task.cancel()
+            with contextlib.suppress(asyncio.CancelledError):
+                await task
     # Shutdown: close all open DuckDB connections to release locks and
     # flush WAL files. close_all is idempotent.
     get_registry().close_all()
@@ -204,6 +216,31 @@ def _settle_prompt_override() -> None:
             info["sha256"][:12],
             f" (OVERRIDE from {prompts.override_dir()})" if info["overridden"] else "",
         )
+
+
+def _check_master_key() -> bool:
+    """Say so, loudly, when `ELENCHUS_SECRET_KEY` is the text of a command
+    (`$(openssl …)` pasted into an env file) instead of a generated key.
+    The server keeps running — refusing the key would lose the stored LLM
+    key and stop every session — but the journal gets an ERROR and the
+    System tab an alert, because nothing else would ever show it. Returns
+    whether the key passed."""
+    problem = secretbox.key_problem()
+    if problem is None:
+        return True
+    logger.error("%s", problem)
+    try:
+        alerting_mod.dispatch(
+            alerting_mod.Alert(
+                severity=alerting_mod.Severity.HIGH,
+                category="secret_key.unexpanded",
+                subject="The server's master key is not secret",
+                body=problem,
+            )
+        )
+    except Exception:
+        logger.exception("Could not raise the secret_key.unexpanded alert")
+    return False
 
 
 def _apply_persisted_llm_settings() -> None:
@@ -922,27 +959,54 @@ def admin_revoke_invite(token: str, actor: dict = Depends(auth.require_admin)):
 
 class BackupRequest(BaseModel):
     """Body for POST /api/admin/backup. Both fields optional; defaults
-    are: dump every base + platform into `{DATA_DIR}/backups/`."""
+    are: dump every base + platform into `{DATA_DIR}/backups/`, and
+    apply the retention rule (`ELENCHUS_BACKUP_RETENTION_DAYS`)."""
 
     output_dir: str | None = None
-    keep: int | None = None  # retention: keep this many newest archives
+    keep: int | None = None  # retention by count instead: keep this many newest
 
 
 @app.post("/api/admin/backup")
-def admin_run_backup(req: BackupRequest, actor: dict = Depends(auth.require_admin)):
-    """Run a one-shot backup. Snapshots the platform DB and every
-    registered base into a single tar.gz archive, then optionally
-    prunes older archives down to `keep` (default: 14)."""
-    result = backup_mod.make_backup(DATA_DIR, output_dir=req.output_dir)
-    output_dir = req.output_dir or os.path.join(DATA_DIR, "backups")
-    keep = req.keep if req.keep is not None else backup_mod.DEFAULT_RETENTION
-    pruned = backup_mod.prune_backups(output_dir, keep=keep)
+async def admin_run_backup(req: BackupRequest, actor: dict = Depends(auth.require_admin)):
+    """Run a backup now: the same pipeline the daily schedule runs
+    (`backup.run`) — snapshot, encrypt if there is a key, delete what is
+    too old, copy off the machine if a place is configured, record the
+    run. 409 while another backup is running; 500 with a `user_message`
+    if this one failed (the failure is recorded and alerted either
+    way)."""
+    try:
+        result = await backup_mod.run(
+            DATA_DIR,
+            run_kind="manual",
+            actor_id=actor["id"],
+            output_dir=req.output_dir,
+            keep=req.keep,
+        )
+    except backup_mod.BackupBusy:
+        raise HTTPException(
+            409,
+            detail={
+                "error": "backup_running",
+                "user_message": "A backup is already running. Try again in a minute.",
+            },
+        ) from None
+    if result["outcome"] == "failed":
+        raise HTTPException(
+            500,
+            detail={
+                "error": "backup_failed",
+                "user_message": f"The backup failed: {result['error']}",
+            },
+        )
     return {
         "archive": result["archive"],
         "timestamp": result["timestamp"],
         "bases_dumped": result["bases_dumped"],
         "bases_failed": result["bases_failed"],
-        "pruned": pruned,
+        "pruned": result["pruned"],
+        "encrypted": result["encrypted"],
+        "copy": result["copy"],
+        "outcome": result["outcome"],
     }
 
 
@@ -1107,6 +1171,9 @@ def admin_system(actor: dict = Depends(auth.require_admin)):
         "disk": {"free_bytes": disk.free, "total_bytes": disk.total},
         "backups": backups,
         "backups_total": len(backup_mod.list_backups(backups_dir)),
+        "backup": backup_mod.status(
+            DATA_DIR, con, up_since=_SERVER_STARTED_AT.replace(tzinfo=None)
+        ),
         "alerts": alerts,
         "alerts_last_24h": sum(1 for a in alerts if a["at_utc"] >= day_ago),
         "phase_b_enabled": opponent.enable_phase_b,
@@ -4830,6 +4897,28 @@ def main():
     sim.add_argument("--study-id", default="SIM", help="Study identifier")
     sim.add_argument("--quiet", action="store_true", help="Suppress the step-by-step timeline")
 
+    # `restore` subcommand — rebuild a data directory from a backup.
+    rst = subparsers.add_parser(
+        "restore",
+        help="Rebuild a data directory from a backup archive, or check that one can be "
+        "restored (offline: never touches a running server's files)",
+    )
+    rst.add_argument("archive", help="The backup: elenchus-….tar.gz or ….tar.gz.enc")
+    rst.add_argument(
+        "--into", default=None, help="Directory to restore into: must not exist, or be empty"
+    )
+    rst.add_argument(
+        "--verify-only",
+        action="store_true",
+        help="Decrypt and load everything in memory; write nothing",
+    )
+    rst.add_argument(
+        "--key-file",
+        default=None,
+        help="File whose first line is the backup key (default: ELENCHUS_BACKUP_KEY)",
+    )
+    rst.add_argument("--json", action="store_true", help="Print the report as JSON")
+
     # Default to `serve` when invoked without a subcommand. Re-parse
     # under the serve subparser so its args are available.
     if len(sys.argv) == 1 or (sys.argv[1].startswith("-") and sys.argv[1] != "-h"):
@@ -4855,6 +4944,17 @@ def main():
         _run_migrate_legacy(args)
     elif args.command == "sim":
         _run_sim(args)
+    elif args.command == "restore":
+        from . import restore as restore_mod
+
+        code = restore_mod.run_cli(args)
+        # Loading this module made the default data directory; a restore
+        # uses none. `rmdir` only ever removes an empty directory, so on
+        # a fresh machine no stray `./dialectics` is left behind and a
+        # real data directory is never touched.
+        with contextlib.suppress(OSError):
+            os.rmdir(DATA_DIR)
+        sys.exit(code)
     else:
         parser.print_help()
 
