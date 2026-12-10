@@ -15,6 +15,7 @@ runbook's practice run has to change with it.
 from __future__ import annotations
 
 import contextlib
+import datetime
 import io
 import json
 import os
@@ -38,6 +39,8 @@ def _clean():
     con = reg.platform_con()
     with reg.platform_lock:
         for table in (
+            "interview_transcripts",
+            "audit_log",
             "text_ratings",
             "text_assignments",
             "study_participants",
@@ -312,3 +315,37 @@ def test_the_runbooks_practice_run_needs_only_an_admin_account():
     assert system["backups_total"] >= 1 and system["schema_version"] >= 16
     studies = _ok(admin.get("/api/admin/costs"))["studies"]
     assert [s["study_id"] for s in studies] == ["TRAINING"]
+
+    # 15. The interview transcript: upload with the box unticked, see when
+    # the audio is due, confirm, download, remove — and find all of it in
+    # the audit log under the participant's code.
+    page = "This is a practice transcript and not an interview. " * 20
+    base = "/api/admin/study/TRAINING/transcripts"
+    listing = _ok(admin.get(base))
+    assert listing["transcripts"] == [] and "audio recording" in listing["statement"]["text"]
+    today = datetime.date.today()
+    up = _ok(
+        admin.post(
+            base,
+            json={
+                "participant_id": person["id"],
+                "interview_date": today.isoformat(),
+                "content": page,
+            },
+        )
+    )["transcript"]
+    assert up["audio_deleted"] is False
+    assert up["audio_due"] == (today + datetime.timedelta(days=3)).isoformat()
+    confirmed = _ok(admin.post(f"{base}/{up['id']}/audio-deleted", json={"confirmed": True}))
+    assert confirmed["transcript"]["audio_deleted_by"] == "Practice Admin"
+    got = admin.get(f"{base}/{up['id']}")
+    assert got.status_code == 200 and got.text == page
+    assert "interview-TRAINING-P01-" in got.headers["content-disposition"]
+    removed = _ok(
+        admin.post(f"{base}/{up['id']}/remove", json={"reason": "It was a practice file."})
+    )
+    assert removed["transcript"]["removed"] is True
+    trail = _ok(admin.get("/api/admin/audit-log?limit=500"))["entries"]
+    mine = [e["action"] for e in reversed(trail) if e["subject"] == "interview transcript P01"]
+    assert mine == ["upload", "transcript_downloaded", "upload_removed"]
+    assert "Practice Person" not in json.dumps(trail)

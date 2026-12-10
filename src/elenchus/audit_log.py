@@ -23,7 +23,10 @@ What is written, and where from:
   beside their name: it is the identifier register on screen. The page
   reloads it after every action, so `record_once` writes at most one row
   per person, study and `VIEW_WINDOW_MINUTES`.
-- **upload** — a file put on the server through the application.
+- **upload** — a file put on the server through the application: a
+  provider usage report, or an interview transcript
+  (`interview_transcripts.py`, which also writes
+  **transcript_downloaded** and **upload_removed**).
 
 Two rules:
 
@@ -57,6 +60,8 @@ EXPORT_DOWNLOADED = "export_downloaded"
 KEY_DOWNLOADED = "key_downloaded"
 REGISTER_VIEWED = "register_viewed"
 UPLOAD = "upload"
+TRANSCRIPT_DOWNLOADED = "transcript_downloaded"
+UPLOAD_REMOVED = "upload_removed"
 
 # action → how a row reads after the person's name.
 ACTIONS = {
@@ -66,14 +71,16 @@ ACTIONS = {
     KEY_DOWNLOADED: "downloaded the key from codes to names",
     REGISTER_VIEWED: "looked at the participant register",
     UPLOAD: "uploaded a file",
+    TRANSCRIPT_DOWNLOADED: "downloaded an interview transcript",
+    UPLOAD_REMOVED: "removed an uploaded file",
 }
 
 # The four things the plan names, as the reader filters by them.
 GROUPS = {
     "logins": ("Sign-ins", (LOGIN,)),
-    "exports": ("Exports", (EXPORT_MADE, EXPORT_DOWNLOADED)),
+    "exports": ("Exports", (EXPORT_MADE, EXPORT_DOWNLOADED, TRANSCRIPT_DOWNLOADED)),
     "key_views": ("Views of the key", (KEY_DOWNLOADED, REGISTER_VIEWED)),
-    "uploads": ("Uploads", (UPLOAD,)),
+    "uploads": ("Uploads", (UPLOAD, UPLOAD_REMOVED)),
 }
 
 LOGIN_METHODS = {
@@ -280,13 +287,13 @@ def describe(entry: dict) -> str:
             if d.get("sessions_failed"):
                 what += f", {d['sessions_failed']} failed"
         return f"{subject} — {what}"
-    if action in (EXPORT_DOWNLOADED, KEY_DOWNLOADED):
+    if action in (EXPORT_DOWNLOADED, KEY_DOWNLOADED, TRANSCRIPT_DOWNLOADED, UPLOAD_REMOVED):
         size = _size(d.get("size_bytes"))
         return f"{subject}{' — ' + size if size else ''}"
     if action == REGISTER_VIEWED:
         return f"{d.get('participants', 0)} participant(s), names beside codes"
     if action == UPLOAD:
-        extra = d.get("covers") or ""
+        extra = d.get("covers") or (f"{d['words']} words" if d.get("words") else "")
         return f"{subject}{' — ' + extra if extra else ''}"
     return subject
 

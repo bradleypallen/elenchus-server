@@ -34,6 +34,7 @@ from . import (
     auth,
     backup_schedule,
     content_access,
+    interview_transcripts,
     invites,
     notice,
     prompts,
@@ -2476,6 +2477,155 @@ def admin_download_study_pseudonyms(
         media_type="application/json",
         filename=match["pseudonym_file"],
     )
+
+
+# ─── Interview transcripts ───────────────────────────────────────
+#
+# Each participant is interviewed once, after the second session. The
+# audio stays on the interviewer's device and is deleted within 72 hours;
+# what comes here is the transcript's text and the confirmation that the
+# audio is gone (interview_transcripts.py). The text is identifying:
+# administrators only, one download at a time, every act in the audit
+# log, nothing of it in any export.
+
+
+class TranscriptUploadRequest(BaseModel):
+    participant_id: int
+    interview_date: str
+    content: str
+    # The uploader is confirming interview_transcripts.STATEMENT.
+    audio_deleted: bool = False
+
+
+class TranscriptRemoveRequest(BaseModel):
+    reason: str
+
+
+class TranscriptConfirmRequest(BaseModel):
+    confirmed: bool = False
+
+
+def _transcript_call(fn, **kwargs):
+    """Run a transcript act under the platform lock and turn its refusals
+    into the responses the page shows."""
+    reg = get_registry()
+    with reg.platform_lock:
+        try:
+            return fn(reg.platform_con(), **kwargs)
+        except interview_transcripts.TranscriptError as e:
+            raise HTTPException(422, detail={"user_message": str(e)}) from None
+        except interview_transcripts.TranscriptConflict as e:
+            raise HTTPException(409, detail={"status": e.code, "user_message": str(e)}) from None
+        except LookupError as e:
+            raise HTTPException(404, str(e)) from None
+
+
+@app.get("/api/admin/study/{study_id}/transcripts")
+def admin_list_transcripts(study_id: str, actor: dict = Depends(auth.require_admin)):
+    """Which participants have an interview transcript on the server, who
+    uploaded it, and whether the audio has been confirmed deleted. Never
+    the text."""
+    con = get_registry().platform_con()
+    return {
+        "study_id": study_id,
+        "transcripts": interview_transcripts.list_for_study(con, study_id),
+        "statement": {
+            "version": interview_transcripts.STATEMENT_VERSION,
+            "text": interview_transcripts.STATEMENT,
+        },
+        "audio_deletion_hours": interview_transcripts.AUDIO_DELETION_HOURS,
+        "min_words": interview_transcripts.MIN_WORDS,
+        "max_chars": interview_transcripts.MAX_CHARS,
+        "reason_min_chars": interview_transcripts.REASON_MIN_CHARS,
+    }
+
+
+@app.post("/api/admin/study/{study_id}/transcripts")
+def admin_upload_transcript(
+    study_id: str, req: TranscriptUploadRequest, actor: dict = Depends(auth.require_admin)
+):
+    """Upload the text of a participant's interview. One per participant;
+    `audio_deleted` records the uploader's confirmation that the audio
+    and the local copies are gone — it can also be given afterwards."""
+    participant = pdb.find_study_participant(get_registry().platform_con(), req.participant_id)
+    if participant is None or participant["study_id"] != study_id:
+        raise HTTPException(404, "No such participant in this study")
+    return {
+        "transcript": _transcript_call(
+            interview_transcripts.upload,
+            participant=participant,
+            content=req.content,
+            interview_date=req.interview_date,
+            actor_id=actor["id"],
+            audio_deleted=req.audio_deleted,
+        )
+    }
+
+
+@app.post("/api/admin/study/{study_id}/transcripts/{transcript_id}/audio-deleted")
+def admin_confirm_transcript_audio_deleted(
+    study_id: str,
+    transcript_id: int,
+    req: TranscriptConfirmRequest,
+    actor: dict = Depends(auth.require_admin),
+):
+    """Record that the person signed in has deleted the interview's audio
+    and every local copy (`interview_transcripts.STATEMENT`)."""
+    if not req.confirmed:
+        raise HTTPException(
+            422, detail={"user_message": "Tick the statement to confirm the deletion."}
+        )
+    return {
+        "transcript": _transcript_call(
+            interview_transcripts.confirm_audio_deleted,
+            transcript_id=transcript_id,
+            study_id=study_id,
+            actor_id=actor["id"],
+        )
+    }
+
+
+@app.get("/api/admin/study/{study_id}/transcripts/{transcript_id}")
+def admin_download_transcript(
+    study_id: str, transcript_id: int, actor: dict = Depends(auth.require_admin)
+):
+    """Download one transcript as a text file, named by study, code and
+    date. Entered in the audit log before it is sent."""
+    name, text = _transcript_call(
+        interview_transcripts.read_for_download,
+        transcript_id=transcript_id,
+        study_id=study_id,
+        actor_id=actor["id"],
+    )
+    return Response(
+        content=text.encode("utf-8"),
+        media_type="text/plain; charset=utf-8",
+        headers={
+            "Content-Disposition": f'attachment; filename="{name}"',
+            "Cache-Control": "no-store",
+        },
+    )
+
+
+@app.post("/api/admin/study/{study_id}/transcripts/{transcript_id}/remove")
+def admin_remove_transcript(
+    study_id: str,
+    transcript_id: int,
+    req: TranscriptRemoveRequest,
+    actor: dict = Depends(auth.require_admin),
+):
+    """Take a transcript's text off the server, for a stated reason: the
+    wrong file, or a participant's request. The row stays, saying what
+    was held, who removed it, when and why."""
+    return {
+        "transcript": _transcript_call(
+            interview_transcripts.remove,
+            transcript_id=transcript_id,
+            study_id=study_id,
+            actor_id=actor["id"],
+            reason=req.reason,
+        )
+    }
 
 
 # ─── Phase D/8: post-session questionnaires ──────────────────────
