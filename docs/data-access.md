@@ -4,7 +4,7 @@ This page says what Elenchus records about your work, who can see it, and
 under what conditions. It applies to every instance run from this code;
 the people running an instance may add to it, never take away from it.
 
-*Policy version 6 — in force from release 0.16.0: sign-ins, and everything the study team takes out of the platform or puts into it, are entered in an audit log that the administrators can read and nobody can change. (Version 5, from 0.13.0, added the notice every account holder reads, the research-use choice, and the owner's view of when an administrator looked at a dialectic; version 4, from 0.12.0, added the administrator's deletion; version 3, from 0.11.0, the development study; version 2, from 0.10.0, the administrator's view; version 1, from 0.9.5, had none.)*
+*Policy version 7 — in force from release 0.17.0: where a study interviews its participants, the transcript of the interview is held on the platform, read by administrators only, and its audio never is. (Version 6, from 0.16.0, added the audit log of sign-ins, exports, views of the key from codes to names, and uploads; version 5, from 0.13.0, added the notice every account holder reads, the research-use choice, and the owner's view of when an administrator looked at a dialectic; version 4, from 0.12.0, added the administrator's deletion; version 3, from 0.11.0, the development study; version 2, from 0.10.0, the administrator's view; version 1, from 0.9.5, had none.)*
 
 ## The short version
 
@@ -47,6 +47,12 @@ panel (every saved draft), the fact and length of a paste (never its
 content), the time you spent, your questionnaire answers, and any note
 the study team logged about the session.
 
+If the study interviews you: the **transcript** of the interview, as text,
+uploaded by the person who interviewed you. The **audio is never put on
+the platform** — it stays on the interviewer's own device and is deleted
+there once the transcript exists, and the interviewer confirms that
+deletion on the platform under their name.
+
 For every account: each time you sign in — the time and the way (a
 password, an emailed link, a participant link), never where from.
 
@@ -62,6 +68,7 @@ resets.
 | Running the platform | administrators | accounts; the names of dialectics and who owns them; how much AI use each has cost; whether the system is healthy | the dashboard — **no content** |
 | Helping you with a problem | administrators | one dialectic at a time, read-only: the view, a PDF, the raw records | only with a stated reason, recorded each time |
 | Research | the study team | what study sessions produced, under participant codes rather than names | an export, never the live interface |
+| Research: interviews | administrators only | the transcript of a participant's interview | one transcript at a time, each download entered in the audit log; **in no export** |
 
 Two rules sit above the table.
 
@@ -104,7 +111,9 @@ or is linked back to a person. Each entry says who and when:
 - every time someone opens a study's **participant list**, where each
   participant's name sits beside their code (entered once an hour per
   person and study, since the page reloads itself);
-- every **file uploaded** to the platform.
+- every **file uploaded** to the platform, such as an interview
+  transcript — and every download of a transcript, and every removal of
+  one.
 
 The administrators can read the log; nobody can change or remove an
 entry through the application, and there is no part of the application
@@ -197,6 +206,13 @@ server at once. Copies in backups remain until those backups are
 replaced. If you took part in a study and want your data withdrawn, ask
 the study team: study records are kept or removed according to the
 study's consent terms, not through the application.
+
+An **interview transcript** is the exception among a study's material:
+an administrator can remove one — because the wrong file was uploaded,
+or because you asked for it, or for a passage in it, to be taken out.
+Its text is deleted from the server; a note stays saying that a
+transcript was held, who removed it, when and why, and the removal is
+entered in the audit log.
 
 An administrator can delete an ordinary dialectic that isn't theirs —
 because you asked for it to be removed, because your account is being

@@ -5,6 +5,28 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Added
+
+- **Interview transcripts.** An admin uploads the text of a participant's
+  interview on the participant's *interview* line in the Study tab
+  (`interview_transcripts.py`, platform migration `0029`). The audio never
+  reaches the server: the upload records the interviewer's confirmation
+  that the recording and every local copy are deleted — given at upload,
+  or afterwards within 72 hours, after which the line shows it as overdue.
+  One transcript per participant; text files only; a transcript can be
+  downloaded (named by the participant's code) and removed with a reason
+  (the text is deleted, a note stays). Admins only. Each upload, download
+  and removal is in the audit log under the participant's code
+  (`transcript_downloaded`, `upload_removed` are new entries there).
+  Transcripts are in no export.
+- The runbook's practice run has a fifteenth step for it, and
+  `tests/test_practice_run.py` walks it.
+
+### Changed
+
+- `docs/data-access.md` is at **policy version 7**: it describes the
+  interview transcript, who can read it, and that it can be removed.
+
 ## [0.16.0] — 2026-12-10
 
 ### Added

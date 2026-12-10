@@ -323,6 +323,15 @@ takes about half an hour, and nothing in it needs anyone else's help.
     is — then delete your copy.
 14. If you are an admin: open **System** and press **Back up now**; open
     **Costs** and find what your practice run cost under *Studies*.
+15. If you are an admin: practise [the interview transcript](#the-interview-transcript).
+    Save a page of any text of your own as a plain-text file. In the
+    **Study** tab, on Practice Person's *interview* line, press **Upload
+    transcript**, choose the file and leave the box about the audio
+    **unticked**. The line now says when the audio must be gone by. Press
+    **Confirm audio deleted**, tick the statement and confirm. Then
+    **Download** the transcript, and **Remove** it with a sentence saying
+    it was a practice file. Open **System** → *Audit log*: the upload, the
+    download and the removal are each there, under the participant's code.
 
 Leave `TRAINING` in place — you can practise in it again, and it never
 mixes with the real study's data.
@@ -373,6 +382,36 @@ In **downloads** (section 9) you — and only you — see a second link,
 *names key (keep separate)*. It asks before downloading, and the download
 is entered in the **audit log** (System tab) with your name and the time.
 Keep it somewhere the data archive is not.
+
+### The interview transcript
+
+Each participant is interviewed once, straight after the questionnaires
+of their second session. **The recording never goes on the server** —
+only the transcript does, and you put it there:
+
+1. Record the interview **on your own device** (the call's local
+   recording — not its cloud recording, transcription or AI features).
+2. Transcribe it **on that same device**, and check the transcript
+   against the audio.
+3. Save the transcript as a **plain-text file** (`.txt`).
+4. **Study** tab → the participant's *interview* line → **Upload
+   transcript**. Give the date of the interview and choose the file.
+5. **Delete the audio and every local copy** — the recording and your
+   copy of the transcript, in the trash and in any synced or backed-up
+   folder too — **within 72 hours of the interview**. Then confirm it:
+   tick the statement when you upload, or, if you had not deleted them
+   yet, press **Confirm audio deleted** afterwards. The confirmation is
+   recorded with your name and the time. Until it is given, the line
+   shows the date the audio is due by, and turns red after it.
+
+There is one transcript per participant. If you uploaded the wrong file,
+or the participant asks for a passage to be taken out, **Remove** the
+transcript (it asks why, and keeps a note) and upload the right one.
+**Download** gives you a transcript back, named by the participant's
+code; treat your copy as you would the names key, and delete it when you
+have finished. Transcripts are **not in the export**: they can identify
+the person, and only an admin can reach them. Every upload, download and
+removal is in the audit log.
 
 ### The audit log
 

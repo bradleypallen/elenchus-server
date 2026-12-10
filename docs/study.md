@@ -330,6 +330,14 @@ tab, [The audit log](administration.md#the-audit-log).
 Exports also stay on the server, under `{data_dir}/exports/`. Individual
 session failures are recorded in the manifest, not fatal.
 
+**Interview transcripts are not in the export.** Where a study interviews
+its participants, an admin uploads each transcript's text on the
+participant's *interview* line in the Study tab (the audio stays on the
+interviewer's device and is deleted there; the upload records the
+confirmation). A transcript can identify the person, so it is downloaded
+one at a time by an admin, each download entered in the audit log — see
+[The interview transcript](study-runbook.md#the-interview-transcript).
+
 ## Pre-study checklist
 
 Run before the first real participant (full version in [Operations

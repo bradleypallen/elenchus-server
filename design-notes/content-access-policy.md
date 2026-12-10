@@ -218,6 +218,20 @@ analysis.
    no row is ever changed. It is a different log from the access log on
    purpose: a look at someone's dialectic needs a reason, and taking the
    study's own export does not — it needs only to be on record.
+6. **Interview transcripts — built, 0.17.0 (platform migration 29,
+   policy version 7).** The study interviews each participant once; the
+   plan keeps the audio on the interviewer's device (deleted within 72
+   hours) and puts the transcript on the server. `interview_transcripts.py`
+   is the upload, the interviewer's recorded confirmation that the audio
+   is gone, a download and a removal — administrators only, since the
+   text identifies the person, each act in the audit log under the
+   participant's code. Two decisions worth remembering: the transcript
+   is **in no export** (the plan lists it apart from the pseudonymous
+   dataset, and an export is what leaves the machine), and it **can be
+   removed** — the first study material that can be deleted through the
+   application — because a wrong file has to be correctable by someone
+   with no shell, and a participant may ask for a passage to be taken
+   out. The row stays as the record that it was held.
 
 ## 6. Rules for whoever adds a route
 

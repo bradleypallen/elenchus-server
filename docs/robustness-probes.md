@@ -214,6 +214,11 @@ copy**.
 | **System** → *Consistency check* | Everything registered has a file, every file is registered, and no session is held by anyone but a dialectic's owner |
 | **System** → **BACKUPS**, the morning after a day of sessions | A line for a *scheduled* backup made since those sessions; on the real site it says *encrypted* and *copied*, and nothing on the card is red |
 | Make an export, download it, download its **names key**, open the Study tab's participant list a few times; then **System** → *Audit log* | One entry each for the export made, the download and the key, and **one** for the participant list however often you opened it — each with your name and the time; *Views of the key* shows the last two kinds only |
+| As admin, on a practice participant's *interview* line: upload a picture or a recording instead of a text file; then a text file of a few words | Both refused with a sentence saying why — *not a plain-text file*, *too short* — and nothing is stored |
+| Upload a proper text file with the box about the audio **unticked**; reload the page | The transcript is there with the date the audio is due by; nothing is red until that date has passed |
+| Upload a second transcript for the same participant | Refused: remove the first one, then upload |
+| **Remove** a transcript with the reason box empty, then with a sentence | Refused, then done: the line goes back to *no transcript* with a note of who removed it and why |
+| Sign in as a **researcher** and open the Study tab | The participant list has no *interview* line at all |
 | Sign out and in again; have a second person sign in | A *signed in* entry for each, saying how (a password, an emailed link) |
 | **BACK UP NOW**, then read the card again | One more backup, marked *by hand*; the count kept on the server goes up by one |
 

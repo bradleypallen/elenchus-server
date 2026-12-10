@@ -475,7 +475,9 @@ with user and time. The **Audit log** card on the System tab is that log
 | downloads one of those archives | *downloaded an export*: the file |
 | downloads a names key (a study's, or a research export's) | *downloaded the key from codes to names* |
 | opens a study's participant list, where names sit beside codes | *looked at the participant register* — once an hour per person and study |
-| uploads a file (today: a provider usage report) | *uploaded a file* |
+| uploads a file — a provider usage report, or an interview transcript | *uploaded a file* |
+| downloads an interview transcript | *downloaded an interview transcript* — the participant's code, never the name |
+| removes an interview transcript | *removed an uploaded file* |
 
 Each entry carries the person's name and role **as they were at the
 time**, so the log still reads correctly after an account is renamed or
@@ -625,6 +627,8 @@ All routes require `require_admin` unless marked *(researcher)*.
 | `GET /api/admin/study/{study_id}/exports` · `…/{name}` *(researcher)* | List a study's exports / download an archive |
 | `GET /api/admin/study/{study_id}/exports/{name}/pseudonyms` | Download the names key for an export (**admin only**) |
 | `POST`/`GET /api/admin/study/{study_id}/participants` *(researcher)* | Enroll a participant (both links) / roster |
+| `GET`/`POST /api/admin/study/{study_id}/transcripts` | Interview transcripts: list (never the text) / upload one (`participant_id`, `interview_date`, `content`, `audio_deleted`) — **admin only** |
+| `GET /api/admin/study/{study_id}/transcripts/{id}` · `POST …/audio-deleted` · `POST …/remove` | Download a transcript / confirm the audio is deleted / remove it with a `reason` — **admin only** |
 | `POST /api/admin/study/sessions/{id}/interrupt` *(researcher)* | Close an abandoned session |
 | `GET /api/admin/study/judges` *(researcher)* | Judge accounts |
 | `GET /api/admin/study/{study_id}/texts` · `POST …/text-assignments` *(researcher)* | Submitted texts + panel progress / assign texts to a judge |

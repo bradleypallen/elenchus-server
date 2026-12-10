@@ -3340,6 +3340,18 @@ function AdminEnrolmentPanel({ fs, onChanged }) {
   const [error, setError] = useState(null);
   const [copied, setCopied] = useState(null);
   const [defaultTaskMinutes, setDefaultTaskMinutes] = useState(60);
+  // Interview transcripts (interview_transcripts.py): administrators only.
+  // The audio never comes here; the interviewer confirms it is deleted.
+  const { actor: me } = React.useContext(AuthContext) || {};
+  const isAdmin = !!(me && me.kind === 'admin');
+  const localToday = () => new Date().toLocaleDateString('en-CA');   // YYYY-MM-DD, the interviewer's own date
+  const [interviews, setInterviews] = useState(null);
+  const [upFor, setUpFor] = useState(null);
+  const [up, setUp] = useState({ date: localToday(), file: null, deleted: false });
+  const [confirmFor, setConfirmFor] = useState(null);
+  const [confirmTick, setConfirmTick] = useState(false);
+  const [removeFor, setRemoveFor] = useState(null);
+  const [removeReason, setRemoveReason] = useState('');
 
   const loadStudies = async () => {
     try {
@@ -3355,9 +3367,49 @@ function AdminEnrolmentPanel({ fs, onChanged }) {
     try { setRoster(await api(`/api/admin/study/${encodeURIComponent(sid)}/participants`)); }
     catch (e) { setError(e.message); }
   };
+  const loadInterviews = async (sid) => {
+    if (!isAdmin || !sid) { setInterviews(null); return; }
+    try { setInterviews(await api(`/api/admin/study/${encodeURIComponent(sid)}/transcripts`)); }
+    catch (e) { setInterviews(null); }
+  };
+  const transcriptsUrl = `/api/admin/study/${encodeURIComponent(studyId)}/transcripts`;
+  const uploadTranscript = async (pt) => {
+    if (busy) return;
+    if (!up.file) { setError('Choose the transcript: a plain-text file.'); return; }
+    setBusy(true); setError(null);
+    try {
+      const content = await up.file.text();
+      await api(transcriptsUrl, { method: 'POST', body: JSON.stringify({
+        participant_id: pt.id, interview_date: up.date, content, audio_deleted: up.deleted }) });
+      setUpFor(null); setUp({ date: localToday(), file: null, deleted: false });
+      await loadInterviews(studyId);
+    } catch (e) { setError(e.message); }
+    setBusy(false);
+  };
+  const confirmAudioDeleted = async (t) => {
+    if (busy || !confirmTick) return;
+    setBusy(true); setError(null);
+    try {
+      await api(`${transcriptsUrl}/${t.id}/audio-deleted`, { method: 'POST', body: JSON.stringify({ confirmed: true }) });
+      setConfirmFor(null); setConfirmTick(false);
+      await loadInterviews(studyId);
+    } catch (e) { setError(e.message); }
+    setBusy(false);
+  };
+  const removeTranscript = async (t) => {
+    if (busy) return;
+    setBusy(true); setError(null);
+    try {
+      await api(`${transcriptsUrl}/${t.id}/remove`, { method: 'POST', body: JSON.stringify({ reason: removeReason }) });
+      setRemoveFor(null); setRemoveReason('');
+      await loadInterviews(studyId);
+    } catch (e) { setError(e.message); }
+    setBusy(false);
+  };
   useEffect(() => { loadStudies(); }, []);
   useEffect(() => {
     loadRoster(studyId);
+    loadInterviews(studyId);
     const st = studies.find(x => x.study_id === studyId);
     if (st) setCfg({
       study_id: st.study_id, min_gap_hours: st.min_gap_hours,
@@ -3721,6 +3773,92 @@ function AdminEnrolmentPanel({ fs, onChanged }) {
                   </div>
                 );
               })}
+              {isAdmin && interviews && (() => {
+                const mine = interviews.transcripts.filter(t => t.participant_id === pt.id);
+                const cur = mine.find(t => !t.removed);
+                const row = { display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap' };
+                const sub_ = { ...row, padding: '6px 0 2px 68px' };
+                return (
+                  <div style={{ fontSize: fs(11), fontFamily: 'var(--sans)', color: 'var(--text-dim)', padding: '3px 0 3px 14px' }}>
+                    <div style={row}>
+                      <span style={{ fontFamily: 'var(--mono)', color: 'var(--text-muted)' }}>interview</span>
+                      {!cur ? (
+                        <>
+                          <span style={{ color: 'var(--text-muted)' }}>no transcript</span>
+                          <button onClick={() => { setUpFor(upFor === pt.id ? null : pt.id); setUp({ date: localToday(), file: null, deleted: false }); setError(null); }}
+                                  style={smallBtn}>{upFor === pt.id ? 'CANCEL' : 'UPLOAD TRANSCRIPT'}</button>
+                        </>
+                      ) : (
+                        <>
+                          <span>transcript of {cur.interview_date} · {cur.word_count} words · uploaded by {cur.uploaded_by}</span>
+                          {cur.audio_deleted
+                            ? <span style={{ color: 'var(--commit)' }}>audio deleted ✓ <span style={{ color: 'var(--text-muted)' }}>({cur.audio_deleted_by})</span></span>
+                            : <span style={{ color: cur.audio_overdue ? 'var(--deny)' : 'var(--tension)' }}>
+                                {cur.audio_overdue
+                                  ? `audio deletion NOT confirmed — it was due by ${cur.audio_due}`
+                                  : `audio deletion not yet confirmed — due by ${cur.audio_due}`}</span>}
+                          {!cur.audio_deleted && (
+                            <button onClick={() => { setConfirmFor(confirmFor === cur.id ? null : cur.id); setConfirmTick(false); }}
+                                    style={{ ...smallBtn, color: 'var(--accent)' }}>{confirmFor === cur.id ? 'CANCEL' : 'CONFIRM AUDIO DELETED'}</button>
+                          )}
+                          <a href={`${transcriptsUrl}/${cur.id}`} download
+                             onClick={e => { if (!confirm(
+                               'This is the transcript of a participant\u2019s interview: it can identify them.\n\n'
+                               + 'Keep it only on an encrypted device, never in a shared or synced folder, and delete your copy '
+                               + 'when you have finished with it. The download is entered in the audit log.\n\nDownload it?')) e.preventDefault(); }}
+                             style={{ ...smallBtn, textDecoration: 'none' }}>DOWNLOAD</a>
+                          <button onClick={() => { setRemoveFor(removeFor === cur.id ? null : cur.id); setRemoveReason(''); }}
+                                  style={{ ...smallBtn, color: 'var(--deny)' }}>{removeFor === cur.id ? 'CANCEL' : 'REMOVE'}</button>
+                        </>
+                      )}
+                    </div>
+                    {!cur && upFor === pt.id && (
+                      <div style={{ padding: '6px 0 2px 68px' }}>
+                        <div style={row}>
+                          <label>interview held on <input type="date" value={up.date} max={localToday()}
+                            onChange={e => setUp(u => ({ ...u, date: e.target.value }))} style={{ ...input, marginLeft: 6 }} /></label>
+                          <input type="file" accept=".txt,.md,.vtt,.srt,text/plain"
+                            onChange={e => setUp(u => ({ ...u, file: e.target.files[0] || null }))} style={{ fontSize: fs(11) }} />
+                        </div>
+                        <label style={{ display: 'flex', gap: 8, alignItems: 'flex-start', margin: '8px 0', maxWidth: 620, lineHeight: 1.5 }}>
+                          <input type="checkbox" checked={up.deleted} onChange={e => setUp(u => ({ ...u, deleted: e.target.checked }))} style={{ marginTop: 3 }} />
+                          <span>{interviews.statement.text}
+                            <span style={{ color: 'var(--text-muted)' }}> Leave this unticked if you have not deleted them yet:
+                            you have {interviews.audio_deletion_hours} hours from the interview, and can confirm here afterwards.</span></span>
+                        </label>
+                        <div style={row}>
+                          <button onClick={() => uploadTranscript(pt)} disabled={busy || !up.file}
+                                  style={{ ...smallBtn, color: 'var(--accent)', opacity: busy || !up.file ? 0.5 : 1 }}>{busy ? 'UPLOADING…' : 'UPLOAD'}</button>
+                          <span style={{ color: 'var(--text-muted)' }}>The transcript only, as plain text. Audio is never uploaded.</span>
+                        </div>
+                      </div>
+                    )}
+                    {cur && confirmFor === cur.id && (
+                      <div style={{ padding: '6px 0 2px 68px' }}>
+                        <label style={{ display: 'flex', gap: 8, alignItems: 'flex-start', maxWidth: 620, lineHeight: 1.5 }}>
+                          <input type="checkbox" checked={confirmTick} onChange={e => setConfirmTick(e.target.checked)} style={{ marginTop: 3 }} />
+                          <span>{interviews.statement.text}</span>
+                        </label>
+                        <button onClick={() => confirmAudioDeleted(cur)} disabled={busy || !confirmTick}
+                                style={{ ...smallBtn, color: 'var(--accent)', marginTop: 6, opacity: busy || !confirmTick ? 0.5 : 1 }}>CONFIRM — RECORDED WITH MY NAME AND THE TIME</button>
+                      </div>
+                    )}
+                    {cur && removeFor === cur.id && (
+                      <div style={sub_}>
+                        <input value={removeReason} onChange={e => setRemoveReason(e.target.value)}
+                          placeholder="why — the wrong file, or the participant asked" style={{ ...input, width: 320 }} />
+                        <button onClick={() => removeTranscript(cur)} disabled={busy || removeReason.trim().length < interviews.reason_min_chars}
+                                style={{ ...smallBtn, color: 'var(--deny)', opacity: busy || removeReason.trim().length < interviews.reason_min_chars ? 0.5 : 1 }}>REMOVE THE TRANSCRIPT</button>
+                        <span style={{ color: 'var(--text-muted)' }}>Its text is deleted from the server; a note that it was here stays.</span>
+                      </div>
+                    )}
+                    {mine.filter(t => t.removed).map(t => (
+                      <div key={t.id} style={{ padding: '2px 0 0 68px', color: 'var(--text-muted)' }}>
+                        a transcript of {t.interview_date} was removed by {t.removed_by}: {t.removed_reason}
+                      </div>))}
+                  </div>
+                );
+              })()}
             </div>
           ))}
         </div>
