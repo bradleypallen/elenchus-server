@@ -21,6 +21,7 @@ is the research team's to handle under the policy.
 
 from __future__ import annotations
 
+import contextlib
 import logging
 import os
 import re
@@ -28,7 +29,7 @@ import tarfile
 import tempfile
 from datetime import UTC, datetime
 
-from . import content_access, notice
+from . import audit_log, content_access, notice
 from .db import platform as pdb
 from .db.registry import sanitize_base_name
 
@@ -154,6 +155,29 @@ def export_research(reg, con, *, data_dir: str, exported_by: int) -> dict:
             for a in actors
         },
     )
+    try:
+        with reg.platform_lock:
+            audit_log.record(
+                con,
+                action=audit_log.EXPORT_MADE,
+                actor_id=exported_by,
+                subject=f"{top}.tar.gz",
+                detail={
+                    "kind": "research",
+                    "accounts": len(actors),
+                    "dialectics": len(exported),
+                    "skipped": len(skipped),
+                    "names_key": f"{top}.pseudonyms.json",
+                    **audit_log.file_facts(archive),
+                },
+            )
+    except Exception:
+        # No row, no archive (audit_log.py).
+        for path in (archive, pseudonym_file):
+            with contextlib.suppress(OSError):
+                os.remove(path)
+        logger.exception("Research export removed: its audit row could not be written")
+        raise
     logger.warning(
         "Research export built by actor %s: %s — %d accounts, %d dialectics, %d skipped",
         exported_by,

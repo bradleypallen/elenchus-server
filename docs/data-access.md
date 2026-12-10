@@ -4,7 +4,7 @@ This page says what Elenchus records about your work, who can see it, and
 under what conditions. It applies to every instance run from this code;
 the people running an instance may add to it, never take away from it.
 
-*Policy version 5 — in force from release 0.13.0: every account holder reads a notice of this policy and makes the research-use choice inside the application; owners can see when an administrator looked at a dialectic of theirs. (Version 4, from 0.12.0, added the administrator's deletion; version 3, from 0.11.0, the development study; version 2, from 0.10.0, the administrator's view; version 1, from 0.9.5, had none.)*
+*Policy version 6 — in force from release 0.16.0: sign-ins, and everything the study team takes out of the platform or puts into it, are entered in an audit log that the administrators can read and nobody can change. (Version 5, from 0.13.0, added the notice every account holder reads, the research-use choice, and the owner's view of when an administrator looked at a dialectic; version 4, from 0.12.0, added the administrator's deletion; version 3, from 0.11.0, the development study; version 2, from 0.10.0, the administrator's view; version 1, from 0.9.5, had none.)*
 
 ## The short version
 
@@ -47,6 +47,9 @@ panel (every saved draft), the fact and length of a paste (never its
 content), the time you spent, your questionnaire answers, and any note
 the study team logged about the session.
 
+For every account: each time you sign in — the time and the way (a
+password, an emailed link, a participant link), never where from.
+
 Your password is stored only as a one-way hash. The platform emails
 account holders only, and only for invitations, login links and password
 resets.
@@ -74,7 +77,7 @@ and after it ends, the team does not look at a participant's dialogue in
 the application. What a session produced reaches the researchers through
 the study export, where participants appear by code; the key from codes
 to names is a separate file that only an administrator can download, and
-each download is recorded. A study session's practice and task records
+each download is recorded in the audit log (below). A study session's practice and task records
 cannot be deleted through the application by anyone.
 
 The one exception is a **development study**: a study the team sets up
@@ -88,6 +91,26 @@ changed once anyone is enrolled in it, and a development study can never
 carry an allocation seed — the thing that makes a study a registered
 one. A real study's records are never opened in the application, and a
 development study's export says what it is.
+
+### What the team takes out is recorded
+
+The platform keeps an **audit log** of the acts by which data leaves it
+or is linked back to a person. Each entry says who and when:
+
+- every **sign-in**, by anyone;
+- every **export** that is made, and every download of one;
+- every download of a **key from codes to names** — a study's names key,
+  or the key to a research export;
+- every time someone opens a study's **participant list**, where each
+  participant's name sits beside their code (entered once an hour per
+  person and study, since the page reloads itself);
+- every **file uploaded** to the platform.
+
+The administrators can read the log; nobody can change or remove an
+entry through the application, and there is no part of the application
+that does. An export or a key that cannot be entered in the log is not
+handed over. The log holds file names and counts, never what a file
+contains, and it is not part of any export.
 
 ### When an administrator looks at your dialectic
 
@@ -202,6 +225,8 @@ account that has not accepted the notice and the research export reads
 each owner's choice at the moment it runs, a development study and an
 allocation seed exclude each other
 in the database layer and the mark is fixed once anyone is enrolled, and
+an export is entered in the audit log by the code that builds it and a
+download by the route that serves it — before the file is sent — and
 each of these is covered by automated tests that run on
 every change. The system's consistency check reports any working session
 held by someone other than a dialectic's owner.

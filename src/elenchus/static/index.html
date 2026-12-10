@@ -4883,11 +4883,40 @@ function AdminSystemTab({ fs }) {
   const [openAlert, setOpenAlert] = useState(null);
 
   const [access, setAccess] = useState(null);
+  // The audit log (audit_log.py): sign-ins, exports, views of the key
+  // from codes to names, uploads. `trailGroup` narrows it to one kind.
+  const [trail, setTrail] = useState(null);
+  const [trailGroup, setTrailGroup] = useState(null);
+  const trailUrl = (group, limit, beforeId) => {
+    const q = new URLSearchParams({ limit: String(limit) });
+    if (group) q.set('group', group);
+    if (beforeId) q.set('before_id', String(beforeId));
+    return '/api/admin/audit-log?' + q.toString();
+  };
+  const loadTrail = async (group) => {
+    try { setTrail(await api(trailUrl(group, 25))); }
+    catch (e) { setTrail(null); }
+  };
+  const olderTrail = async () => {
+    if (!trail || trail.entries.length === 0) return;
+    try {
+      const r = await api(trailUrl(trailGroup, 50, trail.entries[trail.entries.length - 1].id));
+      setTrail({ ...r, entries: [...trail.entries, ...r.entries] });
+    } catch (e) { setError(e.message); }
+  };
+  const downloadTrail = async () => {
+    try {
+      const r = await api(trailUrl(trailGroup, 5000));
+      saveBlob(new Blob([JSON.stringify(r.entries, null, 2)], { type: 'application/json' }),
+               `audit-log${trailGroup ? '-' + trailGroup : ''}.json`);
+    } catch (e) { setError(e.message); }
+  };
   const load = async () => {
     try { setSys(await api('/api/admin/system')); setError(null); }
     catch (e) { setError(e.message); }
     try { setAccess((await api('/api/admin/access-log?limit=20')).entries); }
     catch (e) { setAccess(null); }
+    await loadTrail(trailGroup);
   };
   useEffect(() => { load(); }, []);
 
@@ -5124,6 +5153,53 @@ function AdminSystemTab({ fs }) {
         </div>
         {note && <div style={{ ...note_, color: 'var(--commit)', marginTop: 8 }}>{note}</div>}
         {error && <div style={{ ...note_, color: 'var(--deny)', marginTop: 8 }}>{error}</div>}
+      </div>
+
+      <div style={card}>
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline' }}>
+          <div style={heading}>AUDIT LOG — {trail ? trail.total : 0} ENTRIES</div>
+          {trail && trail.total > 0 && <button style={smallButton} onClick={downloadTrail}>DOWNLOAD JSON</button>}
+        </div>
+        <div style={note_}>
+          Each time someone signs in, makes or downloads an export, downloads a key from codes to names, opens a
+          study's participant list (where names sit beside codes) or uploads a file: who and when. Nobody can change
+          or remove an entry. Opening a participant list is entered once an hour per person and study.
+          {trail && trail.since_utc && <span> Kept since {when(trail.since_utc)}.</span>}
+        </div>
+        {trail && trail.total > 0 &&
+          <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', margin: '10px 0 4px' }}>
+            {[{ key: null, label: 'All', count: trail.total }, ...trail.groups].map(g => (
+              <button key={g.key || 'all'} onClick={() => { setTrailGroup(g.key); loadTrail(g.key); }}
+                style={{ ...smallButton, color: trailGroup === g.key ? 'var(--text)' : 'var(--text-muted)',
+                         borderColor: trailGroup === g.key ? 'var(--accent)' : 'var(--border)' }}>
+                {g.label.toUpperCase()} · {g.count}</button>))}
+          </div>}
+        {!trail
+          ? <div style={{ ...note_, marginTop: 8 }}>The audit log could not be read.</div>
+          : trail.entries.length === 0
+            ? <div style={{ ...note_, marginTop: 8 }}>{trail.total === 0 ? 'Nothing has been entered yet.' : 'No entries of this kind.'}</div>
+            : <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: fs(11), marginTop: 4 }}>
+                <tbody>{trail.entries.map(e => (
+                  <tr key={e.id} style={{ borderTop: '1px solid var(--border)' }}>
+                    <td style={{ ...td, whiteSpace: 'nowrap', color: 'var(--text-muted)' }}>{when(e.at_utc)}</td>
+                    <td style={td}>{e.actor_name}{e.actor_kind && <span style={{ color: 'var(--text-muted)' }}> ({e.actor_kind})</span>}</td>
+                    <td style={{ ...td, color: (e.action === 'key_downloaded' || e.action === 'register_viewed') ? 'var(--tension)' : 'var(--text)' }}>{e.action_label}</td>
+                    <td style={{ ...td, wordBreak: 'break-word' }}>
+                      {e.study_id && <span style={{ color: 'var(--text-muted)' }}>study {e.study_id} · </span>}{e.summary}
+                    </td>
+                  </tr>))}</tbody>
+              </table>}
+        {trail && (() => {
+          const of = trailGroup ? (trail.groups.find(g => g.key === trailGroup) || { count: 0 }).count : trail.total;
+          return trail.entries.length < of
+            ? <div style={{ marginTop: 8 }}><button style={smallButton} onClick={olderTrail}>SHOW OLDER</button>
+                <span style={{ ...note_, marginLeft: 8 }}>Showing the newest {trail.entries.length} of {of}.</span></div>
+            : null;
+        })()}
+        <div style={{ ...note_, marginTop: 8 }}>
+          Views and downloads of someone else's dialectic are under Content access above, with the reason given
+          each time; backups are under Backups.
+        </div>
       </div>
 
       <div style={card}>

@@ -55,6 +55,7 @@ writing.
 
 from __future__ import annotations
 
+import contextlib
 import datetime
 import json
 import logging
@@ -62,7 +63,7 @@ import os
 import shutil
 import tarfile
 
-from . import duckdb_dump, study_enrolment, study_text, text_judging, turn_log
+from . import audit_log, duckdb_dump, study_enrolment, study_text, text_judging, turn_log
 from .db import get_registry
 from .db import platform as pdb
 from .integrity import compute_base_integrity
@@ -183,9 +184,16 @@ def export_study(
     study_id: str,
     *,
     output_dir: str | None = None,
+    exported_by: int | None = None,
 ) -> dict:
     """Export everything `study_id` produced. Returns metadata:
     {archive, pseudonym_file, sessions_exported, sessions_failed}.
+
+    Every export is a row in the audit log (`audit_log.py`), written
+    here so that no caller can build an archive without one:
+    `exported_by` is the account that asked for it, None for a run on
+    the server itself. If the row cannot be written the archive and its
+    names key are removed and the error is raised.
 
     Individual session failures (corrupt base file, missing data) are
     recorded in the manifest and the return value rather than
@@ -443,6 +451,33 @@ def export_study(
                 "allocation_seed": seed or None,
             },
         )
+
+        try:
+            with reg.platform_lock:
+                audit_log.record(
+                    con,
+                    action=audit_log.EXPORT_MADE,
+                    actor_id=exported_by,
+                    subject=os.path.basename(archive_path),
+                    study_id=study_id,
+                    detail={
+                        "kind": "study",
+                        "sessions_exported": len(exported),
+                        "sessions_failed": len(failed),
+                        "names_key": os.path.basename(pseudonym_file),
+                        **audit_log.file_facts(archive_path),
+                    },
+                )
+        except Exception:
+            # No row, no archive: an export nobody can account for is
+            # worse than an export that failed.
+            for path in (archive_path, pseudonym_file):
+                with contextlib.suppress(OSError):
+                    os.remove(path)
+            logger.exception(
+                "Study export %s removed: its audit row could not be written", study_id
+            )
+            raise
 
         return {
             "archive": archive_path,

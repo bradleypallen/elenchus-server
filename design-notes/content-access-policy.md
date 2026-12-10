@@ -206,6 +206,18 @@ analysis.
    invitation or a cohort, so it belongs with the policy, not the mode.
    Study participants are untouched by all of it — their consent is the
    study's — and study records never enter a research export.
+5. **The audit log — built, 0.16.0 (platform migration 28, policy
+   version 6).** The study's data management plan promises that
+   sign-ins, exports, views of the identifier key and uploads are logged
+   with user and time; until now exports and key downloads were lines in
+   the server journal. `audit_log.py` is that record in the database,
+   read from the System tab: every session issued, every export made
+   (written by the code that builds it) or downloaded, every download of
+   a key from codes to names, every look at a study's participant list
+   (once an hour per person and study), every upload. No row, no file;
+   no row is ever changed. It is a different log from the access log on
+   purpose: a look at someone's dialectic needs a reason, and taking the
+   study's own export does not — it needs only to be on record.
 
 ## 6. Rules for whoever adds a route
 
@@ -215,7 +227,9 @@ analysis.
   `_authorize_base_access`.
 - The admin's list carries metadata only. Nothing derived from content —
   no preview, no snippet, no match count — goes into it.
-- A GET changes no state.
+- A GET changes no state. (One exception, from 0.16.0: the audit log's
+  row for a download, or for a look at a study's participant list. It
+  records the read and changes nothing the application acts on.)
 - A study session is looked up by its token. Anything that asks "which
   session is on this base" means the study session and must say so.
 - A study record is never written or deleted by anyone but its own

@@ -30,6 +30,7 @@ from . import __version__ as elenchus_version
 from . import alerting as alerting_mod
 from . import audit as audit_mod
 from . import (
+    audit_log,
     auth,
     backup_schedule,
     content_access,
@@ -658,7 +659,7 @@ def login(req: LoginRequest, response: Response):
     actor = auth.authenticate(req.email, req.password)
     if actor is None:
         raise HTTPException(401, "Invalid email or password")
-    token = auth.create_session(actor["id"])
+    token = auth.create_session(actor["id"], method="password")
     _set_session_cookie(response, token)
     return {"actor_id": actor["id"], "display_name": actor["display_name"], "kind": actor["kind"]}
 
@@ -731,7 +732,7 @@ def change_password(
     if not ok:
         raise HTTPException(400, "Old password did not verify")
     # Re-issue a session token since change_password revoked all of them.
-    token = auth.create_session(actor["id"])
+    token = auth.create_session(actor["id"], method="password_change")
     _set_session_cookie(response, token)
     return {"status": "changed"}
 
@@ -772,7 +773,7 @@ def consume_magic_link(token: str, response: Response):
     actor = pdb.find_actor_by_email(con, email)
     if actor is None:
         raise HTTPException(404, f"No account exists for {email}")
-    session_token = auth.create_session(actor["id"])
+    session_token = auth.create_session(actor["id"], method="magic_link")
     _set_session_cookie(response, session_token)
     return {"actor_id": actor["id"], "display_name": actor["display_name"], "kind": actor["kind"]}
 
@@ -898,7 +899,7 @@ def set_password(
     if complaint:
         raise HTTPException(400, complaint)
     auth.force_set_password(actor["id"], req.new_password)
-    token = auth.create_session(actor["id"])
+    token = auth.create_session(actor["id"], method="password_change")
     _set_session_cookie(response, token)
     if actor.get("email"):
         from . import email_service
@@ -1248,11 +1249,24 @@ def admin_cost_provider_report(payload: dict, actor: dict = Depends(auth.require
     reg = get_registry()
     with reg.platform_lock:
         try:
-            return provider_report_mod.import_report(
+            result = provider_report_mod.import_report(
                 reg.platform_con(), payload, actor_id=actor["id"]
             )
         except provider_report_mod.ProviderReportError as e:
             raise HTTPException(422, detail={"user_message": str(e)}) from None
+        audit_log.record(
+            reg.platform_con(),
+            action=audit_log.UPLOAD,
+            actor_id=actor["id"],
+            subject="provider usage report",
+            detail={
+                "kind": "provider_report",
+                "import_id": result["import_id"],
+                "provider": result["provider"],
+                "covers": f"{result['period_from']} to {result['period_to']}",
+            },
+        )
+        return result
 
 
 @app.post("/api/admin/costs/ledger")
@@ -2039,8 +2053,23 @@ def admin_enrol_participant(
 def admin_list_study_participants(study_id: str, actor: dict = Depends(auth.require_researcher)):
     """The study roster, in enrolment order, with each cell's count so
     the researcher can see the balance at a glance."""
-    con = get_registry().platform_con()
+    reg = get_registry()
+    con = reg.platform_con()
     participants = pdb.list_study_participants(con, study_id)
+    if participants:
+        # Each row carries the code beside the name: this is the
+        # identifier register on screen, and looking at it is logged —
+        # once an hour per person and study, since the page reloads it
+        # after every action (audit_log.record_once).
+        with reg.platform_lock:
+            audit_log.record_once(
+                con,
+                action=audit_log.REGISTER_VIEWED,
+                actor_id=actor["id"],
+                subject=audit_log.REGISTER_SUBJECT,
+                study_id=study_id,
+                detail={"participants": len(participants)},
+            )
     cells = {c.key: 0 for c in study_enrolment.ALL_CELLS}
     for p in participants:
         if p["revealed_at"] is None:
@@ -2219,7 +2248,9 @@ def consume_participant_token(token: str, response: Response):
         if existing["status"] == "active":
             live = pdb.find_live_session_for_actor(reg.platform_con(), existing["actor_id"])
             if live is not None:
-                session_token = auth.create_session(existing["actor_id"])
+                session_token = auth.create_session(
+                    existing["actor_id"], method="study_link_resume"
+                )
                 _set_session_cookie(response, session_token)
                 logger.info(
                     "Participant token resumed: study=%s condition=%s actor=%d session_id=%d state=%s",
@@ -2265,7 +2296,7 @@ def consume_participant_token(token: str, response: Response):
 
     # Issue a session cookie for the participant actor. Same shape
     # as the regular login flow.
-    session_token = auth.create_session(consumed["actor_id"])
+    session_token = auth.create_session(consumed["actor_id"], method="study_link")
     _set_session_cookie(response, session_token)
     logger.info(
         "Participant token consumed: study=%s condition=%s actor=%d session_id=%d",
@@ -2306,7 +2337,7 @@ def admin_export_study(
     if not sessions:
         raise HTTPException(404, f"No sessions found for study {study_id!r}")
 
-    result = study_export.export_study(study_id)
+    result = study_export.export_study(study_id, exported_by=actor["id"])
     logger.info(
         "Study export: study=%s archive=%s exported=%d failed=%d (by actor %d)",
         study_id,
@@ -2331,6 +2362,35 @@ def admin_export_study(
 
 def _exports_dir() -> str:
     return os.path.join(os.path.dirname(get_registry().platform_path), "exports")
+
+
+def _audit_download(
+    action: str,
+    actor: dict,
+    filename: str,
+    *,
+    kind: str,
+    directory: str | None = None,
+    study_id: str | None = None,
+    for_export: str | None = None,
+) -> None:
+    """Write the audit row for a file about to be sent (`audit_log.py`).
+    Called before the response is built, and allowed to raise: a download
+    that cannot be logged is not served."""
+    path = os.path.join(directory or _exports_dir(), filename)
+    detail = {"kind": kind, "size_bytes": os.path.getsize(path)}
+    if for_export:
+        detail["for_export"] = for_export
+    reg = get_registry()
+    with reg.platform_lock:
+        audit_log.record(
+            reg.platform_con(),
+            action=action,
+            actor_id=actor["id"],
+            subject=filename,
+            study_id=study_id,
+            detail=detail,
+        )
 
 
 def _study_exports(study_id: str) -> list[dict]:
@@ -2376,6 +2436,9 @@ def admin_download_study_export(
     is a separate file behind a separate, admin-only route."""
     if name not in {e["name"] for e in _study_exports(study_id.strip())}:
         raise HTTPException(404, "No such export for this study")
+    _audit_download(
+        audit_log.EXPORT_DOWNLOADED, actor, name, kind="study", study_id=study_id.strip()
+    )
     logger.info(
         "Study export downloaded: study=%s file=%s by actor=%d", study_id, name, actor["id"]
     )
@@ -2394,6 +2457,14 @@ def admin_download_study_pseudonyms(
     match = next((e for e in _study_exports(study_id.strip()) if e["name"] == name), None)
     if match is None or not match["pseudonym_file"]:
         raise HTTPException(404, "No pseudonym map for this export")
+    _audit_download(
+        audit_log.KEY_DOWNLOADED,
+        actor,
+        match["pseudonym_file"],
+        kind="study",
+        study_id=study_id.strip(),
+        for_export=name,
+    )
     logger.warning(
         "Pseudonym map downloaded: study=%s file=%s by actor=%d",
         study_id,
@@ -4349,6 +4420,13 @@ def admin_download_research_export(name: str, actor: dict = Depends(auth.require
     """Download one research archive. Pseudonyms only."""
     if name not in {e["name"] for e in research_export.list_exports(_data_dir())}:
         raise HTTPException(404, "No such research export")
+    _audit_download(
+        audit_log.EXPORT_DOWNLOADED,
+        actor,
+        name,
+        kind="research",
+        directory=research_export.exports_dir(_data_dir()),
+    )
     logger.info("Research export downloaded: file=%s by actor=%d", name, actor["id"])
     return FileResponse(
         os.path.join(research_export.exports_dir(_data_dir()), name),
@@ -4364,6 +4442,14 @@ def admin_download_research_pseudonyms(name: str, actor: dict = Depends(auth.req
     match = next((e for e in research_export.list_exports(_data_dir()) if e["name"] == name), None)
     if match is None or not match["pseudonym_file"]:
         raise HTTPException(404, "No pseudonym map for this export")
+    _audit_download(
+        audit_log.KEY_DOWNLOADED,
+        actor,
+        match["pseudonym_file"],
+        kind="research",
+        directory=research_export.exports_dir(_data_dir()),
+        for_export=name,
+    )
     logger.warning(
         "Research export pseudonym map downloaded: file=%s by actor=%d", name, actor["id"]
     )
@@ -4372,6 +4458,30 @@ def admin_download_research_pseudonyms(name: str, actor: dict = Depends(auth.req
         media_type="application/json",
         filename=match["pseudonym_file"],
     )
+
+
+@app.get("/api/admin/audit-log")
+def admin_audit_log(
+    limit: int = 100,
+    group: str | None = None,
+    before_id: int | None = None,
+    actor: dict = Depends(auth.require_admin),
+):
+    """Who signed in, made or downloaded an export, downloaded a key from
+    codes to names, looked at the participant register, or uploaded a
+    file — and when (`audit_log.py`). Newest first; `group` narrows it to
+    one of the four kinds, `before_id` pages back. Reading it is not
+    itself logged, and nothing here or anywhere changes a row."""
+    con = get_registry().platform_con()
+    try:
+        entries = audit_log.list_entries(con, limit=limit, group=group, before_id=before_id)
+    except ValueError as e:
+        raise HTTPException(422, detail={"user_message": str(e)}) from None
+    return {
+        "entries": entries,
+        **audit_log.summary(con),
+        "view_window_minutes": audit_log.VIEW_WINDOW_MINUTES,
+    }
 
 
 @app.get("/api/admin/access-log")

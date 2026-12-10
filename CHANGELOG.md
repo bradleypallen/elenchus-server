@@ -5,6 +5,29 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Added
+
+- **An audit log.** Who signed in, made or downloaded an export,
+  downloaded a key from codes to names, opened a study's participant list
+  or uploaded a file, and when — in the database (`audit_log.py`, platform
+  migration `0028`), read from a new **Audit log** card on the System tab
+  (`GET /api/admin/audit-log`, admins only; filter by kind, page back,
+  download as JSON). Until now exports and names-key downloads were lines
+  in the server journal, which only the person with access to the machine
+  could read. An export is entered by the code that builds it, with the
+  archive's SHA-256; a download before the file is sent; a look at a
+  participant list once an hour per person and study. An export or a key
+  that cannot be entered is not handed over; no entry is ever changed.
+  New alert: `audit_log.write_failed`.
+
+### Changed
+
+- `docs/data-access.md` is at **policy version 6**: it says that sign-ins
+  are recorded and describes the audit log.
+- `auth.create_session` takes `method=` (how the person signed in) and
+  `study_export.export_study` takes `exported_by=`; both default to "on
+  the server itself".
+
 ## [0.15.0] — 2026-12-10
 
 ### Added

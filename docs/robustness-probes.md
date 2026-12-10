@@ -213,6 +213,8 @@ copy**.
 | From one of your own dialectics, press **Records** in the top bar | An archive downloads: the position, the conversation, the turn log, the state events |
 | **System** → *Consistency check* | Everything registered has a file, every file is registered, and no session is held by anyone but a dialectic's owner |
 | **System** → **BACKUPS**, the morning after a day of sessions | A line for a *scheduled* backup made since those sessions; on the real site it says *encrypted* and *copied*, and nothing on the card is red |
+| Make an export, download it, download its **names key**, open the Study tab's participant list a few times; then **System** → *Audit log* | One entry each for the export made, the download and the key, and **one** for the participant list however often you opened it — each with your name and the time; *Views of the key* shows the last two kinds only |
+| Sign out and in again; have a second person sign in | A *signed in* entry for each, saying how (a password, an emailed link) |
 | **BACK UP NOW**, then read the card again | One more backup, marked *by hand*; the count kept on the server goes up by one |
 
 ## What you can't probe from the browser

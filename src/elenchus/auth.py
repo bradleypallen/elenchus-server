@@ -23,6 +23,7 @@ from datetime import UTC, datetime, timedelta
 import bcrypt
 from fastapi import HTTPException, Request
 
+from . import audit_log
 from .db import get_registry
 from .db import platform as pdb
 
@@ -107,12 +108,18 @@ def authenticate(email: str, password: str) -> dict | None:
     return actor
 
 
-def create_session(actor_id: int, ttl: timedelta = SESSION_TTL) -> str:
-    """Issue a new session token for the given actor. Returns the token."""
+def create_session(actor_id: int, ttl: timedelta = SESSION_TTL, *, method: str = "direct") -> str:
+    """Issue a new session token for the given actor. Returns the token.
+
+    Every session issued is a row in the audit log (`audit_log.py`):
+    `method` says how the person got it (a key of
+    `audit_log.LOGIN_METHODS`); the default, `direct`, is a session made
+    without a sign-in page — a script on the server, or a test."""
     reg = get_registry()
     token = generate_token()
     with reg.platform_lock:
         pdb.create_auth_session(reg.platform_con(), token=token, actor_id=actor_id, ttl=ttl)
+        audit_log.record_login(reg.platform_con(), actor_id=actor_id, method=method)
     return token
 
 

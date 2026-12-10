@@ -371,7 +371,17 @@ the last admin — that is what a **second admin** is for. Have one.
 
 In **downloads** (section 9) you — and only you — see a second link,
 *names key (keep separate)*. It asks before downloading, and the download
-is recorded. Keep it somewhere the data archive is not.
+is entered in the **audit log** (System tab) with your name and the time.
+Keep it somewhere the data archive is not.
+
+### The audit log
+
+**System** tab → *Audit log*. Every sign-in, every export made or
+downloaded, every download of a names key, every opening of a study's
+participant list and every upload is entered there: who and when. Nobody
+can change it. If a data steward or an ethics board asks who has taken
+data out of the system, this is the answer — *Download JSON* gives them
+the whole of it.
 
 ### Before and after each day of sessions
 
