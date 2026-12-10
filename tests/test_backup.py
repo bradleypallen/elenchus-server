@@ -614,6 +614,14 @@ class TestRun:
         )
         assert _alerts() == ["backup.failed"]
 
+    def test_a_key_that_is_a_pasted_command_fails_the_run_too(self, monkeypatch):
+        _create_admin()
+        monkeypatch.setenv(backup_crypto.KEY_ENV, "$(openssl rand -base64 36)")
+        res = _run()
+        assert res["outcome"] == "failed" and "not its output" in res["error"]
+        assert backup.list_backups(os.path.join(_test_data_dir, "backups")) == []
+        assert _alerts() == ["backup.failed"]
+
     def test_a_dialectic_that_cannot_be_dumped_makes_the_run_partial(self):
         _create_user_with_base("u1@example.com", "alpha")
         _create_user_with_base("u2@example.com", "beta")

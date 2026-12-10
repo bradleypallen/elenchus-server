@@ -41,6 +41,12 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   retention period and the last runs. New alerts: `backup.failed`,
   `backup.partial`, `backup.copy_failed`, `backup.copy_refused`,
   `backup.copy_same_disk`.
+- **A key that is the text of a command is caught.** An env file is not a
+  shell script, so `ELENCHUS_SECRET_KEY=$(openssl rand -base64 36)` in one
+  makes those characters the key. A backup key of that shape is refused
+  (the backup fails, as for a key that is too short); for the master key
+  the server logs an ERROR at startup and raises the alert
+  `secret_key.unexpanded`, and keeps running.
 
 ### Changed
 
@@ -68,6 +74,11 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   directory. The layout no longer uses names.
 - A backup now dumps each dialectic under that dialectic's lock and
   through its own cursor, so it cannot start inside a turn's transaction.
+- **The by-hand setup recipe wrote a command as the master key.**
+  `deploy/manual-poc.md` had `ELENCHUS_SECRET_KEY=$(openssl rand -base64
+  36)` inside a quoted heredoc, which writes the text and never runs it.
+  The recipe now generates the key with a command of its own and checks
+  the file. (The running instance was checked: its key is a generated one.)
 
 ## [0.14.3] — 2026-11-07
 

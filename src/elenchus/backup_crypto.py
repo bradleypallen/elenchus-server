@@ -58,6 +58,8 @@ from typing import BinaryIO
 from cryptography.exceptions import InvalidTag
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 
+from . import secretbox
+
 logger = logging.getLogger(__name__)
 
 KEY_ENV = "ELENCHUS_BACKUP_KEY"
@@ -100,6 +102,12 @@ class BackupDecryptError(RuntimeError):
 def check_key(secret: str) -> str:
     """Return the key stripped of surrounding whitespace, or raise."""
     secret = (secret or "").strip()
+    if secretbox.looks_unexpanded(secret):
+        raise BackupKeyError(
+            "The backup key is the text of a command, not its output: the env "
+            "file is not a shell script, so the command was never run. Run "
+            "`openssl rand -base64 36` and put the result itself in the file."
+        )
     if len(secret) < MIN_KEY_CHARS:
         raise BackupKeyError(
             f"The backup key is {len(secret)} characters long; it must be at least "

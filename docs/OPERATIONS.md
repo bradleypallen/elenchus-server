@@ -42,7 +42,12 @@ sudo -u elenchus mkdir -p /var/lib/elenchus
 ## 2. Environment
 
 Create `/etc/elenchus/elenchus.env` (root-owned, mode 0640, group
-`elenchus`) — never commit secrets to the repo:
+`elenchus`) — never commit secrets to the repo. **This file is not a shell
+script**: systemd reads each value as written, so a key must be the
+*output* of `openssl rand -base64 36`, pasted in — a line such as
+`ELENCHUS_SECRET_KEY=$(openssl rand -base64 36)` makes those 26 characters
+the key. The server refuses a backup key of that shape, and for the master
+key logs an ERROR at startup and raises an alert:
 
 ```ini
 # ── Required ──

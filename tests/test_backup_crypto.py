@@ -141,6 +141,20 @@ class TestKey:
         assert status["configured"] is False and bc.KEY_ENV in status["problem"]
         assert "hunter2" not in status["problem"]
 
+    @pytest.mark.parametrize("pasted", ["$(openssl rand -base64 36)", "`openssl rand -base64 36`"])
+    def test_a_command_where_its_output_was_meant_is_an_error(self, monkeypatch, pasted):
+        """An env file is not a shell script: `KEY=$(openssl …)` in one is
+        those characters. They are long enough to pass the length rule and
+        are printed in the documentation, so they must not pass as a key."""
+        assert len(pasted) >= bc.MIN_KEY_CHARS
+        monkeypatch.setenv(bc.KEY_ENV, pasted)
+        with pytest.raises(bc.BackupKeyError, match="not its output"):
+            bc.key_from_env()
+        status = bc.key_status()
+        assert status["configured"] is False and bc.KEY_ENV in status["problem"]
+        with pytest.raises(bc.BackupKeyError):
+            _enc(b"data", pasted)
+
     def test_a_good_key(self, monkeypatch):
         monkeypatch.setenv(bc.KEY_ENV, KEY)
         assert bc.key_from_env() == KEY

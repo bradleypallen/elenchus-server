@@ -81,6 +81,7 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None]:
     get_registry().log_policy()
     # Apply any admin-persisted LLM settings (model / endpoint / key),
     # overriding the env-derived config the opponent booted with.
+    _check_master_key()
     _apply_persisted_llm_settings()
     _settle_prompt_override()
     # Close per-base connections nobody has used for a while, so memory
@@ -215,6 +216,31 @@ def _settle_prompt_override() -> None:
             info["sha256"][:12],
             f" (OVERRIDE from {prompts.override_dir()})" if info["overridden"] else "",
         )
+
+
+def _check_master_key() -> bool:
+    """Say so, loudly, when `ELENCHUS_SECRET_KEY` is the text of a command
+    (`$(openssl …)` pasted into an env file) instead of a generated key.
+    The server keeps running — refusing the key would lose the stored LLM
+    key and stop every session — but the journal gets an ERROR and the
+    System tab an alert, because nothing else would ever show it. Returns
+    whether the key passed."""
+    problem = secretbox.key_problem()
+    if problem is None:
+        return True
+    logger.error("%s", problem)
+    try:
+        alerting_mod.dispatch(
+            alerting_mod.Alert(
+                severity=alerting_mod.Severity.HIGH,
+                category="secret_key.unexpanded",
+                subject="The server's master key is not secret",
+                body=problem,
+            )
+        )
+    except Exception:
+        logger.exception("Could not raise the secret_key.unexpanded alert")
+    return False
 
 
 def _apply_persisted_llm_settings() -> None:

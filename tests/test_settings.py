@@ -74,6 +74,96 @@ def test_secretbox_unavailable_without_master_key(monkeypatch):
         secretbox.encrypt("x")
 
 
+# The PoC recipe once wrote `ELENCHUS_SECRET_KEY=$(openssl rand -base64 36)`
+# inside a quoted heredoc, so the env file held those characters and not a
+# key (deploy/manual-poc.md, fixed 2026-12-10). The server now says so.
+_RECIPE_LITERAL = "$(openssl rand -base64 36)"
+
+
+@pytest.mark.parametrize(
+    "value",
+    [
+        _RECIPE_LITERAL,
+        "  $(openssl rand -base64 36)\n",
+        "`openssl rand -base64 36`",
+        "$(head -c 32 /dev/urandom | base64)",
+    ],
+)
+def test_a_key_that_is_the_text_of_a_command_is_recognised(value):
+    assert secretbox.looks_unexpanded(value)
+
+
+@pytest.mark.parametrize(
+    "value",
+    [
+        "",
+        "kq3V0m1n8Yw2Zc5Rr7Tt9Uu1Ii3Oo5Pp7Aa9Ss1Dd3Ff5Gg7H+/=",
+        "a passphrase with $(parentheses) in the middle of it",
+        "$(unfinished",
+        "correct horse battery staple",
+    ],
+)
+def test_an_ordinary_key_is_not_mistaken_for_one(value):
+    assert not secretbox.looks_unexpanded(value)
+
+
+def test_every_generated_key_passes():
+    import base64
+    import os
+
+    for _ in range(200):
+        key = base64.b64encode(os.urandom(36)).decode()
+        assert not secretbox.looks_unexpanded(key)
+
+
+def test_key_problem_names_the_fault_and_never_the_key(monkeypatch):
+    monkeypatch.setenv("ELENCHUS_SECRET_KEY", "a-perfectly-good-master-key-0123456789")
+    assert secretbox.key_problem() is None
+    monkeypatch.delenv("ELENCHUS_SECRET_KEY")
+    assert secretbox.key_problem() is None  # running without one is supported
+    monkeypatch.setenv("ELENCHUS_SECRET_KEY", _RECIPE_LITERAL)
+    problem = secretbox.key_problem()
+    assert problem and "ELENCHUS_SECRET_KEY" in problem
+    assert "not its output" in problem
+    assert _RECIPE_LITERAL not in problem
+
+
+def test_startup_reports_an_unexpanded_master_key(monkeypatch, caplog):
+    """The lifespan's check: an ERROR in the journal and a stored alert,
+    and the server carries on (refusing the key would lose the LLM key)."""
+    from elenchus import alerting
+
+    seen = []
+    monkeypatch.setattr(alerting, "dispatch", lambda alert: seen.append(alert) or True)
+
+    monkeypatch.setenv("ELENCHUS_SECRET_KEY", "a-perfectly-good-master-key-0123456789")
+    with caplog.at_level("ERROR", logger="elenchus.server"):
+        assert server._check_master_key() is True
+    assert seen == [] and not caplog.records
+
+    monkeypatch.setenv("ELENCHUS_SECRET_KEY", _RECIPE_LITERAL)
+    with caplog.at_level("ERROR", logger="elenchus.server"):
+        assert server._check_master_key() is False
+    assert [r.levelname for r in caplog.records] == ["ERROR"]
+    assert "ELENCHUS_SECRET_KEY" in caplog.records[0].getMessage()
+    assert len(seen) == 1
+    assert seen[0].category == "secret_key.unexpanded"
+    assert seen[0].severity is alerting.Severity.HIGH
+    # it still encrypts and decrypts: the stored key is not lost by the check
+    assert secretbox.decrypt(secretbox.encrypt("sk-ant-x")) == "sk-ant-x"
+
+
+def test_a_failing_alert_channel_cannot_stop_startup(monkeypatch):
+    from elenchus import alerting
+
+    def boom(alert):
+        raise RuntimeError("no channel")
+
+    monkeypatch.setattr(alerting, "dispatch", boom)
+    monkeypatch.setenv("ELENCHUS_SECRET_KEY", _RECIPE_LITERAL)
+    assert server._check_master_key() is False
+
+
 def test_secretbox_wrong_master_key_returns_none(monkeypatch):
     monkeypatch.setenv("ELENCHUS_SECRET_KEY", _MASTER)
     token = secretbox.encrypt("sk-ant-secret")
