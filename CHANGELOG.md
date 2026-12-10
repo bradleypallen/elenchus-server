@@ -5,6 +5,8 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.15.0] — 2026-12-10
+
 ### Added
 
 - **The server backs itself up every day.** A task inside the server
