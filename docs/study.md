@@ -455,7 +455,7 @@ published. It holds:
 | File | What |
 |---|---|
 | `manifest.json` | What the archive holds and what it does not: whose material is in it, whose review is still open and until when (`complete: false` — a release built early is partial and says so), how many did not agree or withdrew, how many items were withheld and passages removed |
-| `participants.json` | Code, allocated sequence, whether they withdrew, whether their material is included. No name, no screening answers, no dates |
+| `participants.json` | Code, allocated sequence, whether they withdrew, whether their material is included, their **screening answers**, and for each session its period, condition, topic letter, **date** (the day, not the time) and whether it was completed. Never the name. For a participant whose data was erased: the code, the sequence and the fact only |
 | `ratings.json` | **For every participant**: per text, each judge's latest ratings, justifications, coverage-checklist answers and guess; per pair, the ranking. Judges as `J-…` |
 | `questionnaires.json` | **For every participant**: their questionnaire answers |
 | `material/{code}/session-{n}/` | `text.txt`, `transcript.json`, `record.json` — **only** for participants who agreed to open publication, have not withdrawn, and whose review is over; less what they withheld, with removed passages replaced by `[removed at the participant's request]` |

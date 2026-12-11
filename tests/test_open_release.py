@@ -168,8 +168,9 @@ class TestWhatIsInIt:
         assert people["P02"]["material_released"] is False and people["P03"]["withdrew"] is None
         assert set(people["P01"]) == {
             "participant_code", "first_condition", "first_topic", "sequence", "allocation",
-            "withdrew", "material_released",
+            "withdrew", "material_released", "screening", "sessions",
         }  # fmt: skip
+        assert manifest["versions"]["release_format"] == "2"
 
         # No name of anyone, anywhere.
         everything = b"".join(files.values()).decode("utf-8", "replace")
@@ -189,6 +190,56 @@ class TestWhatIsInIt:
         shown = admin.get("/api/admin/audit-log").json()
         assert "open release: the material of 1 participant(s), 1 still in review" in json.dumps(
             shown
+        )
+
+    def test_screening_answers_and_session_dates_go_with_every_code(self):
+        """The PI's decision: they are covariates the analyses use. The
+        day of each session, never the time of day; never the name."""
+        import re
+
+        admin = _staff("admin")
+        _study(admin)
+        r = admin.post(
+            "/api/admin/study/REV/participants",
+            json={
+                "display_name": "Screened Person",
+                "ontology_experience": "extensive",
+                "prior_llm_use": "occasional",
+                "nominated_topic": True,
+            },
+        )
+        assert r.status_code == 200, r.text
+        row = r.json()
+        TestClient(app).post(
+            f"/api/participant/{row['page_token']}/consent",
+            json={"answers": {"part": True, "open": False}, "typed_name": "Screened Person"},
+        )
+        _session(row["sessions"][0]["token"])
+        opened = TestClient(app).post(f"/api/study/{row['sessions'][1]['token']}").json()
+        admin.post(f"/api/admin/study/sessions/{opened['session_id']}/interrupt")
+        unscreened = _enrol(admin, agree=False, name="Nothing Recorded")
+        _built, files = _release(admin)
+        people = {p["participant_code"]: p for p in json.loads(files["participants.json"])}
+        me = people["P01"]
+        assert me["screening"] == {
+            "ontology_experience": "extensive", "prior_llm_use": "occasional",
+            "nominated_topic": True,
+        }  # fmt: skip
+        one, two = me["sessions"]
+        assert (one["period"], one["completed"]) == (1, True)
+        assert (two["period"], two["completed"]) == (2, False)  # closed as interrupted
+        assert {one["condition"], two["condition"]} == {"elenchus", "baseline"}
+        assert {one["topic"], two["topic"]} == {"A", "B"} and one["topic"] == me["first_topic"]
+        assert all(re.fullmatch(r"[0-9]{4}-[0-9]{2}-[0-9]{2}", s["date"]) for s in (one, two))
+        # Someone with nothing recorded and no session yet: empty, not invented.
+        other = people[unscreened["participant_code"]]
+        assert other["screening"] == {
+            "ontology_experience": None, "prior_llm_use": None, "nominated_topic": False,
+        }  # fmt: skip
+        assert other["sessions"] == []
+        assert b"Screened Person" not in files["participants.json"]
+        assert json.loads(files["manifest.json"])["contents"]["participants.json"].endswith(
+            "their screening answers and the date of each of their sessions."
         )
 
     def test_saying_finished_releases_without_waiting(self):
@@ -220,10 +271,12 @@ class TestWhatIsInIt:
         assert [f for f in files if f.startswith("material/")] == []
         manifest = json.loads(files["manifest.json"])
         assert manifest["withdrew"] == 2 and manifest["material_released"] == []
-        people = {
-            p["participant_code"]: p["withdrew"] for p in json.loads(files["participants.json"])
-        }
-        assert people == {"P01": "kept", "P02": "erased"}
+        listed = {p["participant_code"]: p for p in json.loads(files["participants.json"])}
+        assert {c: p["withdrew"] for c, p in listed.items()} == {"P01": "kept", "P02": "erased"}
+        # Stopped with the data kept: their answers and dates are still part of the study.
+        assert listed["P01"]["screening"] is not None and len(listed["P01"]["sessions"]) == 2
+        # Erased: the code, the allocation and the fact — nothing else.
+        assert listed["P02"]["screening"] is None and listed["P02"]["sessions"] == []
         # The panel's ratings of both stay, under their codes.
         ratings = json.loads(files["ratings.json"])
         assert sorted({t["participant_code"] for t in ratings["texts"]}) == ["P01", "P02"]

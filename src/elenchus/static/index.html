@@ -4057,7 +4057,7 @@ function OpenReleasePanel({ fs, studyId, card, heading, smallBtn, version }) {
     if (busy) return;
     if (!confirm(
       `Build the open release of ${studyId}?\n\n` +
-      `It will hold the panel's ratings and the questionnaire answers of all ${info.participants} participants under their codes, ` +
+      `It will hold, for all ${info.participants} participants under their codes, the panel's ratings, their questionnaire answers, their screening answers and the dates of their sessions, ` +
       `and the texts, transcripts and records of ${info.material_released.length} of them — less what each withheld or removed.\n\n` +
       (waiting > 0 ? `It will be PARTIAL: ${info.material_in_review.length} still have their 14 days running and ${info.sessions_not_finished} have not finished.\n\n` : '') +
       'Building it publishes nothing: it makes the file you would deposit. Once data are published they cannot be recalled.')) return;
@@ -4075,7 +4075,7 @@ function OpenReleasePanel({ fs, studyId, card, heading, smallBtn, version }) {
     <div style={{ ...card, padding: '12px 16px' }}>
       <div style={heading}>OPEN RELEASE — what may be published</div>
       <div style={{ fontFamily: 'var(--sans)', fontSize: fs(11), color: 'var(--text-dim)', lineHeight: 1.6 }}>
-        Ratings and questionnaire answers go in for all {info.participants} participants, under a code. Texts, transcripts and
+        Ratings, questionnaire answers, screening answers and session dates go in for all {info.participants} participants, under a code. Texts, transcripts and
         records go in only for those who agreed and whose 14-day review is over:{' '}
         <b style={{ color: 'var(--text)' }}>{info.material_released.length} ready</b>
         {info.material_in_review.length > 0 && (
