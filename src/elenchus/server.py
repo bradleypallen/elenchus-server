@@ -4463,7 +4463,8 @@ def admin_upload_checklist(
     study_id: str, req: ChecklistUploadRequest, actor: dict = Depends(auth.require_researcher)
 ):
     """Upload the study's coverage checklist (the file's text). In the
-    audit log. From then on a judge completes it with each text's ratings."""
+    audit log. Judges are not shown it until the checklist pass is opened
+    (`admin_open_checklist_pass`) and their own ratings are complete."""
     reg = get_registry()
     with reg.platform_lock:
         try:
