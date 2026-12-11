@@ -88,6 +88,11 @@ Enroll a practice person and work through session 1 as them.
 | **Void** a link from the list and open it | Refused; the list shows `voided`. Void the *first* link of a pair: does the second still open? (It should — a voided first token doesn't hold the second.) |
 | Open one link in **two browsers** at once | Both show the same session; no second session is created |
 | Close an in-progress session with **Close as interrupted**, then open its link | Refused; the list shows `interrupted`; **everything captured so far is in the export** |
+| In a study with a **consent form**, open a participant's **session link before** their consent form is in | Refused, with a sentence telling them to complete the consent form; nothing is used up — the same link works once the form is in | Their consent line says *not given yet* |
+| Open the **consent link** in a private window: try to submit with a required statement unticked, then with no name | The button stays greyed; nothing is recorded | Line unchanged |
+| Complete the consent form, then **open the consent link again** — and try to change an answer | It shows what was agreed, as a copy; there is nothing to change | — |
+| Press **Ask again** on someone who has consented, then try their old consent link and their next session link | The old link says it has been replaced; the session link refuses until the new form is in. A session **already under way** is not interrupted | The line says *not given yet — asked again*; **Read the form** lists both times they were asked |
+| Look for the **name typed on a consent form** in an export and in its names key | It is in neither: the export has only the choices, under the code | `participants.json` → `consent` |
 | In a study with an **allocation seed**, enroll someone and look for their order or their links anywhere — the roster, the balance line, the export | Nothing until you press **Schedule session 1**; then the order and both links appear, and the export's `allocation.json` gives their sequence letter |
 | Try to set the seed **twice**, or after someone is enrolled | Refused, with the reason |
 | Make a **typo in a topic** after someone is enrolled, then enroll another | The first keeps the old wording; the new one gets the new. (The runbook says: tell the study lead first.) |

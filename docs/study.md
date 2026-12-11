@@ -208,6 +208,74 @@ Enroll a **person**, not a session (**Study → Enroll participant**, or
 - **allocates** which condition and which topic they meet first;
 - issues **both** session links, each carrying its condition and topic.
 
+### Consent
+
+**No consent, no session.** A study that has a consent form does not
+schedule a participant's first session, and does not open a session link
+for the first time, until that participant has completed the form.
+
+The form is the study team's own — the approved wording — uploaded as a
+JSON file in **Study → Consent form** ([a practice example](consent-form-example.json)):
+
+```json
+{
+  "version": "1.1",
+  "date": "2026-12-09",
+  "title": "The study's title, as on the form",
+  "introduction": "Please tick each statement you agree with. …",
+  "sections": [
+    {"heading": "Required to take part",
+     "statements": [
+       {"key": "read_letter", "required": true,
+        "text": "I have read the information letter dated … (version 1.1). …"}
+     ]},
+    {"heading": "Your choice: open publication",
+     "text": "I agree that the material named in statement 8 may be published openly …",
+     "statements": [
+       {"key": "open_publication", "required": false, "use": "open_publication",
+        "text": "My two finished texts, the transcripts …"},
+       {"key": "interview_quotations", "required": false, "use": "interview_quotations",
+        "text": "… short anonymised quotations from my interview …"}
+     ],
+     "note": "I understand that … openly published data cannot be recalled."}
+  ],
+  "researcher_statement": "I have informed the participant about the study …",
+  "contact": "Questions about the study: …"
+}
+```
+
+Statements are numbered in the order they appear. Each is `required` (it
+must be ticked to take part) or a choice. A choice the platform acts on
+carries a `use`: `open_publication`, `interview_quotations` or
+`future_contact`. `version` and `date` are the form's own, and are stored
+with every consent given under it. Uploading a new version does not touch
+consents already given; anyone who completes the form afterwards gets the
+new one.
+
+Each participant has a **personal consent link**, made when they are
+enrolled (*Copy consent link* on their row). It opens a page that needs no
+account and sets no session: the form, a tick per statement, and the
+**typed name that stands for a signature**. What is stored: the form's
+version, each answer, the name, and the time. Opened again, the link
+shows what was agreed — the participant's copy, which they can print.
+
+On the roster, a participant's *consent* line says whether the form is in,
+under which version, and what they chose. **Read the form** shows it
+statement by statement — the session protocol's check that the required
+statements are ticked — and lets whoever is signed in make the
+**researcher's statement**, under their name. **Ask again** (with a
+reason) is for a changed form or a changed answer: it sets the
+participant's consent aside until they complete the form again, and keeps
+what they gave before on record.
+
+Consent records are read by the study's staff only and are **in no
+export**. The export's `participants.json` carries, under each code,
+whether consent was given, under which version and when, and the two
+choices that govern release (`open_publication`, `interview_quotations`).
+
+A study with no consent form is not gated, and neither is a hand-issued
+test link, which has no participant behind it.
+
 ### Counterbalancing
 
 **Randomization.** With an **allocation seed** set on the study (once,
@@ -407,7 +475,8 @@ This writes two things:
   | `manifest.json` | What was exported, and any sessions that failed |
   | `study_config.json` | The study's topics and gap |
   | `allocation.json` | The seed's hash, the list's hash, planned N, who set the seed, and each participant's sequence letter |
-  | `participants.json` | Codes, allocations, sequence letters and screening covariates — **no names** |
+  | `participants.json` | Codes, allocations, sequence letters, screening covariates, and each participant's `consent` (given or not, form version, when, and the two release choices) — **no names** |
+  | `consent_forms.json` | The consent forms as uploaded — the wording each `consent.form_version` refers to. Not the consent records. |
   | `model.json` | The study's designated model, every designation (a change with its reason) and every model check |
   | `probes.json` | Each probe set as uploaded, and each run with its two rates, its flag, the prompt and model in force, and what every commitment set returned |
   | `deviations.json` | Every protocol deviation logged, with who logged it (pseudonymized; the platform itself for a task ended by the clock), when, and its length in `minutes` where it has one |
@@ -473,6 +542,8 @@ Runbook §10](OPERATIONS.md)):
       sane, the panel's condition-guess accuracy is near chance.
 - [ ] `RUN_UI_E2E=1 pytest tests/e2e/` passes (real browser).
 - [ ] `/healthz` → `llm_configured:true`, `phase_b_enabled:false`.
+- [ ] The study's **consent form** is uploaded in its approved wording,
+      and a test participant's session link refuses until their form is in.
 - [ ] The study's **designated model** shows *active*, the **probe set**
       is uploaded, and its baseline has its planned runs (Study → Model
       and probe set).
@@ -521,6 +592,8 @@ Researcher routes (admin or researcher):
 | `PUT` / `GET /api/admin/study/{study_id}/config` | Set / read a study's topics and gap |
 | `POST /api/admin/study/{study_id}/participants` | Enroll a person: allocate, issue both links |
 | `GET /api/admin/study/{study_id}/participants` | Roster, session status, cell balance |
+| `GET /api/admin/study/{study_id}/consent` · `POST …/consent/form` | The consent form and how many have given consent / upload the form (`content`: the file's text) |
+| `GET /api/admin/study/{study_id}/participants/{id}/consent` · `POST …/consent/link` · `POST …/consent/researcher-statement` | A participant's completed form / make their consent link, or ask again (`reason`) / make the researcher's statement |
 | `GET`/`PUT /api/admin/study/{study_id}/model` | The designated model and whether it is active / designate one (`model`, and a `reason` to change it) |
 | `POST /api/admin/study/{study_id}/model/check` | Ask the provider which model answers (one minimal call) |
 | `GET /api/admin/study/{study_id}/probe` | The probe set, its baseline, its runs, which blocks have had theirs |
@@ -538,7 +611,8 @@ Participant routes:
 
 | Method & path | Purpose |
 |---|---|
-| `POST /api/study/{token}` | Open (or resume) a session; `409` if a second link is opened early |
+| `GET` / `POST /api/consent/{token}` | The consent form behind a participant's consent link / submit it (`answers`, `typed_name`). No account, no session |
+| `POST /api/study/{token}` | Open (or resume) a session; `409` if a second link is opened early, or before the consent form is in |
 | `GET /api/study/session` | Current session, topic, clock (time on the task; `paused`) — ends an overdue task |
 | `GET /api/study/session/clock` | Where the clock stands — what the page asks every few seconds during the task; ends nothing |
 | `POST /api/study/session/begin-tutorial` · `begin-task` | `briefing → tutorial → active` |

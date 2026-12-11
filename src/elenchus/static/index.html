@@ -1142,6 +1142,137 @@ function AccessNotes({ fs, notes, onClose }) {
   );
 }
 
+// The consent form, as a participant completes it (consent.py). Reached
+// by a personal link; no account, no session. The wording is the study's
+// own form, sent by the server. Once completed, the same link shows what
+// was agreed — the participant's copy.
+function ConsentPage({ token }) {
+  const fs = afs;
+  const [view, setView] = useState(null);
+  const [answers, setAnswers] = useState({});
+  const [name, setName] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState(null);
+  const url = `/api/consent/${encodeURIComponent(token)}`;
+  useEffect(() => {
+    api(url).then(v => {
+      setView(v);
+      if (v.state === 'open') {
+        const blank = {};
+        v.form.sections.forEach(sec => sec.statements.forEach(st => { blank[st.key] = false; }));
+        setAnswers(blank);
+      }
+    }).catch(() => setView({ state: 'unknown' }));
+  }, [token]);
+
+  const text = { color: 'var(--text-dim)', fontFamily: 'var(--sans)', fontSize: fs(13), lineHeight: 1.7 };
+  if (!view) return <StudyShell fs={fs} title="Consent form"><p style={text}>…</p></StudyShell>;
+  if (view.state !== 'open' && view.state !== 'given') {
+    return (
+      <StudyShell fs={fs} title="Consent form">
+        <p style={text}>
+          {view.state === 'replaced'
+            ? 'This link has been replaced by a newer one. Please use the latest link the study team sent you.'
+            : view.state === 'unavailable'
+              ? 'The consent form is not available at the moment. Please contact the study team.'
+              : 'This consent link isn’t valid. Please check that you copied all of it, or contact the study team.'}
+        </p>
+      </StudyShell>
+    );
+  }
+  const form = view.form;
+  const all = form.sections.flatMap(sec => sec.statements);
+  const required = all.filter(st => st.required);
+  const given = view.state === 'given';
+  const agreed = (st) => (given ? !!view.answers[st.key] : !!answers[st.key]);
+  const ready = required.every(st => answers[st.key]) && name.trim().length >= (view.typed_name_min || 2);
+  const formDate = new Date(form.date + 'T00:00:00').toLocaleDateString([], { day: 'numeric', month: 'long', year: 'numeric' });
+  const submit = async () => {
+    if (busy || !ready) return;
+    setBusy(true); setError(null);
+    try {
+      setView(await api(url, { method: 'POST', body: JSON.stringify({ answers, typed_name: name }) }));
+      window.scrollTo(0, 0);
+    } catch (e) { setError(e.message); }
+    setBusy(false);
+  };
+  return (
+    <StudyShell fs={fs} title="Consent form">
+      <div style={text}>
+        <p style={{ color: 'var(--text)', fontWeight: 600, marginBottom: 4 }}>{form.title}</p>
+        <p style={{ color: 'var(--text-muted)', fontSize: fs(11), marginBottom: 14 }}>Version {form.version}, {formDate}</p>
+        {given && (
+          <p role="status" style={{ marginBottom: 14, padding: '10px 12px', borderRadius: 6, color: 'var(--text)',
+                                    background: 'var(--commit-bg)', border: '1px solid var(--commit-border)' }}>
+            Thank you. Your consent form was recorded on {new Date(view.given_at_utc).toLocaleString([], { dateStyle: 'long', timeStyle: 'short' })}.
+            This page is your copy: you can print it, and this link will keep showing it.
+          </p>
+        )}
+        {!given && form.introduction && <p style={{ marginBottom: 14 }}>{form.introduction}</p>}
+        {form.sections.map((sec, i) => (
+          <div key={i} style={{ marginBottom: 16 }}>
+            {sec.heading && <p style={{ color: 'var(--text)', fontWeight: 600, marginBottom: 6 }}>{sec.heading}</p>}
+            {sec.text && <p style={{ marginBottom: 8 }}>{sec.text}</p>}
+            {sec.statements.map(st => (
+              <label key={st.key} style={{ display: 'flex', gap: 10, alignItems: 'flex-start', marginBottom: 8,
+                                           cursor: given ? 'default' : 'pointer' }}>
+                {given
+                  ? <span aria-hidden="true" style={{ minWidth: 18, color: agreed(st) ? 'var(--commit)' : 'var(--text-muted)' }}>{agreed(st) ? '✓' : '—'}</span>
+                  : <input type="checkbox" checked={!!answers[st.key]} style={{ marginTop: 5 }}
+                           onChange={e => setAnswers(a => ({ ...a, [st.key]: e.target.checked }))} />}
+                <span style={{ color: agreed(st) || !given ? 'var(--text)' : 'var(--text-muted)' }}>
+                  {st.number}. {st.text}
+                  {given && !agreed(st) && <span style={{ fontStyle: 'italic' }}> — not agreed</span>}
+                </span>
+              </label>
+            ))}
+            {sec.note && <p style={{ marginTop: 6 }}>{sec.note}</p>}
+          </div>
+        ))}
+        {given ? (
+          <div style={{ borderTop: '1px solid var(--border)', paddingTop: 12 }}>
+            <p>Name typed in place of a signature: <b style={{ color: 'var(--text)' }}>{view.typed_name}</b></p>
+            {view.researcher && (
+              <p style={{ marginTop: 10 }}>
+                <span style={{ color: 'var(--text-muted)' }}>Researcher's statement. </span>{view.researcher.statement}
+                {' — '}<b style={{ color: 'var(--text)' }}>{view.researcher.name}</b>, {new Date(view.researcher.at_utc).toLocaleDateString([], { dateStyle: 'long' })}
+              </p>
+            )}
+            <button onClick={() => window.print()} style={{ ...authLinkStyle, fontSize: fs(11), marginTop: 12 }}>print this page</button>
+          </div>
+        ) : (
+          <div style={{ borderTop: '1px solid var(--border)', paddingTop: 12 }}>
+            <label htmlFor="consent-typed-name" style={{ display: 'block', marginBottom: 6, color: 'var(--text)' }}>
+              Your full name — typing it here stands for your signature
+            </label>
+            <input id="consent-typed-name" value={name} onChange={e => setName(e.target.value)} maxLength={view.typed_name_max || 200}
+                   autoComplete="name"
+                   style={{ width: '100%', boxSizing: 'border-box', padding: '10px 12px', background: 'var(--surface)',
+                            border: '1px solid var(--border)', borderRadius: 6, color: 'var(--text)',
+                            fontSize: fs(14), fontFamily: 'var(--sans)', outline: 'none' }} />
+            <p style={{ color: 'var(--text-muted)', fontSize: fs(11), margin: '6px 0 12px' }}>
+              Date: {new Date().toLocaleDateString([], { day: 'numeric', month: 'long', year: 'numeric' })}
+            </p>
+            {!required.every(st => answers[st.key]) && (
+              <p style={{ color: 'var(--text-muted)', fontSize: fs(11), marginBottom: 10 }}>
+                The statements marked as required must each be ticked before you can take part.
+                If there is one you do not agree with, you cannot take part — please ask the study team anything you are unsure of.
+              </p>
+            )}
+            <button onClick={submit} disabled={busy || !ready} style={{
+              width: '100%', padding: '12px 16px', background: 'var(--accent)', border: 'none', borderRadius: 6,
+              color: '#111', fontSize: fs(12), letterSpacing: 1, fontWeight: 500,
+              cursor: busy || !ready ? 'default' : 'pointer', opacity: busy || !ready ? 0.5 : 1,
+            }}>{busy ? '…' : 'GIVE MY CONSENT'}</button>
+            {error && <StudyError fs={fs} message={error} />}
+          </div>
+        )}
+        {form.contact && <p style={{ marginTop: 16, color: 'var(--text-muted)', fontSize: fs(11) }}>{form.contact}</p>}
+      </div>
+    </StudyShell>
+  );
+}
+
 function AuthGate() {
   // Resolution states: 'pending' (initial check in flight), 'login',
   // 'signup', 'magic', 'forgot', 'reset', 'authed', 'study-error'.
@@ -1150,6 +1281,7 @@ function AuthGate() {
   const [initialToken, setInitialToken] = useState(null);
   const [studyError, setStudyError] = useState(null);
   const [resetToken, setResetToken] = useState(null);
+  const [consentToken, setConsentToken] = useState(null);
 
   // On mount: check the URL for a study token (?study=) or invite
   // token (?token=), then fall back to an existing session.
@@ -1158,8 +1290,17 @@ function AuthGate() {
     const token = url.searchParams.get('token');
     const studyToken = url.searchParams.get('study');
     const resetTok = url.searchParams.get('reset');
+    const consentTok = url.searchParams.get('consent');
 
     (async () => {
+      // A consent link shows the consent form and nothing else: it needs
+      // no account, sets no session, and stays in the address bar so the
+      // page can be reloaded or printed (consent.py).
+      if (consentTok) {
+        setConsentToken(consentTok);
+        setPhase('consent');
+        return;
+      }
       // A password-reset link always shows the reset form (even if a
       // session exists) so the user can set a new password.
       if (resetTok) {
@@ -1182,6 +1323,13 @@ function AuthGate() {
           // fall through to the cookie check below: this browser may
           // still hold the *first* session's cookie, which would land
           // the participant on a "finished" screen with no explanation.
+          // The consent form isn't in yet: no consent, no session. Say
+          // what to do, and (as below) don't fall through to a cookie.
+          if (e.detail && e.detail.status === 'consent_required') {
+            setStudyError(e.message);
+            setPhase('study-error');
+            return;
+          }
           if (e.detail && e.detail.status === 'not_yet') {
             let msg = e.message;
             if (e.detail.opens_at) {
@@ -1282,6 +1430,9 @@ function AuthGate() {
   }
   if (phase === 'reset') {
     return <ResetPassword token={resetToken} onSwitchLogin={() => setPhase('login')} />;
+  }
+  if (phase === 'consent') {
+    return <ConsentPage token={consentToken} />;
   }
   if (phase === 'study-error') {
     return (
@@ -3431,6 +3582,13 @@ function SessionLogSheet({ fs, sheet, form, setForm, onSave, onClose, busy, inpu
           <tr><td style={label}>opened</td><td style={cell}>
             {serverTime(sheet.opened_at) || '—'}{sheet.closed_at ? ` · closed ${serverTime(sheet.closed_at)}` : ` · ${sheet.state}`} <span style={{ color: 'var(--text-muted)' }}>(server time)</span>
           </td></tr>
+          {sheet.consent_form && sheet.consent_form.required && (
+            <tr><td style={label}>consent form</td><td style={cell}>
+              {sheet.consent_form.state === 'given'
+                ? <span>completed {new Date(sheet.consent_form.given_at_utc).toLocaleDateString([], { dateStyle: 'medium' })} · version {sheet.consent_form.form_version}</span>
+                : <b style={{ color: 'var(--deny)' }}>NOT COMPLETED</b>}
+            </td></tr>
+          )}
           <tr><td style={label}>sequence</td><td style={cell}>
             {sheet.sequence ? `${sheet.sequence} · ` : ''}{sheet.condition} · {sheet.topic_title}
           </td></tr>
@@ -3497,6 +3655,127 @@ function SessionLogSheet({ fs, sheet, form, setForm, onSave, onClose, busy, inpu
             : <span style={{ color: 'var(--tension)' }}>not filled in yet — complete it before leaving the call</span>}
         </div>
       </div>
+    </div>
+  );
+}
+
+// The study's consent form (consent.py): the study team's file, and how
+// many participants have completed it. A study with a form does not
+// schedule or open a first session without consent.
+function StudyConsentPanel({ fs, studyId, card, heading, smallBtn, version, onChanged }) {
+  const [info, setInfo] = useState(null);
+  const [file, setFile] = useState(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState(null);
+  const base = `/api/admin/study/${encodeURIComponent(studyId)}/consent`;
+  const load = async () => {
+    try { setInfo(await api(base)); } catch (e) { setError(e.message); }
+  };
+  useEffect(() => { setInfo(null); setError(null); setFile(null); load(); }, [studyId, version]);
+  const upload = async () => {
+    if (busy) return;
+    if (!file) { setError('Choose the consent form: a JSON file.'); return; }
+    if (info.form
+        ? !confirm('Replace this study’s consent form?\n\nPeople who have already consented keep the version they agreed to. Anyone who completes the form from now on gets the new one.')
+        : !confirm('Upload this consent form?\n\nFrom now on this study will not schedule or open a participant’s first session until they have completed it.')) return;
+    setBusy(true); setError(null);
+    try {
+      const content = await file.text();
+      setInfo(await api(`${base}/form`, { method: 'POST', body: JSON.stringify({ content }) }));
+      setFile(null);
+      onChanged && onChanged();
+    } catch (e) { setError(e.message); }
+    setBusy(false);
+  };
+  if (!info) return null;
+  const f = info.form;
+  const when = (v) => (v ? new Date(v).toLocaleString([], { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) : '');
+  return (
+    <div style={card}>
+      <div style={heading}>CONSENT FORM</div>
+      <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap',
+                    fontFamily: 'var(--sans)', fontSize: fs(11), color: 'var(--text-dim)' }}>
+        {f ? (
+          <span>
+            Version <b style={{ color: 'var(--text)' }}>{f.version}</b> of {f.date} · {f.statements} statements, {f.required} of them required
+            · <span style={{ fontFamily: 'var(--mono)' }} title={f.sha256}>{f.sha256.slice(0, 12)}…</span>
+            · uploaded by {f.uploaded_by}, {when(f.uploaded_at_utc)}
+            {f.earlier_forms > 0 && ` · ${f.earlier_forms} earlier version${f.earlier_forms === 1 ? '' : 's'} kept`}
+            {' · '}<b style={{ color: info.given === info.participants ? 'var(--commit)' : 'var(--tension)' }}>{info.given} of {info.participants}</b> participants have given consent
+          </span>
+        ) : (
+          <span>
+            No consent form: this study's sessions are <b style={{ color: 'var(--tension)' }}>not gated on consent</b>.
+            The form is a JSON file with the approved wording — the format is in the Study Guide.
+          </span>
+        )}
+        <input type="file" accept=".json,application/json" onChange={e => setFile(e.target.files[0] || null)}
+               style={{ fontSize: fs(10), color: 'var(--text-dim)' }} />
+        <button onClick={upload} disabled={busy || !file}
+                style={{ ...smallBtn, color: 'var(--accent)', opacity: busy || !file ? 0.5 : 1 }}>
+          {f ? 'REPLACE THE CONSENT FORM' : 'UPLOAD THE CONSENT FORM'}
+        </button>
+      </div>
+      {error && <div style={{ color: 'var(--deny)', fontSize: fs(11), fontFamily: 'var(--sans)', marginTop: 8 }}>{error}</div>}
+    </div>
+  );
+}
+
+// A participant's completed consent form, as the staff read it before a
+// first session: every statement as answered, the name typed, and the
+// researcher's statement, which whoever is signed in can make.
+function ConsentDetail({ fs, detail, onStatement, onClose, busy, smallBtn }) {
+  const when = (v) => (v ? new Date(v).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' }) : '');
+  const required = (detail.statements || []).filter(st => st.required);
+  const complete = required.length > 0 && required.every(st => st.agreed);
+  return (
+    <div style={{ margin: '6px 0 10px 28px', padding: '12px 14px', borderRadius: 6, background: 'var(--surface)',
+                  border: '1px solid var(--border)', fontFamily: 'var(--sans)', fontSize: fs(11), color: 'var(--text-dim)' }}>
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', marginBottom: 8 }}>
+        <span style={{ fontFamily: 'var(--mono)', fontSize: fs(10), letterSpacing: 2, color: 'var(--text-muted)' }}>
+          CONSENT FORM — {detail.participant_code}{detail.form ? ` · VERSION ${detail.form.version} OF ${detail.form.date}` : ''}
+        </span>
+        <button onClick={onClose} style={smallBtn}>CLOSE</button>
+      </div>
+      {detail.state !== 'given' ? (
+        <div>The form has not been completed yet.</div>
+      ) : (
+        <div>
+          {detail.statements.map(st => (
+            <div key={st.number} style={{ display: 'flex', gap: 8, padding: '2px 0' }}>
+              <span style={{ minWidth: 16, color: st.agreed ? 'var(--commit)' : st.required ? 'var(--deny)' : 'var(--text-muted)' }}>{st.agreed ? '✓' : '—'}</span>
+              <span style={{ color: st.agreed ? 'var(--text)' : 'var(--text-muted)' }}>
+                {st.number}. {st.text}
+                <span style={{ color: 'var(--text-muted)' }}> ({st.required ? 'required' : 'their choice'})</span>
+              </span>
+            </div>
+          ))}
+          <div style={{ marginTop: 8 }}>
+            <b style={{ color: complete ? 'var(--commit)' : 'var(--deny)' }}>
+              {complete ? `All ${required.length} required statements are ticked.` : 'A required statement is not ticked.'}
+            </b>
+            {' '}Name typed in place of a signature: <b style={{ color: 'var(--text)' }}>{detail.typed_name}</b> · {when(detail.given_at_utc)}
+          </div>
+          {detail.researcher_statement && (
+            <div style={{ marginTop: 10, paddingTop: 10, borderTop: '1px solid var(--border)' }}>
+              <span style={{ color: 'var(--text-muted)' }}>Researcher's statement. </span>{detail.researcher_statement}
+              <div style={{ marginTop: 6 }}>
+                {detail.researcher
+                  ? <span>Made by <b style={{ color: 'var(--text)' }}>{detail.researcher.name}</b>, {when(detail.researcher.at_utc)}</span>
+                  : <button onClick={onStatement} disabled={busy} style={{ ...smallBtn, color: 'var(--accent)', padding: '4px 12px' }}>
+                      I MAKE THIS STATEMENT
+                    </button>}
+              </div>
+            </div>
+          )}
+        </div>
+      )}
+      {detail.asked.length > 1 && (
+        <div style={{ marginTop: 8, color: 'var(--text-muted)' }}>
+          Asked {detail.asked.length} times: {detail.asked.map(a =>
+            `${when(a.requested_at_utc)}${a.status === 'given' ? ` (given, version ${a.form_version})` : ' (not completed)'}${a.reason ? ` — ${a.reason}` : ''}`).join('; ')}
+        </div>
+      )}
     </div>
   );
 }
@@ -3752,6 +4031,11 @@ function AdminEnrolmentPanel({ fs, onChanged }) {
   // the two answers being entered.
   const [sheet, setSheet] = useState(null);
   const [logForm, setLogForm] = useState({ consent_confirmed: null, remarks: '' });
+  // Consent (consent.py): the completed form being read, and the reason
+  // being typed for asking someone again.
+  const [consentDetail, setConsentDetail] = useState(null);
+  const [askFor, setAskFor] = useState(null);
+  const [askReason, setAskReason] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(null);
   const [copied, setCopied] = useState(null);
@@ -3977,6 +4261,38 @@ function AdminEnrolmentPanel({ fs, onChanged }) {
     } catch (e) { setError(e.message); }
   };
 
+  const consentUrl = (pid) => `/api/admin/study/${encodeURIComponent(studyId)}/participants/${pid}/consent`;
+  const consentLinkFor = (token) => `${window.location.origin}/?consent=${encodeURIComponent(token)}`;
+  const copyConsent = async (token) => {
+    try { await navigator.clipboard.writeText(consentLinkFor(token)); setCopied(token); setTimeout(() => setCopied(null), 1500); }
+    catch (e) { window.prompt('Copy this link:', consentLinkFor(token)); }
+  };
+  const issueConsentLink = async (pid, reason) => {
+    if (busy) return;
+    setBusy(true); setError(null);
+    try {
+      await api(`${consentUrl(pid)}/link`, { method: 'POST', body: JSON.stringify({ reason: reason || '' }) });
+      setAskFor(null); setAskReason(''); setConsentDetail(null);
+      await loadRoster(studyId);
+    } catch (e) { setError(e.message); }
+    setBusy(false);
+  };
+  const viewConsent = async (pid) => {
+    if (consentDetail && consentDetail.pid === pid) { setConsentDetail(null); return; }
+    setError(null);
+    try { setConsentDetail({ pid, ...(await api(consentUrl(pid))) }); } catch (e) { setError(e.message); }
+  };
+  const makeStatement = async (pid) => {
+    if (busy) return;
+    if (!confirm('Make the researcher\u2019s statement for this participant, under your name?\n\nIt says that you have informed them about the study and answered their questions.')) return;
+    setBusy(true); setError(null);
+    try {
+      setConsentDetail({ pid, ...(await api(`${consentUrl(pid)}/researcher-statement`, { method: 'POST' })) });
+      await loadRoster(studyId);
+    } catch (e) { setError(e.message); }
+    setBusy(false);
+  };
+
   // The block the next pre-block probe run is most likely for: the first
   // block on the roster that has had none, else the one after the last.
   const suggestedBlock = (() => {
@@ -4134,6 +4450,10 @@ function AdminEnrolmentPanel({ fs, onChanged }) {
       </div>
 
       {studyId && (
+        <StudyConsentPanel fs={fs} studyId={studyId} card={card} heading={heading} smallBtn={smallBtn}
+          version={rosterAt} onChanged={() => loadRoster(studyId)} />
+      )}
+      {studyId && (
         <StudyModelPanel fs={fs} studyId={studyId} card={card} heading={heading} input={input} smallBtn={smallBtn}
           suggestedBlock={suggestedBlock} onProbe={() => loadRoster(studyId)} />
       )}
@@ -4204,7 +4524,12 @@ function AdminEnrolmentPanel({ fs, onChanged }) {
                   </span>
                 )}
                 {pt.concealed && (
-                  <button onClick={() => schedule(pt.id)} disabled={busy} style={{ ...smallBtn, color: 'var(--accent)' }}>SCHEDULE SESSION 1</button>
+                  <button onClick={() => schedule(pt.id)}
+                          disabled={busy || (pt.consent && pt.consent.required && pt.consent.state !== 'given')}
+                          title={pt.consent && pt.consent.required && pt.consent.state !== 'given'
+                            ? 'No consent, no session: this opens once the participant has completed the consent form' : undefined}
+                          style={{ ...smallBtn, color: 'var(--accent)',
+                                   opacity: pt.consent && pt.consent.required && pt.consent.state !== 'given' ? 0.5 : 1 }}>SCHEDULE SESSION 1</button>
                 )}
                 {(pt.ontology_experience || pt.prior_llm_use || pt.nominated_topic) && (
                   <span style={{ fontSize: fs(10), color: 'var(--text-muted)', fontFamily: 'var(--sans)' }}>
@@ -4358,6 +4683,70 @@ function AdminEnrolmentPanel({ fs, onChanged }) {
                   </React.Fragment>
                 );
               })}
+              {pt.consent && pt.consent.state !== 'not_required' && (() => {
+                const c = pt.consent;
+                const row = { display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap' };
+                const yn = (v) => (v === undefined ? null : v ? 'yes' : 'no');
+                const day = (v) => new Date(v).toLocaleDateString([], { day: 'numeric', month: 'short', year: 'numeric' });
+                return (
+                  <div style={{ fontSize: fs(11), fontFamily: 'var(--sans)', color: 'var(--text-dim)', padding: '3px 0 3px 14px' }}>
+                    <div style={row}>
+                      <span style={{ fontFamily: 'var(--mono)', color: 'var(--text-muted)' }}>consent</span>
+                      {c.state === 'none' && (
+                        <>
+                          <span style={{ color: 'var(--deny)' }}>not asked yet</span>
+                          <button onClick={() => issueConsentLink(pt.id)} disabled={busy} style={{ ...smallBtn, color: 'var(--accent)' }}>MAKE THEIR CONSENT LINK</button>
+                        </>
+                      )}
+                      {c.state === 'requested' && (
+                        <>
+                          <span style={{ color: 'var(--deny)' }}>not given yet{c.earlier_consents > 0 ? ' — asked again' : ''}</span>
+                          <button onClick={() => copyConsent(c.token)} style={smallBtn}>{copied === c.token ? 'COPIED' : 'COPY CONSENT LINK'}</button>
+                          <span style={{ color: 'var(--text-muted)' }}>no session opens until the form is in</span>
+                        </>
+                      )}
+                      {c.state === 'given' && (
+                        <>
+                          <span style={{ color: 'var(--commit)' }}>given {day(c.given_at_utc)} · form version {c.form_version}</span>
+                          {c.outdated && <span style={{ color: 'var(--tension)' }}>the form has changed since (now {c.current_version})</span>}
+                          <span style={{ color: 'var(--text-muted)' }}>
+                            {[yn(c.choices.open_publication) && `open publication: ${yn(c.choices.open_publication)}`,
+                              yn(c.choices.interview_quotations) && `interview quotations: ${yn(c.choices.interview_quotations)}`,
+                              yn(c.choices.future_contact) && `future contact: ${yn(c.choices.future_contact)}`].filter(Boolean).join(' · ')}
+                          </span>
+                          {c.researcher
+                            ? <span title={`made ${new Date(c.researcher.at_utc).toLocaleString()}`}>researcher's statement: {c.researcher.name}</span>
+                            : c.researcher_statement_expected && <span style={{ color: 'var(--tension)' }}>researcher's statement not made</span>}
+                          <button onClick={() => viewConsent(pt.id)} style={smallBtn}>
+                            {consentDetail && consentDetail.pid === pt.id ? 'CLOSE' : 'READ THE FORM'}
+                          </button>
+                          <button onClick={() => { setAskFor(askFor === pt.id ? null : pt.id); setAskReason(''); }} style={smallBtn}
+                                  title="For a changed form, or a changed answer. Their consent is set aside until they complete the form again.">
+                            {askFor === pt.id ? 'CANCEL' : 'ASK AGAIN'}
+                          </button>
+                        </>
+                      )}
+                    </div>
+                    {askFor === pt.id && (
+                      <div style={{ ...row, marginTop: 6 }}>
+                        <input value={askReason} onChange={e => setAskReason(e.target.value)}
+                               placeholder="why — the form changed, or they want to change an answer" style={{ ...input, width: 360 }} />
+                        <button onClick={() => issueConsentLink(pt.id, askReason)} disabled={busy || askReason.trim().length < 10}
+                                style={{ ...smallBtn, color: 'var(--deny)', opacity: busy || askReason.trim().length < 10 ? 0.5 : 1 }}>
+                          SET THEIR CONSENT ASIDE AND ASK AGAIN
+                        </button>
+                        <span style={{ color: 'var(--text-muted)', flexBasis: '100%' }}>
+                          Their sessions will not open until they have completed the form again. The consent they gave is kept on record.
+                        </span>
+                      </div>
+                    )}
+                    {consentDetail && consentDetail.pid === pt.id && (
+                      <ConsentDetail fs={fs} detail={consentDetail} busy={busy} smallBtn={smallBtn}
+                        onStatement={() => makeStatement(pt.id)} onClose={() => setConsentDetail(null)} />
+                    )}
+                  </div>
+                );
+              })()}
               {isAdmin && interviews && (() => {
                 const mine = interviews.transcripts.filter(t => t.participant_id === pt.id);
                 const cur = mine.find(t => !t.removed);

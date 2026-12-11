@@ -7,3 +7,6 @@ dist/
 .claude/
 demo-videos*/
 .DS_Store
+# Working files kept beside the checkout and never committed (a study's
+# own consent form or probe set before it is uploaded, for instance).
+/local/

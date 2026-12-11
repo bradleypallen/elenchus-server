@@ -49,7 +49,7 @@ import json
 import logging
 from datetime import UTC, datetime
 
-from . import designated_model, questionnaires, session_clock, study_enrolment
+from . import consent, designated_model, questionnaires, session_clock, study_enrolment
 from .db import platform as pdb
 
 logger = logging.getLogger(__name__)
@@ -244,6 +244,14 @@ def sheet(con, session_id: int, *, model_configured: str, task_minutes: int) -> 
         "opened_at": session.get("opened_at"),
         "closed_at": session.get("closed_at"),
         "task_minutes": task_minutes,
+        # The written consent (consent.py), beside the spoken confirmation
+        # the administrator answers for below: whether the study asks for
+        # a form, and whether this participant's is in.
+        "consent_form": (
+            {k: v for k, v in consent.roster_view(con, participant).items() if k != "token"}
+            if participant
+            else None
+        ),
         "models": {
             # The study's designated model, if it has one (designated_model.py):
             # what the two identifiers below are to be read against.

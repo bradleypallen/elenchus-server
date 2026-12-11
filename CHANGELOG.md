@@ -5,6 +5,38 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Added
+
+- **Consent on the platform** (`consent.py`, platform migration `0032`).
+  A study's consent form — its approved wording, uploaded as a JSON file
+  in the Study tab's new **Consent form** card — is completed by each
+  participant through a **personal consent link**: a page that needs no
+  account, with a tick per statement and the typed name that stands for a
+  signature. What was agreed is stored with the form's version and the
+  time, and the same link keeps showing it as the participant's copy.
+- **No consent, no session.** In a study with a consent form, a
+  participant's first session is not scheduled, and a session link does
+  not open for the first time, until their form is in. The participant is
+  told what to do; a session already under way is never interrupted.
+- On the roster, a *consent* line under each participant: whether the form
+  is in, under which version, and what they chose about open publication,
+  interview quotations and future contact. **Read the form** shows it
+  statement by statement and lets the signed-in member of staff make the
+  **researcher's statement**; **Ask again** (with a reason) sets a consent
+  aside until the form is completed again, keeping the earlier one on
+  record. The session log shows the written consent beside the spoken one.
+- The study export (format **7**) carries, under each participant's code,
+  whether consent was given, when and under which version, and the two
+  choices that govern release; and `consent_forms.json`, the wording. The
+  consent records themselves are in no export.
+- `docs/consent-form-example.json` — a practice form — and a seventeenth
+  step in the runbook's practice run.
+
+### Changed
+
+- `docs/data-access.md` is at **policy version 9**: it describes the
+  consent form, what is held and who reads it.
+
 ## [0.19.0] — 2026-12-10
 
 ### Added

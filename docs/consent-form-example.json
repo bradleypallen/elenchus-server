@@ -1,0 +1,60 @@
+{
+  "version": "practice-1",
+  "date": "2026-12-11",
+  "title": "Practice consent form — not a real study's",
+  "introduction": "This is a practice form for trying out the consent page. Please tick each statement you agree with. Statements 1 to 3 are required to take part. Statements 4 to 6 are your choice; you can take part whatever you answer.",
+  "sections": [
+    {
+      "heading": "Required to take part",
+      "statements": [
+        {
+          "key": "read_letter",
+          "required": true,
+          "text": "I have read the practice information letter, have been able to ask questions, and they have been answered to my satisfaction."
+        },
+        {
+          "key": "voluntary",
+          "required": true,
+          "text": "I understand that taking part is voluntary and that I may stop at any time without giving a reason."
+        },
+        {
+          "key": "take_part",
+          "required": true,
+          "text": "I agree to take part in two practice sessions as the letter describes."
+        }
+      ]
+    },
+    {
+      "heading": "Your choice: open publication",
+      "text": "I agree that the material named in statement 4 may be published openly under a code, after I have had 14 days to review it.",
+      "statements": [
+        {
+          "key": "open_publication",
+          "required": false,
+          "use": "open_publication",
+          "text": "My two finished texts and the transcripts of my exchanges with the language model"
+        },
+        {
+          "key": "interview_quotations",
+          "required": false,
+          "use": "interview_quotations",
+          "text": "I also agree that short anonymised quotations from my interview may be used in publications"
+        }
+      ],
+      "note": "I understand that openly published data cannot be recalled."
+    },
+    {
+      "heading": "Your choice: future contact",
+      "statements": [
+        {
+          "key": "future_contact",
+          "required": false,
+          "use": "future_contact",
+          "text": "You may contact me about follow-up studies."
+        }
+      ]
+    }
+  ],
+  "researcher_statement": "I have informed the participant about the study and answered their questions. I will tell the participant of anything that arises during the study that could affect their willingness to take part.",
+  "contact": "Questions about this practice form: ask whoever set up the practice study."
+}

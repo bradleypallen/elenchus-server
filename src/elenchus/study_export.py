@@ -65,6 +65,7 @@ import tarfile
 
 from . import (
     audit_log,
+    consent,
     designated_model,
     drift_probe,
     duckdb_dump,
@@ -94,7 +95,11 @@ logger = logging.getLogger(__name__)
 # "6": `model.json` (the study's designated model, every designation and
 # every model check) and `probes.json` (each probe set as uploaded and each
 # run with what every commitment set returned).
-EXPORT_FORMAT_VERSION = "6"
+# "7": each participant in `participants.json` carries `consent` — given or
+# not, under which form version and when, and the choices that govern
+# release; `consent_forms.json` has the forms as uploaded. The consent
+# records themselves (the typed name, the link) are in no export.
+EXPORT_FORMAT_VERSION = "7"
 
 
 def _versions(con) -> dict:
@@ -185,6 +190,8 @@ def _build_pseudonyms(con, study_id: str) -> dict[int, str]:
         staff_ids.add(check["checked_by"])
     for probe_set in drift_probe.list_sets(con, study_id):
         staff_ids.add(probe_set["uploaded_by"])
+    for form in consent.list_forms(con, study_id):
+        staff_ids.add(form["uploaded_by"])
     for run in drift_probe.list_runs(con, study_id):
         staff_ids.add(run["started_by"])
     staff_ids.discard(None)
@@ -427,6 +434,11 @@ def export_study(
                     "enrolled_by": pseudonyms.get(
                         p["enrolled_by"], f"UNMAPPED-{p['enrolled_by']}"
                     ),
+                    # Consent, under the code: that it was given, when and
+                    # under which version of the form, and the two choices
+                    # that decide what of theirs may be released. The record
+                    # itself — the name typed — stays on the server.
+                    "consent": consent.release_choices(con, p),
                 }
                 for p in participants
             ],
@@ -478,6 +490,12 @@ def export_study(
         _write_json(
             os.path.join(staging, "deviations.json"),
             _pseudonymize(pdb.list_session_deviations(con, study_id=study_id), pseudonyms),
+        )
+        # The consent forms as uploaded — the wording each participant's
+        # `consent.form_version` refers to. Not the records.
+        _write_json(
+            os.path.join(staging, "consent_forms.json"),
+            _pseudonymize(consent.list_forms(con, study_id, with_spec=True), pseudonyms),
         )
         # The model-stability record: the designated model with every
         # designation (a change carries its reason) and every time the
