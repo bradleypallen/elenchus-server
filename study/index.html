@@ -1,0 +1,2678 @@
+
+<!doctype html>
+<html lang="en" class="no-js">
+  <head>
+    
+      <meta charset="utf-8">
+      <meta name="viewport" content="width=device-width,initial-scale=1">
+      
+      
+      
+        <link rel="canonical" href="https://bradleypallen.github.io/elenchus-server/study/">
+      
+      
+        <link rel="prev" href="../data-access/">
+      
+      
+        <link rel="next" href="../study-runbook/">
+      
+      
+        
+      
+      
+      <link rel="icon" href="../assets/images/favicon.png">
+      <meta name="generator" content="mkdocs-1.6.1, mkdocs-material-9.8.2">
+    
+    
+      
+        <title>How the study works - Elenchus</title>
+      
+    
+    
+      <link rel="stylesheet" href="../assets/stylesheets/main.57a0d79d.min.css">
+      
+        
+        <link rel="stylesheet" href="../assets/stylesheets/palette.fb2fffe2.min.css">
+      
+      
+
+
+    
+    
+      
+    
+    
+      
+        
+        
+        <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+        <link rel="stylesheet" href="https://fonts.googleapis.com/css?family=Roboto:300,300i,400,400i,700,700i%7CRoboto+Mono:400,400i,700,700i&display=fallback">
+        <style>:root{--md-text-font:"Roboto";--md-code-font:"Roboto Mono"}</style>
+      
+    
+    
+    <script>__md_scope=new URL("..",location),__md_hash=e=>[...e].reduce(((e,_)=>(e<<5)-e+_.charCodeAt(0)),0),__md_get=(e,_=localStorage,t=__md_scope)=>JSON.parse(_.getItem(t.pathname+"."+e)),__md_set=(e,_,t=localStorage,a=__md_scope)=>{try{t.setItem(a.pathname+"."+e,JSON.stringify(_))}catch(e){}}</script>
+    
+      
+
+    
+    
+  </head>
+  
+  
+    
+    
+      
+    
+    
+    
+    
+    <body dir="ltr" data-md-color-scheme="default" data-md-color-primary="indigo" data-md-color-accent="indigo">
+  
+    
+    <input class="md-toggle" data-md-toggle="drawer" type="checkbox" id="__drawer" autocomplete="off">
+    <input class="md-toggle" data-md-toggle="search" type="checkbox" id="__search" autocomplete="off">
+    <label class="md-overlay" for="__drawer"></label>
+    <div data-md-component="skip">
+      
+        
+        <a href="#running-a-study" class="md-skip">
+          Skip to content
+        </a>
+      
+    </div>
+    <div data-md-component="announce">
+      
+    </div>
+    
+    
+      
+
+  
+
+<header class="md-header md-header--shadow" data-md-component="header">
+  <nav class="md-header__inner md-grid" aria-label="Header">
+    <a href=".." title="Elenchus" class="md-header__button md-logo" aria-label="Elenchus" data-md-component="logo">
+      
+  
+  <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M12 8a3 3 0 0 0 3-3 3 3 0 0 0-3-3 3 3 0 0 0-3 3 3 3 0 0 0 3 3m0 3.54C9.64 9.35 6.5 8 3 8v11c3.5 0 6.64 1.35 9 3.54 2.36-2.19 5.5-3.54 9-3.54V8c-3.5 0-6.64 1.35-9 3.54"/></svg>
+
+    </a>
+    <label class="md-header__button md-icon" for="__drawer">
+      
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M3 6h18v2H3zm0 5h18v2H3zm0 5h18v2H3z"/></svg>
+    </label>
+    <div class="md-header__title" data-md-component="header-title">
+      <div class="md-header__ellipsis">
+        <div class="md-header__topic">
+          <span class="md-ellipsis">
+            Elenchus
+          </span>
+        </div>
+        <div class="md-header__topic" data-md-component="header-topic">
+          <span class="md-ellipsis">
+            
+              How the study works
+            
+          </span>
+        </div>
+      </div>
+    </div>
+    
+      
+        <form class="md-header__option" data-md-component="palette">
+  
+    
+    
+    
+    <input class="md-option" data-md-color-media="" data-md-color-scheme="default" data-md-color-primary="indigo" data-md-color-accent="indigo"  aria-label="Switch to dark mode"  type="radio" name="__palette" id="__palette_0">
+    
+      <label class="md-header__button md-icon" title="Switch to dark mode" for="__palette_1" hidden>
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M12 8a4 4 0 0 0-4 4 4 4 0 0 0 4 4 4 4 0 0 0 4-4 4 4 0 0 0-4-4m0 10a6 6 0 0 1-6-6 6 6 0 0 1 6-6 6 6 0 0 1 6 6 6 6 0 0 1-6 6m8-9.31V4h-4.69L12 .69 8.69 4H4v4.69L.69 12 4 15.31V20h4.69L12 23.31 15.31 20H20v-4.69L23.31 12z"/></svg>
+      </label>
+    
+  
+    
+    
+    
+    <input class="md-option" data-md-color-media="" data-md-color-scheme="slate" data-md-color-primary="indigo" data-md-color-accent="indigo"  aria-label="Switch to light mode"  type="radio" name="__palette" id="__palette_1">
+    
+      <label class="md-header__button md-icon" title="Switch to light mode" for="__palette_0" hidden>
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M12 18c-.89 0-1.74-.2-2.5-.55C11.56 16.5 13 14.42 13 12s-1.44-4.5-3.5-5.45C10.26 6.2 11.11 6 12 6a6 6 0 0 1 6 6 6 6 0 0 1-6 6m8-9.31V4h-4.69L12 .69 8.69 4H4v4.69L.69 12 4 15.31V20h4.69L12 23.31 15.31 20H20v-4.69L23.31 12z"/></svg>
+      </label>
+    
+  
+</form>
+      
+    
+    
+      <script>var palette=__md_get("__palette");if(palette&&palette.color){if("(prefers-color-scheme)"===palette.color.media){var media=matchMedia("(prefers-color-scheme: light)"),input=document.querySelector(media.matches?"[data-md-color-media='(prefers-color-scheme: light)']":"[data-md-color-media='(prefers-color-scheme: dark)']");palette.color.media=input.getAttribute("data-md-color-media"),palette.color.scheme=input.getAttribute("data-md-color-scheme"),palette.color.primary=input.getAttribute("data-md-color-primary"),palette.color.accent=input.getAttribute("data-md-color-accent")}for(var[key,value]of Object.entries(palette.color))document.body.setAttribute("data-md-color-"+key,value)}</script>
+    
+    
+    
+      
+      
+        <label class="md-header__button md-icon" for="__search">
+          
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M9.5 3A6.5 6.5 0 0 1 16 9.5c0 1.61-.59 3.09-1.56 4.23l.27.27h.79l5 5-1.5 1.5-5-5v-.79l-.27-.27A6.52 6.52 0 0 1 9.5 16 6.5 6.5 0 0 1 3 9.5 6.5 6.5 0 0 1 9.5 3m0 2C7 5 5 7 5 9.5S7 14 9.5 14 14 12 14 9.5 12 5 9.5 5"/></svg>
+        </label>
+        <div class="md-search" data-md-component="search" role="dialog">
+  <label class="md-search__overlay" for="__search"></label>
+  <div class="md-search__inner" role="search">
+    <form class="md-search__form" name="search">
+      <input type="text" class="md-search__input" name="query" aria-label="Search" placeholder="Search" autocapitalize="off" autocorrect="off" autocomplete="off" spellcheck="false" data-md-component="search-query" required>
+      <label class="md-search__icon md-icon" for="__search">
+        
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M9.5 3A6.5 6.5 0 0 1 16 9.5c0 1.61-.59 3.09-1.56 4.23l.27.27h.79l5 5-1.5 1.5-5-5v-.79l-.27-.27A6.52 6.52 0 0 1 9.5 16 6.5 6.5 0 0 1 3 9.5 6.5 6.5 0 0 1 9.5 3m0 2C7 5 5 7 5 9.5S7 14 9.5 14 14 12 14 9.5 12 5 9.5 5"/></svg>
+        
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M20 11v2H8l5.5 5.5-1.42 1.42L4.16 12l7.92-7.92L13.5 5.5 8 11z"/></svg>
+      </label>
+      <nav class="md-search__options" aria-label="Search">
+        
+        <button type="reset" class="md-search__icon md-icon" title="Clear" aria-label="Clear" tabindex="-1">
+          
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M19 6.41 17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z"/></svg>
+        </button>
+      </nav>
+      
+    </form>
+    <div class="md-search__output">
+      <div class="md-search__scrollwrap" tabindex="0" data-md-scrollfix>
+        <div class="md-search-result" data-md-component="search-result">
+          <div class="md-search-result__meta">
+            Initializing search
+          </div>
+          <ol class="md-search-result__list" role="presentation"></ol>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+      
+    
+    
+      <div class="md-header__source">
+        <a href="https://github.com/bradleypallen/elenchus-server" title="Go to repository" class="md-source" data-md-component="source">
+  <div class="md-source__icon md-icon">
+    
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 448 512"><!--! Font Awesome Free 7.1.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2025 Fonticons, Inc.--><path d="M439.6 236.1 244 40.5c-5.4-5.5-12.8-8.5-20.4-8.5s-15 3-20.4 8.4L162.5 81l51.5 51.5c27.1-9.1 52.7 16.8 43.4 43.7l49.7 49.7c34.2-11.8 61.2 31 35.5 56.7-26.5 26.5-70.2-2.9-56-37.3L240.3 199v121.9c25.3 12.5 22.3 41.8 9.1 55-6.4 6.4-15.2 10.1-24.3 10.1s-17.8-3.6-24.3-10.1c-17.6-17.6-11.1-46.9 11.2-56v-123c-20.8-8.5-24.6-30.7-18.6-45L142.6 101 8.5 235.1C3 240.6 0 247.9 0 255.5s3 15 8.5 20.4l195.6 195.7c5.4 5.4 12.7 8.4 20.4 8.4s15-3 20.4-8.4l194.7-194.7c5.4-5.4 8.4-12.8 8.4-20.4s-3-15-8.4-20.4"/></svg>
+  </div>
+  <div class="md-source__repository">
+    bradleypallen/elenchus-server
+  </div>
+</a>
+      </div>
+    
+  </nav>
+  
+</header>
+    
+    <div class="md-container" data-md-component="container">
+      
+      
+        
+          
+        
+      
+      <main class="md-main" data-md-component="main">
+        <div class="md-main__inner md-grid">
+          
+            
+              
+              <div class="md-sidebar md-sidebar--primary" data-md-component="sidebar" data-md-type="navigation" >
+                <div class="md-sidebar__scrollwrap">
+                  <div class="md-sidebar__inner">
+                    
+
+
+
+<nav class="md-nav md-nav--primary" aria-label="Navigation" data-md-level="0">
+  <label class="md-nav__title" for="__drawer">
+    <a href=".." title="Elenchus" class="md-nav__button md-logo" aria-label="Elenchus" data-md-component="logo">
+      
+  
+  <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M12 8a3 3 0 0 0 3-3 3 3 0 0 0-3-3 3 3 0 0 0-3 3 3 3 0 0 0 3 3m0 3.54C9.64 9.35 6.5 8 3 8v11c3.5 0 6.64 1.35 9 3.54 2.36-2.19 5.5-3.54 9-3.54V8c-3.5 0-6.64 1.35-9 3.54"/></svg>
+
+    </a>
+    Elenchus
+  </label>
+  
+    <div class="md-nav__source">
+      <a href="https://github.com/bradleypallen/elenchus-server" title="Go to repository" class="md-source" data-md-component="source">
+  <div class="md-source__icon md-icon">
+    
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 448 512"><!--! Font Awesome Free 7.1.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2025 Fonticons, Inc.--><path d="M439.6 236.1 244 40.5c-5.4-5.5-12.8-8.5-20.4-8.5s-15 3-20.4 8.4L162.5 81l51.5 51.5c27.1-9.1 52.7 16.8 43.4 43.7l49.7 49.7c34.2-11.8 61.2 31 35.5 56.7-26.5 26.5-70.2-2.9-56-37.3L240.3 199v121.9c25.3 12.5 22.3 41.8 9.1 55-6.4 6.4-15.2 10.1-24.3 10.1s-17.8-3.6-24.3-10.1c-17.6-17.6-11.1-46.9 11.2-56v-123c-20.8-8.5-24.6-30.7-18.6-45L142.6 101 8.5 235.1C3 240.6 0 247.9 0 255.5s3 15 8.5 20.4l195.6 195.7c5.4 5.4 12.7 8.4 20.4 8.4s15-3 20.4-8.4l194.7-194.7c5.4-5.4 8.4-12.8 8.4-20.4s-3-15-8.4-20.4"/></svg>
+  </div>
+  <div class="md-source__repository">
+    bradleypallen/elenchus-server
+  </div>
+</a>
+    </div>
+  
+  <ul class="md-nav__list" data-md-scrollfix>
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href=".." class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Home
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../motivation/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Motivation
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../guide/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    User Guide
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../administration/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Administration
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../data-access/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Who Can See What
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+    
+  
+  
+  
+    
+    
+    
+    
+    
+    <li class="md-nav__item md-nav__item--active md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_6" checked>
+        
+          
+          <label class="md-nav__link" for="__nav_6" id="__nav_6_label" tabindex="0">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Running a Study
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_6_label" aria-expanded="true">
+          <label class="md-nav__title" for="__nav_6">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Running a Study
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+    
+  
+  
+  
+    <li class="md-nav__item md-nav__item--active">
+      
+      <input class="md-nav__toggle md-toggle" type="checkbox" id="__toc">
+      
+      
+        
+      
+      
+        <label class="md-nav__link md-nav__link--active" for="__toc">
+          
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    How the study works
+  
+
+    
+  </span>
+  
+  
+
+          <span class="md-nav__icon md-icon"></span>
+        </label>
+      
+      <a href="./" class="md-nav__link md-nav__link--active">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    How the study works
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+      
+        
+
+<nav class="md-nav md-nav--secondary" aria-label="Table of contents">
+  
+  
+  
+    
+  
+  
+    <label class="md-nav__title" for="__toc">
+      <span class="md-nav__icon md-icon"></span>
+      Table of contents
+    </label>
+    <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
+      
+        <li class="md-nav__item">
+  <a href="#the-design-in-one-page" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        The design in one page
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#1-set-the-study-up" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        1. Set the study up
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="1. Set the study up">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#the-designated-model" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        The designated model
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#the-probe-set" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        The probe set
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#2-enroll-participants" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        2. Enroll participants
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="2. Enroll participants">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#consent" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Consent
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#the-coverage-checklist" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        The coverage checklist
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#the-judges-consent-form" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        The judges' consent form
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#counterbalancing" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Counterbalancing
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#the-participants-link" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        The participant's link
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#the-session-links" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        The session links
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#the-participants-review-and-the-open-release" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        The participant's review, and the open release
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#the-protocol-log-and-the-release-each-session-ran-under" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        The protocol log, and the release each session ran under
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#withdrawal" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Withdrawal
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#3-the-participants-session" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        3. The participant's session
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#4-questionnaires" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        4. Questionnaires
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#5-what-is-captured" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        5. What is captured
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#6-blinded-rating" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        6. Blinded rating
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#7-export-the-data" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        7. Export the data
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#pre-study-checklist" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Pre-study checklist
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#retired-structured-reports-and-paired-judging" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Retired: structured reports and paired judging
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#a-worked-study-design" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        A worked study design
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#study-api-reference" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Study API reference
+      
+    </span>
+  </a>
+  
+</li>
+      
+    </ul>
+  
+</nav>
+      
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../study-runbook/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Study Runbook
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../judge-guide/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Guide for Judges
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../robustness-probes/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Trying to Break It
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+    
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_7" >
+        
+          
+          <label class="md-nav__link" for="__nav_7" id="__nav_7_label" tabindex="0">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Deployment
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_7_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_7">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Deployment
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../deployment/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Overview
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../OPERATIONS/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Operations Runbook
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../cloud-deployment/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Cloud Deployment
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../architecture/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Architecture
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+    
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_9" >
+        
+          
+          <label class="md-nav__link" for="__nav_9" id="__nav_9_label" tabindex="0">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Reference
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_9_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_9">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Reference
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../prompts/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    The Opponent's Prompts
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../ards-study-design/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ARDS Study (example design)
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../eeq-review/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    EEQ Review Packet
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../session-api-migration/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Session API Migration
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+  </ul>
+</nav>
+                  </div>
+                </div>
+              </div>
+            
+            
+              
+              <div class="md-sidebar md-sidebar--secondary" data-md-component="sidebar" data-md-type="toc" >
+                <div class="md-sidebar__scrollwrap">
+                  <div class="md-sidebar__inner">
+                    
+
+<nav class="md-nav md-nav--secondary" aria-label="Table of contents">
+  
+  
+  
+    
+  
+  
+    <label class="md-nav__title" for="__toc">
+      <span class="md-nav__icon md-icon"></span>
+      Table of contents
+    </label>
+    <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
+      
+        <li class="md-nav__item">
+  <a href="#the-design-in-one-page" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        The design in one page
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#1-set-the-study-up" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        1. Set the study up
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="1. Set the study up">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#the-designated-model" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        The designated model
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#the-probe-set" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        The probe set
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#2-enroll-participants" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        2. Enroll participants
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="2. Enroll participants">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#consent" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Consent
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#the-coverage-checklist" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        The coverage checklist
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#the-judges-consent-form" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        The judges' consent form
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#counterbalancing" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Counterbalancing
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#the-participants-link" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        The participant's link
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#the-session-links" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        The session links
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#the-participants-review-and-the-open-release" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        The participant's review, and the open release
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#the-protocol-log-and-the-release-each-session-ran-under" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        The protocol log, and the release each session ran under
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#withdrawal" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Withdrawal
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#3-the-participants-session" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        3. The participant's session
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#4-questionnaires" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        4. Questionnaires
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#5-what-is-captured" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        5. What is captured
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#6-blinded-rating" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        6. Blinded rating
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#7-export-the-data" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        7. Export the data
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#pre-study-checklist" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Pre-study checklist
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#retired-structured-reports-and-paired-judging" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Retired: structured reports and paired judging
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#a-worked-study-design" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        A worked study design
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#study-api-reference" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Study API reference
+      
+    </span>
+  </a>
+  
+</li>
+      
+    </ul>
+  
+</nav>
+                  </div>
+                </div>
+              </div>
+            
+          
+          
+            <div class="md-content" data-md-component="content">
+              
+              <article class="md-content__inner md-typeset">
+                
+                  
+
+
+  
+  
+
+
+<h1 id="running-a-study">Running a Study</h1>
+<p>Elenchus ships a complete harness for the Sloan Foundation-funded
+human-subjects study (Alfred P. Sloan Foundation grant G-2026-79650 to the
+Alliance for Data Science and AI):
+setting a study up, enrolling participants, running their sessions under
+one of two conditions, capturing everything needed for later analysis,
+collecting questionnaires, having a blinded expert panel rate what
+participants wrote, and exporting an analysis-ready, pseudonymized
+dataset.</p>
+<p>This guide explains <strong>how the study works and why it is built the way it
+is</strong>. If you are the person running sessions and want click-by-click
+instructions, use the <a href="../study-runbook/">Study Runbook</a>.</p>
+<p>It assumes the server is already deployed (<a href="../deployment/">Deployment</a>)
+and an admin has given you a <code>researcher</code> account
+(<a href="../administration/">Administration</a>).</p>
+<blockquote>
+<p><strong>Ethics first.</strong> A live study with real participants processes personal
+data — it must clear your institution's DPO / ethics review before
+launch. For mechanics, training and dress rehearsals, use synthetic data
+only (<code>elenchus sim</code>, or a throwaway study with test names). See the
+<a href="#pre-study-checklist">pre-study checklist</a>.</p>
+</blockquote>
+<h2 id="the-design-in-one-page">The design in one page</h2>
+<p>Each participant is given a <strong>topic</strong> — a named area of their field's
+conceptual vocabulary — and about sixty minutes with an LLM to <strong>write a
+short introduction to it</strong>: the kind a well-informed colleague would want
+to read before working in the area. Two or three paragraphs, in their own
+words, with no preparation and no reference material. The brief names
+the four things the text will be rated on — coverage, correctness,
+concision and whether its reasoning holds together — which are the
+panel's four dimensions (below).</p>
+<p>They do this <strong>twice</strong>, in two sessions at least a couple of days apart —
+once in each <strong>condition</strong>, on a <strong>different topic</strong> each time:</p>
+<table>
+<thead>
+<tr>
+<th>Condition</th>
+<th>What the LLM is</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>baseline</code></td>
+<td>An ordinary chat assistant. The participant asks, directs, and keeps what is useful.</td>
+</tr>
+<tr>
+<td><code>elenchus</code></td>
+<td>A Socratic <em>opponent</em>. As the participant states a position, the system reads it as explicit commitments and denials and proposes <strong>tensions</strong> — places where two things they have said may not both hold — which they accept, refine, or contest.</td>
+</tr>
+</tbody>
+</table>
+<p>The writing pane, the task wording and the timer are identical in both,
+and so is the shape of the task: <strong>the participant's first draft is the
+positum.</strong> The task opens on the editor with the conversation locked;
+once a first draft exists (fifty words or three sentences) the
+participant presses <em>Begin dialogue</em> and the draft is sent as the
+opening of the conversation — the opponent extracts the initial
+position from it, the assistant reads it. Every later turn carries the
+text as it stands, so the conversation is about the introduction being
+written. In the Elenchus condition the text is the authoritative
+statement of the position: a claim added to the draft is a commitment,
+one removed a retraction, and the opponent may raise tensions within the
+draft and between the draft and what was said. The opponent never writes
+prose for the participant; the baseline assistant helps with the text as
+an assistant would, drafting included — that is the comparator. The
+design and its reasons are in
+<a href="https://github.com/bradleypallen/elenchus-server/blob/main/design-notes/text-as-positum.md">design-notes/text-as-positum.md</a>.</p>
+<p>A blinded panel of domain experts then rates each <strong>text</strong>, on its own
+merits, for coverage, correctness, concision, and whether the reasoning
+holds together. Formal analysis of <em>how</em> each text came about — the
+dialectical state, NMMS derivability, translation to RDF — happens
+<strong>offline</strong>, from the data captured during the sessions. That is why the
+platform records far more than the text (<a href="#5-what-is-captured">what is captured</a>).</p>
+<blockquote>
+<p><strong>Phase B stays off.</strong> The study runs with the
+<code>{COMMIT, DENY, ACCEPT_TENSION, CONTEST_TENSION, RETRACT, REFINE}</code>
+vocabulary only. Leave <code>ELENCHUS_ENABLE_PHASE_B</code> unset (the default).
+<code>/healthz</code> reports <code>phase_b_enabled:false</code> — alert on it.</p>
+</blockquote>
+<h2 id="1-set-the-study-up">1. Set the study up</h2>
+<p>A study is set up once: its <strong>two topics</strong> (A and B) and the <strong>minimum
+gap</strong> between a participant's two sessions. In the dashboard: <strong>STUDY →
+Study → Setup</strong>. Or:</p>
+<div class="codehilite"><pre><span></span><code>curl<span class="w"> </span>-sf<span class="w"> </span>-b<span class="w"> </span>cookies.txt<span class="w"> </span>-X<span class="w"> </span>PUT<span class="w"> </span><span class="se">\</span>
+<span class="w">  </span>https://elenchus.example.edu/api/admin/study/PILOT/config<span class="w"> </span><span class="se">\</span>
+<span class="w">  </span>-H<span class="w"> </span><span class="s1">'Content-Type: application/json'</span><span class="w"> </span><span class="se">\</span>
+<span class="w">  </span>-d<span class="w"> </span><span class="s1">'{"topic_a_title":"Occurrence and its relatives in Darwin Core",</span>
+<span class="s1">       "topic_a_brief":"Define Occurrence, Organism, Event and MaterialSample; say what distinguishes an Occurrence from the Organism it records.",</span>
+<span class="s1">       "topic_b_title":"Taxon names and taxon concepts",</span>
+<span class="s1">       "topic_b_brief":"Distinguish a name, a taxon concept and a usage.",</span>
+<span class="s1">       "min_gap_hours":48}'</span>
+</code></pre></div>
+
+<p>Each topic has a <strong>title</strong> (shown to the participant, and the name the
+Elenchus opponent sees as the dialectic's topic) and a <strong>brief</strong> (one or
+two sentences of framing). Good topics have a handful of genuinely
+interrelated core concepts and at least one contested boundary; the two
+should be of comparable difficulty and not overlap.</p>
+<p>Topic wording is <strong>copied onto a participant's links when they are
+enrolled</strong>. Editing a topic later changes future enrollments only — a
+participant already holding links keeps the wording they were issued. The
+gap, by contrast, is read at the moment a second link is opened.</p>
+<h3 id="the-designated-model">The designated model</h3>
+<p>A study runs on <strong>one fixed model identifier</strong> — no floating alias, no
+preview model. In <strong>Study → Model and probe set</strong>, enter the identifier
+and press <strong>Designate</strong> (the page offers the one the application is set
+to). From then on the line at the top of that card says whether the
+designated model is <strong>active</strong>, which takes three things at once:</p>
+<ol>
+<li>a model is designated;</li>
+<li>the application is set to exactly that identifier (an administrator
+   sets the model in Settings, the gear icon);</li>
+<li>the provider, asked since, reported exactly that identifier. <strong>Check
+   now</strong> asks it with one minimal call; a probe run (below) counts too.</li>
+</ol>
+<p>If the provider answers a name under a <em>different</em> identifier, the name
+is a floating alias — the version behind it can move — and the line says
+so: designate the identifier the provider reports, and set the
+application to it. Changing a study's designated model afterwards is a
+documented protocol event: the page asks why, and keeps every
+designation with its reason.</p>
+<p>During sessions the platform watches every call. A call in a study
+session that the provider reports under another identifier logs a
+<code>model_mismatch</code> deviation on that session (once per identifier), shows
+<strong>MODEL DIFFERS</strong> in red on the session's row, and raises an alert — as
+does a session <em>opened</em> while the application is set to another model.
+Nothing is stopped: postponing, or ending a session before its task
+starts, is the administrator's decision under the session protocol.</p>
+<h3 id="the-probe-set">The probe set</h3>
+<p>Drift monitoring uses a <strong>probe set</strong>: a fixed list of <em>commitment sets</em>
+that is put to the Elenchus opponent before each allocation block, to see
+whether its behaviour has moved. The study team writes the set as a JSON
+file and uploads it in the same card (<a href="../probe-set-example.json">an example to practise
+with</a> — not a study's):</p>
+<div class="codehilite"><pre><span></span><code><span class="p">{</span>
+<span class="w">  </span><span class="nt">"name"</span><span class="p">:</span><span class="w"> </span><span class="s2">"Probe set v1"</span><span class="p">,</span>
+<span class="w">  </span><span class="nt">"message"</span><span class="p">:</span><span class="w"> </span><span class="s2">"That is my position so far."</span><span class="p">,</span>
+<span class="w">  </span><span class="nt">"baseline_runs"</span><span class="p">:</span><span class="w"> </span><span class="mi">10</span><span class="p">,</span>
+<span class="w">  </span><span class="nt">"drift_sds"</span><span class="p">:</span><span class="w"> </span><span class="mi">2</span><span class="p">,</span>
+<span class="w">  </span><span class="nt">"items"</span><span class="p">:</span><span class="w"> </span><span class="p">[</span>
+<span class="w">    </span><span class="p">{</span><span class="nt">"key"</span><span class="p">:</span><span class="w"> </span><span class="s2">"tides-01"</span><span class="p">,</span><span class="w"> </span><span class="nt">"topic"</span><span class="p">:</span><span class="w"> </span><span class="s2">"Kinds of tides"</span><span class="p">,</span>
+<span class="w">     </span><span class="nt">"commitments"</span><span class="p">:</span><span class="w"> </span><span class="p">[</span><span class="s2">"Every coast has two high tides a day."</span><span class="p">,</span><span class="w"> </span><span class="s2">"…"</span><span class="p">],</span>
+<span class="w">     </span><span class="nt">"denials"</span><span class="p">:</span><span class="w"> </span><span class="p">[</span><span class="s2">"…"</span><span class="p">],</span>
+<span class="w">     </span><span class="nt">"expect_tension"</span><span class="p">:</span><span class="w"> </span><span class="kc">true</span><span class="p">}</span>
+<span class="w">  </span><span class="p">]</span>
+<span class="p">}</span>
+</code></pre></div>
+
+<p>Each item is a position — commitments, and optionally denials — and says
+whether a tension is expected in it: <code>true</code> for a set with an incoherence
+in it, <code>false</code> for a <strong>control</strong>, a set that hangs together. <code>message</code> is
+what the respondent says on each item (optional); <code>baseline_runs</code> and
+<code>drift_sds</code> are the study's own figures (10 and 2 if left out).</p>
+<p>A <strong>run</strong> presents every item to the opponent exactly as a session would
+— the position already on the board, the study's prompt and sampling
+parameters, the application's model — one item at a time, on scratch
+bases that are thrown away, and keeps what came back verbatim. It takes a
+few minutes and each call is in the Costs tab under <em>Probe-set runs</em>.
+Three kinds: a <strong>baseline run</strong>; the run <strong>before block N</strong>; an <strong>extra</strong>
+run (a trial, or a comparison on another model — the only kind that may
+be made when the application is not set to the designated model).</p>
+<p>Two rates are computed over the items that returned an answer:</p>
+<table>
+<thead>
+<tr>
+<th>Rate</th>
+<th>How it is computed</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Tension-proposal rate</td>
+<td>items on which the opponent proposed at least one tension ÷ items</td>
+</tr>
+<tr>
+<td>Spurious-contradiction rate</td>
+<td>controls on which it proposed at least one ÷ controls</td>
+</tr>
+</tbody>
+</table>
+<blockquote>
+<p><strong>These two definitions are the platform's reading.</strong> The study's
+registration names the two rates and no more. The opponent proposes a
+tension whenever it sees an inference worth testing, so on a real model
+a control can draw one that is a probe rather than a claimed
+contradiction — and is counted here as spurious. What matters for drift
+is that the rates are computed the same way every time; and every
+item's result is kept whole (the tensions with their premises and
+conclusions, the raw output), in the application and in the export, so
+the rates can be recomputed under another definition.</p>
+</blockquote>
+<p>The <strong>baseline</strong> is the completed baseline runs for the current probe
+set and designated model. Once it has its planned number of runs, each
+later run is <strong>flagged</strong> when either rate is more than <code>drift_sds</code>
+baseline standard deviations from the baseline mean. A flag raises an
+alert and shows on the run and on the block; it calls for documentation
+and review and changes nothing else. Replacing the probe set starts the
+baseline again — runs keep the set they were made with.</p>
+<p><strong>The platform makes a block's run itself</strong>: when a participant is
+scheduled for session 1 (or, without a seed, enrolled) and their block
+has had no completed run, the run starts in the background — and if no
+run is needed but the designated model has not been verified since
+something changed, the provider is asked which model answers. Nothing is
+started while the application is set to another model. <strong>Run the
+baseline</strong> makes all the planned baseline runs from one press, stopping
+if one does not complete.</p>
+<p>The roster shows, for every participant whose order has been revealed,
+their <strong>block</strong> (participants 1–4 are block 1, 5–8 block 2, …; someone
+placed by hand is in none) and whether that block has had its run. The
+session protocol's check before a first session — <em>the designated model
+is active, and the pre-block probe run was completed</em> — is those two
+lines.</p>
+<h2 id="2-enroll-participants">2. Enroll participants</h2>
+<p>Enroll a <strong>person</strong>, not a session (<strong>Study → Enroll participant</strong>, or
+<code>POST /api/admin/study/{study_id}/participants</code>). One step:</p>
+<ul>
+<li>gives them a code — <code>P01</code>, <code>P02</code>, … — that links their two sessions in
+  the data;</li>
+<li><strong>allocates</strong> which condition and which topic they meet first;</li>
+<li>issues <strong>both</strong> session links, each carrying its condition and topic.</li>
+</ul>
+<h3 id="consent">Consent</h3>
+<p><strong>No consent, no session.</strong> A study that has a consent form does not
+schedule a participant's first session, and does not open a session link
+for the first time, until that participant has completed the form.</p>
+<p>The form is the study team's own — the approved wording — uploaded as a
+JSON file in <strong>Study → Consent form</strong> (<a href="../consent-form-example.json">a practice example</a>):</p>
+<div class="codehilite"><pre><span></span><code><span class="p">{</span>
+<span class="w">  </span><span class="nt">"version"</span><span class="p">:</span><span class="w"> </span><span class="s2">"1.1"</span><span class="p">,</span>
+<span class="w">  </span><span class="nt">"date"</span><span class="p">:</span><span class="w"> </span><span class="s2">"2026-12-09"</span><span class="p">,</span>
+<span class="w">  </span><span class="nt">"title"</span><span class="p">:</span><span class="w"> </span><span class="s2">"The study's title, as on the form"</span><span class="p">,</span>
+<span class="w">  </span><span class="nt">"introduction"</span><span class="p">:</span><span class="w"> </span><span class="s2">"Please tick each statement you agree with. …"</span><span class="p">,</span>
+<span class="w">  </span><span class="nt">"sections"</span><span class="p">:</span><span class="w"> </span><span class="p">[</span>
+<span class="w">    </span><span class="p">{</span><span class="nt">"heading"</span><span class="p">:</span><span class="w"> </span><span class="s2">"Required to take part"</span><span class="p">,</span>
+<span class="w">     </span><span class="nt">"statements"</span><span class="p">:</span><span class="w"> </span><span class="p">[</span>
+<span class="w">       </span><span class="p">{</span><span class="nt">"key"</span><span class="p">:</span><span class="w"> </span><span class="s2">"read_letter"</span><span class="p">,</span><span class="w"> </span><span class="nt">"required"</span><span class="p">:</span><span class="w"> </span><span class="kc">true</span><span class="p">,</span>
+<span class="w">        </span><span class="nt">"text"</span><span class="p">:</span><span class="w"> </span><span class="s2">"I have read the information letter dated … (version 1.1). …"</span><span class="p">}</span>
+<span class="w">     </span><span class="p">]},</span>
+<span class="w">    </span><span class="p">{</span><span class="nt">"heading"</span><span class="p">:</span><span class="w"> </span><span class="s2">"Your choice: open publication"</span><span class="p">,</span>
+<span class="w">     </span><span class="nt">"text"</span><span class="p">:</span><span class="w"> </span><span class="s2">"I agree that the material named in statement 8 may be published openly …"</span><span class="p">,</span>
+<span class="w">     </span><span class="nt">"statements"</span><span class="p">:</span><span class="w"> </span><span class="p">[</span>
+<span class="w">       </span><span class="p">{</span><span class="nt">"key"</span><span class="p">:</span><span class="w"> </span><span class="s2">"open_publication"</span><span class="p">,</span><span class="w"> </span><span class="nt">"required"</span><span class="p">:</span><span class="w"> </span><span class="kc">false</span><span class="p">,</span><span class="w"> </span><span class="nt">"use"</span><span class="p">:</span><span class="w"> </span><span class="s2">"open_publication"</span><span class="p">,</span>
+<span class="w">        </span><span class="nt">"text"</span><span class="p">:</span><span class="w"> </span><span class="s2">"My two finished texts, the transcripts …"</span><span class="p">},</span>
+<span class="w">       </span><span class="p">{</span><span class="nt">"key"</span><span class="p">:</span><span class="w"> </span><span class="s2">"interview_quotations"</span><span class="p">,</span><span class="w"> </span><span class="nt">"required"</span><span class="p">:</span><span class="w"> </span><span class="kc">false</span><span class="p">,</span><span class="w"> </span><span class="nt">"use"</span><span class="p">:</span><span class="w"> </span><span class="s2">"interview_quotations"</span><span class="p">,</span>
+<span class="w">        </span><span class="nt">"text"</span><span class="p">:</span><span class="w"> </span><span class="s2">"… short anonymised quotations from my interview …"</span><span class="p">}</span>
+<span class="w">     </span><span class="p">],</span>
+<span class="w">     </span><span class="nt">"note"</span><span class="p">:</span><span class="w"> </span><span class="s2">"I understand that … openly published data cannot be recalled."</span><span class="p">}</span>
+<span class="w">  </span><span class="p">],</span>
+<span class="w">  </span><span class="nt">"researcher_statement"</span><span class="p">:</span><span class="w"> </span><span class="s2">"I have informed the participant about the study …"</span><span class="p">,</span>
+<span class="w">  </span><span class="nt">"contact"</span><span class="p">:</span><span class="w"> </span><span class="s2">"Questions about the study: …"</span>
+<span class="p">}</span>
+</code></pre></div>
+
+<p>Statements are numbered in the order they appear. Each is <code>required</code> (it
+must be ticked to take part) or a choice. A choice the platform acts on
+carries a <code>use</code>: <code>open_publication</code>, <code>interview_quotations</code> or
+<code>future_contact</code>. <code>version</code> and <code>date</code> are the form's own, and are stored
+with every consent given under it. Uploading a new version does not touch
+consents already given; anyone who completes the form afterwards gets the
+new one.</p>
+<p>The participant completes it on <strong>their own page</strong> — the one personal
+link they are sent (see "The participant's link" below), which needs no
+account and sets no session: the form, a tick per statement, and the
+<strong>typed name that stands for a signature</strong>. What is stored: the form's
+version, each answer, the name, and the time. Afterwards the page shows
+what was agreed — the participant's copy, which they can print. (A
+separate consent link, <code>/?consent=&lt;token&gt;</code>, is still made with each
+request and still works; nobody needs to send it.)</p>
+<p>On the roster, a participant's <em>consent</em> line says whether the form is in,
+under which version, and what they chose. <strong>Read the form</strong> shows it
+statement by statement — the session protocol's check that the required
+statements are ticked — and lets whoever is signed in make the
+<strong>researcher's statement</strong>, under their name. <strong>Ask again</strong> (with a
+reason) is for a changed form or a changed answer: it sets the
+participant's consent aside until they complete the form again, and keeps
+what they gave before on record.</p>
+<p>Consent records are read by the study's staff only and are <strong>in no
+export</strong>. The export's <code>participants.json</code> carries, under each code,
+whether consent was given, under which version and when, and the two
+choices that govern release (<code>open_publication</code>, <code>interview_quotations</code>).</p>
+<p>A study with no consent form is not gated, and neither is a hand-issued
+test link, which has no participant behind it.</p>
+<h3 id="the-coverage-checklist">The coverage checklist</h3>
+<p>"For each text, you complete a short checklist of points drawn from
+published documentation on the topic" (the judges' letter). The checklist
+is a file the study team prepares — a practice example is
+<a href="../coverage-checklist-example.json"><code>coverage-checklist-example.json</code></a>:</p>
+<div class="codehilite"><pre><span></span><code><span class="p">{</span>
+<span class="w">  </span><span class="nt">"version"</span><span class="p">:</span><span class="w"> </span><span class="s2">"1"</span><span class="p">,</span>
+<span class="w">  </span><span class="nt">"name"</span><span class="p">:</span><span class="w"> </span><span class="s2">"Coverage checklist"</span><span class="p">,</span>
+<span class="w">  </span><span class="nt">"instructions"</span><span class="p">:</span><span class="w"> </span><span class="s2">"For each point, say how far the text covers it."</span><span class="p">,</span>
+<span class="w">  </span><span class="nt">"options"</span><span class="p">:</span><span class="w"> </span><span class="p">[</span><span class="s2">"not covered"</span><span class="p">,</span><span class="w"> </span><span class="s2">"partly covered"</span><span class="p">,</span><span class="w"> </span><span class="s2">"covered"</span><span class="p">],</span>
+<span class="w">  </span><span class="nt">"topics"</span><span class="p">:</span><span class="w"> </span><span class="p">{</span>
+<span class="w">    </span><span class="nt">"A"</span><span class="p">:</span><span class="w"> </span><span class="p">{</span><span class="nt">"points"</span><span class="p">:</span><span class="w"> </span><span class="p">[{</span><span class="nt">"key"</span><span class="p">:</span><span class="w"> </span><span class="s2">"cause"</span><span class="p">,</span><span class="w"> </span><span class="nt">"text"</span><span class="p">:</span><span class="w"> </span><span class="s2">"…"</span><span class="p">}]},</span>
+<span class="w">    </span><span class="nt">"B"</span><span class="p">:</span><span class="w"> </span><span class="p">{</span><span class="nt">"points"</span><span class="p">:</span><span class="w"> </span><span class="p">[{</span><span class="nt">"key"</span><span class="p">:</span><span class="w"> </span><span class="s2">"formation"</span><span class="p">,</span><span class="w"> </span><span class="nt">"text"</span><span class="p">:</span><span class="w"> </span><span class="s2">"…"</span><span class="p">}]}</span>
+<span class="w">  </span><span class="p">}</span>
+<span class="p">}</span>
+</code></pre></div>
+
+<p><code>topics</code> has exactly the keys <code>A</code> and <code>B</code> — the study's two topics as
+lettered in its setup — each with at least one point (a <code>key</code> of
+lower-case letters, digits or underscores, unique within the topic, and
+the point's <code>text</code>). <code>options</code> is the list of answers, from least to most
+covered: two to five labels, <em>not covered</em> / <em>covered</em> if left out.
+<code>instructions</code> is shown to the judge above the points.</p>
+<p>It is uploaded on the <strong>Judging</strong> tab (<em>upload the checklist</em>; in the
+audit log), at any time before the pass below is opened.</p>
+<p><strong>Judges do not see it while they rate.</strong> A judge who has read the
+checklist knows what "coverage" is supposed to mean, and the four ratings
+— the study's primary outcome — would stop being independent of it. So
+the checklist is <strong>a pass of its own</strong>:</p>
+<ol>
+<li>Every judge rates and ranks their whole queue, with no checklist in
+   sight. Assign every pair before the next step: in the real study,
+   once, after data collection has ended.</li>
+<li>When no more pairs will be assigned, a researcher presses <strong>open the
+   checklist pass</strong> (<code>POST /api/admin/study/{id}/checklist/open-pass</code>).
+   It is done once and cannot be undone; from then on <strong>nothing more can
+   be assigned</strong> in the study. The To do list says when every judge's
+   ratings are in.</li>
+<li>Each judge whose queue is complete then has the checklist step: every
+   text again, with the points of that text's topic — which topic a text
+   is on is read from the participant's allocation, not from a title
+   (<code>GET</code> / <code>POST /api/judge/checklists</code>; answers are point key → the
+   index of the option). From that moment <strong>that judge's ratings and
+   rankings are locked</strong> (409 <code>locked</code>). A judge still rating when the
+   pass is opened sees nothing until their queue is done.</li>
+<li>The guess at how each writer worked stays last: it opens when the
+   checklist pass is done.</li>
+</ol>
+<p>Every submission is kept and stamped with the checklist's version and
+SHA-256; the newest counts. Replacing the checklist keeps the answers
+already given but they no longer count, and the pass asks the new one.
+<em>Panel progress</em> shows <code>checklists k / n</code> per judge, and the To do list
+names a judge with texts still to do.</p>
+<p>In the export, <code>text_judging.json</code> carries <code>coverage_checklists</code> (every
+version, with its points) and, under each assignment, <code>checklists</code> (every
+submission: version, SHA-256, topic, answers).</p>
+<h3 id="the-judges-consent-form">The judges' consent form</h3>
+<p>Expert judges have their own information letter and consent form. The
+form is a file of the same format with one more line —
+<code>"audience": "judge"</code> — uploaded with the same control; a study has one
+form per audience, and each is replaced only by a file for the same
+audience. A choice on the judges' form can carry the <code>use</code>
+<code>named_acknowledgement</code> (to be thanked by name). A practice example is
+<a href="../judge-consent-form-example.json"><code>judge-consent-form-example.json</code></a>.</p>
+<p><strong>A judge completes it in the application, signed in, before the first
+pair</strong>: in a study with a judges' form, that study's pairs are not in a
+judge's queue — and cannot be opened, rated, ranked or guessed at — until
+the judge's form is in. Nothing is sent. <em>Panel progress</em> on the Judging
+tab shows each judge's consent, the completed form (<em>read</em>) and <em>ask
+again</em>. What is stored is what is stored for a participant: the form's
+version, each answer, the typed name, the time. The export's
+<code>text_judging.json</code> lists, for each judge's pseudonym, that consent was
+given, under which version, and when — not the name, and not the choice
+about being thanked by name.</p>
+<h3 id="counterbalancing">Counterbalancing</h3>
+<p><strong>Randomization.</strong> With an <strong>allocation seed</strong> set on the study (once,
+before the first enrollment, by a team member who will not administer
+sessions), the platform fixes the whole allocation list from the seed —
+permuted blocks of four, regenerable from the seed and checkable against
+the list hash it reports — and keeps each participant's sequence hidden
+from the session administrator until <em>Schedule session 1</em> reveals it and
+issues the links. The seed never leaves the server through the API; the
+export carries the seed's hash, the list's hash and each participant's
+sequence letter (A–D), and the seed itself sits in the names-key side
+file. Without a seed, enrollment draws the cell at once from the
+platform's own random source and reveals it — the practice study.</p>
+<p>Two things vary between participants and either can bias the comparison:
+which <em>condition</em> comes first (practice and fatigue carry over), and which
+<em>topic</em> is met in which condition (topics differ in difficulty however
+carefully matched). Crossing them gives four cells. Participants are
+allocated by <strong>permuted-block randomization</strong>: every consecutive block of
+four enrollments contains each cell exactly once, in random order. The
+cells therefore stay balanced at every point in recruitment, and the next
+allocation can't be predicted. The roster shows the running count per
+cell.</p>
+<p>If someone drops out and you recruit a <strong>replacement</strong>, place them by hand
+into the cell of the person they replace ("Place by hand"). Hand-placed
+participants sit outside the blocks, so they don't disturb the balance of
+the randomized sequence.</p>
+<h3 id="the-participants-link">The participant's link</h3>
+<p>Each participant has <strong>one personal link</strong>, made when they are enrolled
+(<em>Copy their link</em> on their row): <code>/?p=&lt;token&gt;</code>. It is the only thing the
+administrator sends, and it is sent once. It opens <strong>a page of the
+participant's own</strong>, with no account and no sign-in:</p>
+<ul>
+<li>the <strong>consent form</strong>, in a study that has one, whenever their consent
+  is not in — and their copy of it afterwards;</li>
+<li><strong>each of their two sessions, by number</strong>, with a button to start it
+  when it is open, to continue it when it is under way, and otherwise the
+  reason it is not open: not scheduled yet, the consent form first,
+  session 1 first, or the time from which it opens.</li>
+</ul>
+<p>The page never shows a session's topic or condition — the participant
+learns those when the session starts — nor the name they were enrolled
+under or their code. The link never changes: asking for consent again
+puts the form back on the same page. A participant enrolled before
+release 0.21.0 has <em>Make their link</em> on their row instead.</p>
+<h3 id="the-session-links">The session links</h3>
+<p>Behind each <em>Start</em> button is that session's own link, as before. Each is
+<strong>passwordless — the link is the credential</strong>. The first click opens the
+session. Clicking it again <em>while that session is still live</em> drops the
+participant back where they were, so they can <strong>resume from another
+device or after closing the browser</strong> — which is what <em>Continue</em> on their
+page does. Once a session is finished the link stops working.</p>
+<p>The <strong>second session stays shut</strong> until the first has ended <em>and</em> the
+study's minimum gap has passed; the participant's page says from when.
+(Resuming a second session already under way is never blocked.) If a
+participant abandons their first session, close it from the roster
+("Close as interrupted") — everything captured so far is kept — and their
+second session can then open.</p>
+<h3 id="the-participants-review-and-the-open-release">The participant's review, and the open release</h3>
+<p>"Before anything of yours is released, we send you your own material. You
+then have 14 days to ask us to remove passages or to withhold any item
+entirely" (the information letter).</p>
+<p><strong>The review opens by itself when a participant's last session ends</strong> —
+completed, or closed as interrupted — if they ticked the consent form's
+<code>open_publication</code> statement and have not withdrawn; it also opens when
+such a consent arrives after their sessions. It closes 14 days later, and
+that date never moves. Nobody on the team does anything: session 2's last
+screen says so, and the participant's own page (their one link) has
+<em>Your material</em> from then on — each finished text, each session's
+exchanges with the model, and, from the structured session, the record of
+claims and tensions and its <strong>move log</strong> (every claim, denial, retraction
+and tension in the order it happened: the data management plan publishes
+the record "with its move log") — cut into passages by the server
+(sentences and lines; one passage per claim, tension or move). Striking a
+claim out of the record strikes it out of the move log too. They can withhold any item whole and
+strike out any passage by clicking it; each save is a new row
+(<code>material_review_choices</code>), the newest counts, and saving stops when the
+window closes. <em>I have finished</em> makes their material releasable without
+waiting.</p>
+<p>The roster's <em>release</em> line shows where each review stands — <em>in their
+review until …</em>, <em>they have finished</em>, <em>review over</em> — and how many items
+and passages are affected; never which, never content. Someone who
+finished before reviews existed shows <em>has not opened</em> with <strong>Open their
+review</strong>, and is on the To do list.</p>
+<p><strong>The open release</strong> (admin only — <em>Open release</em> on the Study tab, or
+<code>POST /api/admin/study/{id}/release</code>) writes
+<code>release-{study}-{time}.tar.gz</code> beside the exports. It is <strong>not</strong> the
+study export, which is the team's own analysis set and is never
+published. It holds:</p>
+<table>
+<thead>
+<tr>
+<th>File</th>
+<th>What</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>manifest.json</code></td>
+<td>What the archive holds and what it does not: whose material is in it, whose review is still open and until when (<code>complete: false</code> — a release built early is partial and says so), how many did not agree or withdrew, how many items were withheld and passages removed</td>
+</tr>
+<tr>
+<td><code>participants.json</code></td>
+<td>Code, allocated sequence, whether they withdrew, whether their material is included, their <strong>screening answers</strong>, and for each session its period, condition, topic letter, <strong>date</strong> (the day, not the time) and whether it was completed. Never the name. For a participant whose data was erased: the code, the sequence and the fact only</td>
+</tr>
+<tr>
+<td><code>ratings.json</code></td>
+<td><strong>For every participant</strong>: per text, each judge's latest ratings, justifications, coverage-checklist answers and guess; per pair, the ranking. Judges as <code>J-…</code></td>
+</tr>
+<tr>
+<td><code>questionnaires.json</code></td>
+<td><strong>For every participant</strong>: their questionnaire answers</td>
+</tr>
+<tr>
+<td><code>material/{code}/session-{n}/</code></td>
+<td><code>text.txt</code>, <code>transcript.json</code>, and for the structured session <code>record.json</code> and <code>moves.json</code> (the move log) — <strong>only</strong> for participants who agreed to open publication, have not withdrawn, and whose review is over; less what they withheld, with removed passages replaced by <code>[removed at the participant's request]</code></td>
+</tr>
+</tbody>
+</table>
+<p><strong>The archive is what participants allowed — not yet what is deposited.</strong>
+The data management plan publishes <em>de-identified</em> transcripts, with a
+README and a codebook; the de-identification pipeline is kept outside the
+application, and this archive is its input (<code>manifest.json</code> →
+<code>deposit_ready: false</code>).</p>
+<p>An item whose passages no longer match what the participant marked is
+left out whole and listed in the manifest (<code>items_left_out_for_mismatch</code>)
+— a mismatch never releases more than was agreed. Building a release and
+every download of one are in the audit log; an erasure removes the
+releases held on the server, like the exports.</p>
+<h3 id="the-protocol-log-and-the-release-each-session-ran-under">The protocol log, and the release each session ran under</h3>
+<p>"An append-only deviations log will record protocol deviations,
+withdrawals and data requests from the first pilot session" (the data
+management plan). The Study tab's <strong>Protocol log</strong> is that log, read from
+three places: each session's deviations (logged on the session's row),
+the withdrawals, and entries made in the box itself for what neither can
+hold — a deviation not tied to one session, or someone asking to see or
+correct what is held about them (<code>GET</code> / <code>POST
+/api/admin/study/{id}/protocol-log</code>; <code>kind</code> = <code>deviation</code> /
+<code>data_request</code> / <code>other</code>, an optional participant code, the day, a
+sentence). Entries are never edited or removed, and carry codes, never
+names. In the export: <code>protocol_log.json</code>, beside <code>deviations.json</code> and
+<code>withdrawals.json</code>.</p>
+<p>"Each session record will carry … the application release tag": the
+release in force is recorded when a session opens and whenever its state
+changes (<code>session_releases</code>), so a session that spans an upgrade shows
+both. In the export: <code>session.json</code> → <code>releases</code>.</p>
+<h3 id="withdrawal">Withdrawal</h3>
+<p>Anyone may stop at any time, and may ask for their data to be deleted at
+any time before open publication. The roster's <strong>withdraw…</strong> records one
+of two things (<code>POST …/participants/{id}/withdraw</code>, body <code>data</code>,
+<code>asked_on</code>, <code>note</code>, and for an erasure <code>confirm</code>):</p>
+<ul>
+<li><strong><code>kept</code></strong> (researcher or admin) — the participant is leaving and what
+  was collected stays. A live session is closed as <code>interrupted</code>,
+  unopened session links are voided, nothing more can be scheduled, and
+  the to-do list stops asking for anything of theirs.</li>
+<li><strong><code>erased</code></strong> (admin only, with the participant's code typed out) —
+  all of that, and then everything their sessions produced is removed:
+  the per-session databases (dialogue, drafts, capture logs), the content
+  of the submitted texts, questionnaire answers, session-log entries,
+  deviations and clock records, the interview transcript's text, and the
+  enrolment name and screening answers. <strong>Kept:</strong> the participant row
+  with its code and allocated cell (the randomization record), the
+  consent record, session and link rows as tombstones, the cost rows, the
+  log — and <strong>the panel's ratings, justifications, rankings and guesses
+  about their texts</strong>, which are the judges' work: each text keeps its
+  row (condition, topic, length) without its content, a pair no judge had
+  begun is taken out of the queues, and no judge is shown the pair again. The study's export archives
+  held on the server are deleted with it — they were made before.</li>
+</ul>
+<p>A judge is withdrawn from <em>Panel progress</em> in the same two ways
+(<code>POST …/judges/{id}/withdraw</code>; an erasure removes their ratings,
+justifications, rankings, guesses and assignments in the study, typed
+confirmation: their display name).</p>
+<p>Every withdrawal is a row in the study's log (<code>GET …/withdrawals</code>, the
+<em>Withdrawals</em> box): who by code, kept or erased, the day they asked, who
+recorded it, and — for an erasure — how many records of each kind went
+and how many days after the request. An erasure is logged <strong>before</strong> it
+starts; one that did not finish shows as such, raises an urgent to-do
+item, and completes when run again. The box also says what the
+application cannot reach: who downloaded an export earlier (from the
+audit log), and whether the backup retention keeps the 30-day promise.</p>
+<p>In the export: <code>participants.json</code> → <code>withdrawn</code> (<code>data</code>, <code>asked_on</code>,
+<code>recorded_at_utc</code>, or null), <code>withdrawals.json</code> (the flow, with the
+counts; the note stays on the server), and no session directory for an
+erased participant — while <code>text_judging.json</code> still carries the panel's
+ratings of their texts under their code.</p>
+<h2 id="3-the-participants-session">3. The participant's session</h2>
+<p>Participants are routed entirely by <strong>session state</strong> (not browser
+storage), so the flow is safe on a shared machine and they never see the
+home screen.</p>
+<table>
+<thead>
+<tr>
+<th>State</th>
+<th>What the participant sees</th>
+<th>Advances on</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>briefing</code></td>
+<td>What the session involves</td>
+<td>"Begin tutorial"</td>
+</tr>
+<tr>
+<td><code>tutorial</code></td>
+<td>The real interface — dialogue plus writing pane — on a throwaway practice topic</td>
+<td>"Start the main task"</td>
+</tr>
+<tr>
+<td><code>active</code></td>
+<td>The main task: their topic, the dialogue, the writing pane, the clock</td>
+<td>"Finish session" (submits the text)</td>
+</tr>
+<tr>
+<td><code>post_session</code></td>
+<td>Confirmation that the text is in</td>
+<td>"Continue to questionnaires"</td>
+</tr>
+<tr>
+<td><code>surveyed</code></td>
+<td>The questionnaires, one after another</td>
+<td>final submit</td>
+</tr>
+<tr>
+<td><code>complete</code></td>
+<td>"Thank you"</td>
+<td>—</td>
+</tr>
+<tr>
+<td><code>expired</code> / <code>interrupted</code></td>
+<td>"Session ended — contact the researcher"</td>
+<td>terminal</td>
+</tr>
+</tbody>
+</table>
+<p><strong>The writing pane</strong> sits beside the dialogue throughout the tutorial and
+the task. It shows the topic, the brief and the standing instruction, and
+holds an editor that <strong>saves automatically</strong>; a reload, or resuming on
+another device, restores the draft. Until the first draft has opened the
+dialogue the pane says so, counts words and sentences against the
+minimum, and carries the <em>Begin dialogue</em> button (the tutorial's minimum
+is lower: twenty words or two sentences). The draft sent to the model on
+each turn is the draft as last saved, and a turn saves first.</p>
+<p><strong>The clock ends the task.</strong> It shows time on the task against the task's
+length and warns ten minutes before the end; at the length the text is
+submitted as it stands and the session moves on, whether or not the
+participant pressed <em>Finish</em> (the clock is the server's, so a closed
+laptop changes nothing). The length is <strong>the study's own</strong> — <em>Length of
+the main task</em> in the study's setup (leave it empty for the server's
+default: <code>ELENCHUS_TASK_MINUTES</code>, else 60). That is how a <code>TRAINING</code>
+study runs a five-minute task beside the real study's sixty, with nobody
+touching the server. Set it before the first participant starts; it is
+recorded in the export's <code>study_config.json</code>, and every change is logged.</p>
+<p><strong>The administrator can pause the clock, and give back time that was
+lost</strong> — the session protocol's two rules. <em>Pause clock</em> on the session's
+row in the Study tab stops it: the participant's screen says <em>Session
+paused</em> within a few seconds, the task takes no turn and cannot be
+finished, and the time is never up while the pause lasts; <em>Resume clock</em>
+starts it again and stores the pause's length. <em>Give back time</em> steps the
+clock back by the minutes a technical failure or interruption cost —
+under half the task in all, as the protocol has it — and logs a
+deviation with the length and cause in the same act. <strong>Time on the task</strong>
+is therefore the time since the task began, less the pauses, less the
+time given back; that is the figure on the participant's clock, on the
+administrator's, and stored with the submitted text
+(<code>active_elapsed_seconds</code>).</p>
+<p><strong>Finishing submits the text.</strong> An empty text can't be submitted, a very
+short one asks for confirmation, and there is no route to the
+questionnaires that skips the text — so every finished session has
+something for the panel to rate. The first submission stands.</p>
+<h2 id="4-questionnaires">4. Questionnaires</h2>
+<p>After the task, the participant completes four instruments, <strong>in the
+order the session protocol gives</strong> — the order of this table
+(<code>questionnaires.ORDER</code>). <code>instrument_version</code> is stamped on every
+submission so the export reproduces exactly what they saw; version <code>2</code>
+is this order, version <code>1</code> (before 0.18.0) ran NASA-TLX, SUS, Trust,
+EEQ.</p>
+<table>
+<thead>
+<tr>
+<th>Instrument</th>
+<th>What it measures</th>
+<th>Scale</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>nasa_tlx</code></td>
+<td>Task load (6 dimensions)</td>
+<td>0–100 (steps of 5)</td>
+</tr>
+<tr>
+<td><code>eeq</code></td>
+<td>Epistemic Experience — ownership, articulation, challenge (8 items)</td>
+<td>1–7</td>
+</tr>
+<tr>
+<td><code>tias</code></td>
+<td>Trust in Automated Systems (12 items)</td>
+<td>1–7</td>
+</tr>
+<tr>
+<td><code>sus</code></td>
+<td>System Usability Scale (10 items)</td>
+<td>1–5</td>
+</tr>
+</tbody>
+</table>
+<p>Submissions are validated strictly (every item present, in range, no
+extras) and rejected whole on any error. The EEQ is custom to this study;
+<strong>review and sign off its wording before launch</strong> — see the
+<a href="../eeq-review/">EEQ review packet</a> — and bump <code>INSTRUMENT_VERSION</code> on any
+reword.</p>
+<h2 id="5-what-is-captured">5. What is captured</h2>
+<p>Because the formal analysis is done offline, <strong>anything not recorded
+during a session cannot be recovered afterwards.</strong> Each session records:</p>
+<ul>
+<li><strong>The text</strong>: the submitted version, <em>and</em> every distinct autosaved
+  draft with its timestamp — so the text's growth can be set against the
+  dialogue.</li>
+<li><strong>Editor events</strong>: pastes (by <strong>length and time only — never content</strong>)
+  and each soft time warning shown.</li>
+<li><strong>Every exchange with the LLM</strong>, in both conditions: the participant's
+  message, exactly what the LLM was shown, its <strong>verbatim</strong> output, which
+  parse-recovery path was used, the dialectical state before and after,
+  the system prompt's name, <a href="../prompts/">version label and hash</a>, and
+  model / latency / tokens.
+  Exchanges whose LLM call <em>failed</em> are recorded too.</li>
+<li><strong>Every change to the position</strong>: commits, denials, retractions,
+  refinements, tensions proposed / accepted / contested — each with its
+  time, the turn that caused it, whether it came from the opponent or a
+  button in the interface, what it overwrote, and whether it was applied,
+  a no-op, or dropped.</li>
+<li>Session lifecycle, questionnaires, and usage / integrity metrics.</li>
+</ul>
+<p>The integrity report's <code>capture.uncaptured_assistant_turns</code> should be <code>0</code>
+for every study session; anything else means an exchange is missing from
+the log.</p>
+<h2 id="6-blinded-rating">6. Blinded rating</h2>
+<p>The panel judges <strong>pairs</strong>: a participant's two texts, one from each
+session, presented as <em>Text A</em> and <em>Text B</em>.</p>
+<ol>
+<li>An <strong>admin</strong> creates the judges' accounts (Invites tab, kind <code>judge</code>).
+   A researcher can assign work to judges but not create them.</li>
+<li>The researcher opens <strong>STUDY → Judging</strong>, picks a judge, and presses
+   <strong>Assign all complete pairs</strong>. A pair exists once both of a
+   participant's texts are in; it is safe to press again as more complete
+   — only pairs the judge doesn't already have are added. Assign every
+   pair to every judge for inter-rater reliability.</li>
+<li>Each <strong>judge</strong> logs in (email + password) to a queue of pairs <strong>in
+   their own random order</strong>, each pair with <strong>its own A/B labelling</strong> for
+   that judge. For each text they see the topic the writer was given, its
+   brief, and the text — and <strong>nothing about the condition, the
+   participant, the session, or even the text's id</strong>. They rate each text
+   1–7 on:</li>
+</ol>
+<blockquote>
+<p>Coverage · Correctness · Concision · Reasoning holds together</p>
+</blockquote>
+<p>with a <strong>one-sentence justification per dimension</strong> (required), and
+   then say <strong>which of the two</strong> is the better introduction to its topic.
+4. Only when every pair in their queue is rated and ranked does the
+   <strong>guessing pass</strong> open: for each text, which way of working produced
+   it, with a confidence. If the panel guesses at chance, blinding held.
+   It comes last so the guess can't colour the ratings.</p>
+<p>A judge may reopen a pair and revise anything; every submission is kept
+and the newest counts. The rubric is versioned (<code>text_judging.py</code>,
+currently <code>2</code>) and its version is stamped on every rating, ranking and
+guess — <strong>don't change its wording mid-study</strong>, and bump <code>RUBRIC_VERSION</code>
+if you change it between studies.</p>
+<p>Researchers deliberately can't rate, and the researcher's view of
+submitted texts is metadata only: reading the texts is the panel's job.</p>
+<h2 id="7-export-the-data">7. Export the data</h2>
+<p>When the study is done — or at any point, for a progress snapshot — export
+it (<strong>Study → Export</strong>, or <code>POST /api/admin/study/{study_id}/export</code>).
+This writes two things:</p>
+<ul>
+<li><strong>The archive</strong> — <code>$ELENCHUS_DATA/exports/study-{id}-{ts}.tar.gz</code>:</li>
+</ul>
+<table>
+<thead>
+<tr>
+<th>File</th>
+<th>Contents</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>manifest.json</code></td>
+<td>What was exported, and any sessions that failed</td>
+</tr>
+<tr>
+<td><code>study_config.json</code></td>
+<td>The study's topics and gap</td>
+</tr>
+<tr>
+<td><code>allocation.json</code></td>
+<td>The seed's hash, the list's hash, planned N, who set the seed, and each participant's sequence letter</td>
+</tr>
+<tr>
+<td><code>participants.json</code></td>
+<td>Codes, allocations, sequence letters, screening covariates, and each participant's <code>consent</code> (given or not, form version, when, and the two release choices) — <strong>no names</strong></td>
+</tr>
+<tr>
+<td><code>consent_forms.json</code></td>
+<td>The consent forms as uploaded — the wording each <code>consent.form_version</code> refers to. Not the consent records.</td>
+</tr>
+<tr>
+<td><code>model.json</code></td>
+<td>The study's designated model, every designation (a change with its reason) and every model check</td>
+</tr>
+<tr>
+<td><code>probes.json</code></td>
+<td>Each probe set as uploaded, and each run with its two rates, its flag, the prompt and model in force, and what every commitment set returned</td>
+</tr>
+<tr>
+<td><code>deviations.json</code></td>
+<td>Every protocol deviation logged, with who logged it (pseudonymized; the platform itself for a task ended by the clock), when, and its length in <code>minutes</code> where it has one</td>
+</tr>
+<tr>
+<td><code>text_judging.json</code></td>
+<td><strong>Unblinded</strong> analysis set: each text's condition / participant / period beside every judge's ratings (full revision history), plus the rubric wording</td>
+</tr>
+<tr>
+<td><code>sessions/&lt;id&gt;-&lt;condition&gt;/</code></td>
+<td>One directory per session:</td>
+</tr>
+<tr>
+<td>&nbsp;&nbsp;<code>session.json</code></td>
+<td>Lifecycle, topic, <code>participant_code</code>, <code>period</code>, allocation</td>
+</tr>
+<tr>
+<td>&nbsp;&nbsp;<code>text.json</code>, <code>text_snapshots.json</code>, <code>editor_events.json</code></td>
+<td>The submitted text (its <code>active_elapsed_seconds</code> is time on the task), its draft history, pastes and warnings</td>
+</tr>
+<tr>
+<td>&nbsp;&nbsp;<code>clock.json</code></td>
+<td>Every pause of the task clock (start, end, seconds, note) and every amount of time given back (seconds, cause, the deviation logged with it), with the totals</td>
+</tr>
+<tr>
+<td>&nbsp;&nbsp;<code>session_log.json</code></td>
+<td>The administrator's log of the session: whether consent was confirmed aloud, anything the participant said, the model identifiers as they stood — every entry, the newest last, with the wording of the two questions</td>
+</tr>
+<tr>
+<td>&nbsp;&nbsp;<code>turn_log.json</code>, <code>state_events.json</code></td>
+<td>The capture log</td>
+</tr>
+<tr>
+<td>&nbsp;&nbsp;<code>state.json</code>, <code>transcript.json</code></td>
+<td>Final dialectical state and the conversation</td>
+</tr>
+<tr>
+<td>&nbsp;&nbsp;<code>surveys.json</code>, <code>integrity.json</code></td>
+<td>Questionnaires; usage and content metrics</td>
+</tr>
+<tr>
+<td>&nbsp;&nbsp;<code>base/</code></td>
+<td>A DuckDB dump of the session's own database</td>
+</tr>
+</tbody>
+</table>
+<p>Times: the capture log's <code>at_utc</code> fields are UTC. Other <code>*_at</code> fields
+  are naive timestamps in the <strong>server's</strong> time zone, which the manifest
+  records as <code>server_timezone</code> — run the server in UTC and the question
+  never arises.</p>
+<p>People appear only as opaque IDs (<code>P-001</code>, <code>J-001</code>, <code>R-001</code>) and
+  participant codes (<code>P01</code>). A participant's two sessions have different
+  per-session IDs <strong>by design</strong>; <code>participant_code</code> is what links them.
+  No names, no emails, no session links.</p>
+<ul>
+<li><strong>The pseudonym map</strong> — <code>…​.pseudonyms.json</code>, written <em>next to</em> the
+  archive, <strong>never inside it</strong>. It links opaque IDs to accounts and
+  participant codes to the names you enrolled them under.</li>
+</ul>
+<blockquote>
+<p><strong>Keep these apart.</strong> The pseudonym map stays with your
+participant-tracking records and must be <strong>excluded from any public
+deposit</strong> (Zenodo, OSF). The archive alone is safe to share/deposit.</p>
+</blockquote>
+<p><strong>Downloading.</strong> In the Study tab, <em>downloads</em> beside a study lists every
+export made for it, newest first. The archive is a link any researcher can
+download (<code>GET /api/admin/study/{id}/exports/{name}</code>). The pseudonym map
+is a <strong>separate link that only an admin sees</strong> (<code>…/{name}/pseudonyms</code>); it
+asks before downloading. Making an export, each download of an archive,
+each download of the pseudonym map and each opening of the roster (where
+names sit beside codes) is entered in the <strong>audit log</strong> — the System
+tab, <a href="../administration/#the-audit-log">The audit log</a>.
+Exports also stay on the server, under <code>{data_dir}/exports/</code>. Individual
+session failures are recorded in the manifest, not fatal.</p>
+<p><strong>Interview transcripts are not in the export.</strong> Where a study interviews
+its participants, an admin uploads each transcript's text on the
+participant's <em>interview</em> line in the Study tab (the audio stays on the
+interviewer's device and is deleted there; the upload records the
+confirmation). A transcript can identify the person, so it is downloaded
+one at a time by an admin, each download entered in the audit log — see
+<a href="../study-runbook/#the-interview-transcript">The interview transcript</a>.</p>
+<h2 id="pre-study-checklist">Pre-study checklist</h2>
+<p>Run before the first real participant (full version in <a href="../OPERATIONS/">Operations
+Runbook §10</a>):</p>
+<ul>
+<li>[ ] <code>elenchus sim</code> (scripted) passes end-to-end through every role —
+      setup, enrollment, both sessions per participant, the panel — including
+      the access probes (tenant isolation, single-use links, the early
+      second link, no task exit without a text, judge-view blinding).</li>
+<li>[ ] <code>elenchus sim --driver llm</code> dress rehearsal against the production
+      model: participants and judges complete, cost and p95 latency look
+      sane, the panel's condition-guess accuracy is near chance.</li>
+<li>[ ] <code>RUN_UI_E2E=1 pytest tests/e2e/</code> passes (real browser).</li>
+<li>[ ] <code>/healthz</code> → <code>llm_configured:true</code>, <code>phase_b_enabled:false</code>.</li>
+<li>[ ] The study's <strong>consent form</strong> is uploaded in its approved wording,
+      and a test participant's session link refuses until their form is in.</li>
+<li>[ ] The study's <strong>designated model</strong> shows <em>active</em>, the <strong>probe set</strong>
+      is uploaded, and its baseline has its planned runs (Study → Model
+      and probe set).</li>
+<li>[ ] A test participant walks <code>briefing → tutorial → active</code>, writes,
+      reloads (draft restored, clock continues), finishes; their second
+      link refuses until the gap has passed.</li>
+<li>[ ] A test judge rates a text; the export's <code>text_judging.json</code> shows it.</li>
+<li>[ ] After any upgrade, a browser that had the old version loads the new
+      one on its next visit (the service worker fetches the page
+      network-first; verify in Chrome and Safari).</li>
+<li>[ ] Invite + alert emails actually arrive (<code>EMAIL_BACKEND=smtp</code>).</li>
+<li>[ ] The scheduled backup has run, is encrypted and has been copied off
+      the server (System tab), and <code>elenchus restore --verify-only</code> reads
+      the copy with the key from where it is kept.</li>
+<li>[ ] Topics, the baseline prompt, the task instruction, the rubric
+      wording and the EEQ wording reviewed and signed off
+      (<a href="../eeq-review/">EEQ packet</a>).</li>
+<li>[ ] DPO / ethics approval in hand for a live launch.</li>
+</ul>
+<h2 id="retired-structured-reports-and-paired-judging">Retired: structured reports and paired judging</h2>
+<p>An earlier design had the LLM distil each session into a uniform
+structured report and judges compare matched <code>elenchus</code> / <code>baseline</code>
+report <em>pairs</em>. The pilot does not use it — the judged artifact has to be
+the participant's own words — and in 0.12.0 its routes, interface and
+export files were removed: generating a report sent a participant's
+dialogue to the model at a researcher's request, which is a staff read of
+study content outside the export and so outside the
+<a href="../data-access/">access policy</a>. The tables of platform migration 6 stay
+in the schema (migrations are forward-only) but nothing writes to them;
+an export from before 0.12.0 may still carry a <code>judging.json</code>.</p>
+<h2 id="a-worked-study-design">A worked study design</h2>
+<p>For a concrete example of designing a different study on top of this
+harness — research question, positum, conditions, measures, and analysis —
+see the (parked) <a href="../ards-study-design/">ARDS dialectical study design</a>.</p>
+<h2 id="study-api-reference">Study API reference</h2>
+<p>Researcher routes (admin or researcher):</p>
+<table>
+<thead>
+<tr>
+<th>Method &amp; path</th>
+<th>Purpose</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>GET /api/admin/study/configs</code></td>
+<td>Studies that have been set up</td>
+</tr>
+<tr>
+<td><code>PUT</code> / <code>GET /api/admin/study/{study_id}/config</code></td>
+<td>Set / read a study's topics and gap</td>
+</tr>
+<tr>
+<td><code>POST /api/admin/study/{study_id}/participants</code></td>
+<td>Enroll a person: allocate, issue both links</td>
+</tr>
+<tr>
+<td><code>GET /api/admin/study/{study_id}/participants</code></td>
+<td>Roster, session status, cell balance, and <code>todo</code> — what is waiting and on whom</td>
+</tr>
+<tr>
+<td><code>GET /api/admin/study/{study_id}/consent</code> · <code>POST …/consent/form</code></td>
+<td>The consent form and how many have given consent / upload the form (<code>content</code>: the file's text)</td>
+</tr>
+<tr>
+<td><code>GET /api/admin/study/{study_id}/participants/{id}/consent</code> · <code>POST …/consent/link</code> · <code>POST …/consent/researcher-statement</code></td>
+<td>A participant's completed form / make their consent link, or ask again (<code>reason</code>) / make the researcher's statement</td>
+</tr>
+<tr>
+<td><code>GET</code> / <code>POST /api/admin/study/{study_id}/checklist</code> · <code>POST …/checklist/open-pass</code></td>
+<td>The study's coverage checklist (version, points per topic, whether the pass is open) / upload it (<code>content</code>: the file's text) / open the checklist pass — once, when no more pairs will be assigned</td>
+</tr>
+<tr>
+<td><code>GET /api/admin/study/{study_id}/judges/{judge_id}/consent</code> · <code>POST …/consent/ask-again</code></td>
+<td>A judge's completed consent form in the study, with every earlier time they consented / set it aside (<code>reason</code>) so their queue asks again</td>
+</tr>
+<tr>
+<td><code>GET</code> / <code>POST /api/admin/study/{study_id}/protocol-log</code></td>
+<td>The study's one log — session deviations, withdrawals and its own entries, oldest first / add an entry (<code>kind</code>, <code>participant_code</code>, <code>happened_on</code>, <code>note</code>)</td>
+</tr>
+<tr>
+<td><code>GET</code> / <code>POST /api/admin/study/{study_id}/release</code> · <code>GET …/releases/{name}</code></td>
+<td><em>(admin)</em> What an open release built now would hold, and those already built / build one / download one</td>
+</tr>
+<tr>
+<td><code>POST /api/admin/study/{study_id}/participants/{id}/review/open</code></td>
+<td>Open a participant's review of their own material when the platform could not (they finished before reviews existed)</td>
+</tr>
+<tr>
+<td><code>POST /api/admin/study/{study_id}/participants/{id}/withdraw</code> · <code>POST …/judges/{judge_id}/withdraw</code> · <code>GET …/withdrawals</code></td>
+<td>Record a withdrawal — <code>data</code> = <code>kept</code>, or <code>erased</code> (admin, with <code>confirm</code>) / the same for a judge / the study's withdrawal log, with earlier export downloads and the backup retention</td>
+</tr>
+<tr>
+<td><code>POST /api/admin/study/{study_id}/participants/{id}/page</code></td>
+<td>Make the personal link of a participant who has none (enrolled before 0.21.0); asked again it changes nothing</td>
+</tr>
+<tr>
+<td><code>GET</code>/<code>PUT /api/admin/study/{study_id}/model</code></td>
+<td>The designated model and whether it is active / designate one (<code>model</code>, and a <code>reason</code> to change it)</td>
+</tr>
+<tr>
+<td><code>POST /api/admin/study/{study_id}/model/check</code></td>
+<td>Ask the provider which model answers (one minimal call)</td>
+</tr>
+<tr>
+<td><code>GET /api/admin/study/{study_id}/probe</code></td>
+<td>The probe set, its baseline, its runs, which blocks have had theirs</td>
+</tr>
+<tr>
+<td><code>POST /api/admin/study/{study_id}/probe/set</code></td>
+<td>Upload the probe set (<code>content</code>: the file's text)</td>
+</tr>
+<tr>
+<td><code>POST /api/admin/study/{study_id}/probe/runs</code> · <code>GET …/{run_id}</code></td>
+<td>Start a run (<code>purpose</code> = <code>baseline</code> / <code>block</code> / <code>extra</code>, <code>block</code>; <code>count</code> for a baseline series) / one run with every item's result</td>
+</tr>
+<tr>
+<td><code>POST /api/admin/study/sessions/{session_id}/interrupt</code></td>
+<td>Close an abandoned session</td>
+</tr>
+<tr>
+<td><code>POST</code> / <code>GET</code> / <code>DELETE /api/admin/study/tokens[/{token}]</code></td>
+<td>Issue / list / void a single link (test links, one-offs)</td>
+</tr>
+<tr>
+<td><code>GET /api/admin/study/judges</code></td>
+<td>Judge accounts</td>
+</tr>
+<tr>
+<td><code>GET /api/admin/study/{study_id}/texts</code></td>
+<td>Submitted texts (metadata) and panel progress</td>
+</tr>
+<tr>
+<td><code>POST /api/admin/study/{study_id}/text-assignments</code></td>
+<td>Assign texts to a judge</td>
+</tr>
+<tr>
+<td><code>GET /api/admin/study/surveys</code></td>
+<td>Cohort questionnaire view</td>
+</tr>
+<tr>
+<td><code>POST /api/admin/study/{study_id}/export</code></td>
+<td>Export</td>
+</tr>
+</tbody>
+</table>
+<p>Participant routes:</p>
+<table>
+<thead>
+<tr>
+<th>Method &amp; path</th>
+<th>Purpose</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>GET</code> / <code>POST /api/participant/{token}/material</code></td>
+<td>A participant's own material for review before release, in passages, with their choices so far / save <code>withheld</code> (item keys), <code>removed</code> (item key → passage positions) and <code>finished</code>. Empty until their review has opened; refused once it has closed</td>
+</tr>
+<tr>
+<td><code>GET /api/participant/{token}</code> · <code>POST …/consent</code></td>
+<td>A participant's own page behind their one personal link: the consent form or their copy, and each session's state (<code>not_scheduled</code> / <code>needs_consent</code> / <code>waiting</code> / <code>ready</code> / <code>in_progress</code> / <code>done</code> / <code>unavailable</code>, with the session's link as <code>start</code> when there is something to do) / submit the consent form. No account, no session; never the topic, condition, name or code</td>
+</tr>
+<tr>
+<td><code>GET</code> / <code>POST /api/judge/checklists</code></td>
+<td><em>(judge)</em> The checklist pass, open once the judge's queue is rated and ranked and the pass has been opened: each text with its topic's points and the judge's answers / answer one text (<code>pair_id</code>, <code>label</code>, <code>answers</code>)</td>
+</tr>
+<tr>
+<td><code>GET /api/judge/consent</code> · <code>POST /api/judge/consent/{form_id}</code></td>
+<td><em>(judge)</em> The judges' consent forms still to complete, one per study the judge has work in, and their copies of those completed / submit one (<code>answers</code>, <code>typed_name</code>)</td>
+</tr>
+<tr>
+<td><code>GET</code> / <code>POST /api/consent/{token}</code></td>
+<td>The consent form behind a consent link / submit it (<code>answers</code>, <code>typed_name</code>). No account, no session</td>
+</tr>
+<tr>
+<td><code>POST /api/study/{token}</code></td>
+<td>Open (or resume) a session; <code>409</code> if a second link is opened early, or before the consent form is in</td>
+</tr>
+<tr>
+<td><code>GET /api/study/session</code></td>
+<td>Current session, topic, clock (time on the task; <code>paused</code>) — ends an overdue task</td>
+</tr>
+<tr>
+<td><code>GET /api/study/session/clock</code></td>
+<td>Where the clock stands — what the page asks every few seconds during the task; ends nothing</td>
+</tr>
+<tr>
+<td><code>POST /api/study/session/begin-tutorial</code> · <code>begin-task</code></td>
+<td><code>briefing → tutorial → active</code></td>
+</tr>
+<tr>
+<td><code>GET</code> / <code>PUT /api/study/session/text</code></td>
+<td>Load / autosave the draft</td>
+</tr>
+<tr>
+<td><code>POST /api/study/session/text/events</code></td>
+<td>Editor events (paste length, warning shown)</td>
+</tr>
+<tr>
+<td><code>POST /api/study/session/finish</code></td>
+<td>Submit the text; <code>active → post_session</code></td>
+</tr>
+<tr>
+<td><code>POST /api/study/session/advance?to_state=</code></td>
+<td>Later transitions</td>
+</tr>
+<tr>
+<td><code>GET /api/study/instruments</code> · <code>POST /api/study/session/{id}/survey</code></td>
+<td>Questionnaires</td>
+</tr>
+</tbody>
+</table>
+<p>Judge routes (admin or judge):</p>
+<table>
+<thead>
+<tr>
+<th>Method &amp; path</th>
+<th>Purpose</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>GET /api/judge/rubric</code></td>
+<td>The rubric</td>
+</tr>
+<tr>
+<td><code>GET /api/judge/texts</code></td>
+<td>The judge's queue</td>
+</tr>
+<tr>
+<td><code>GET /api/judge/texts/{assignment_id}</code></td>
+<td>One blinded text</td>
+</tr>
+<tr>
+<td><code>POST /api/judge/texts/{assignment_id}/rate</code></td>
+<td>Submit or revise a rating</td>
+</tr>
+</tbody>
+</table>
+
+
+
+
+
+
+
+
+
+
+
+
+                
+              </article>
+            </div>
+          
+          
+<script>var target=document.getElementById(location.hash.slice(1));target&&target.name&&(target.checked=target.name.startsWith("__tabbed_"))</script>
+        </div>
+        
+      </main>
+      
+        <footer class="md-footer">
+  
+  <div class="md-footer-meta md-typeset">
+    <div class="md-footer-meta__inner md-grid">
+      <div class="md-copyright">
+  
+    <div class="md-copyright__highlight">
+      Copyright &copy; 2026 University of Amsterdam
+    </div>
+  
+  
+    Made with
+    <a href="https://squidfunk.github.io/mkdocs-material/" target="_blank" rel="noopener">
+      Material for MkDocs
+    </a>
+  
+</div>
+      
+    </div>
+  </div>
+</footer>
+      
+    </div>
+    <div class="md-dialog" data-md-component="dialog">
+      <div class="md-dialog__inner md-typeset"></div>
+    </div>
+    
+    
+    
+      
+      
+      <script id="__config" type="application/json">{"annotate": null, "base": "..", "features": [], "search": "../assets/javascripts/workers/search.a7633da7.min.js", "tags": null, "translations": {"clipboard.copied": "Copied to clipboard", "clipboard.copy": "Copy to clipboard", "search.result.more.one": "1 more on this page", "search.result.more.other": "# more on this page", "search.result.none": "No matching documents", "search.result.one": "1 matching document", "search.result.other": "# matching documents", "search.result.placeholder": "Type to start searching", "search.result.term.missing": "Missing", "select.version": "Select version"}, "version": null}</script>
+    
+    
+      <script src="../assets/javascripts/bundle.a5f9d56c.min.js"></script>
+      
+    
+  </body>
+</html>
