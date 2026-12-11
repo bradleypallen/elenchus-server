@@ -5,6 +5,8 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.20.0] — 2026-12-11
+
 ### Added
 
 - **Consent on the platform** (`consent.py`, platform migration `0032`).
