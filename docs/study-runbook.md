@@ -369,6 +369,14 @@ red: tell the study lead the same day.
 The panel rates **pairs**: a participant's two texts, one per session.
 A pair can be handed out once **both** of a participant's texts are in.
 
+**First, once per study: the coverage checklist.** If the study has one
+(the study lead prepares the file), upload it on the **Judging** tab —
+*upload the checklist* — **before assigning any pairs**. From then on each
+judge completes it under each text's ratings, and you have nothing else
+to do about it. (If it is uploaded or replaced after judges have started,
+*Panel progress* shows the texts that lack it and the To do list names
+the judges to ask to reopen their pairs.)
+
 **Judging** tab → choose the study → choose a judge → **Assign all
 complete pairs**.
 
@@ -580,6 +588,16 @@ takes about half an hour, and nothing in it needs anyone else's help.
     gone, the *Withdrawals* box lists what was removed, and the archive
     you made in step 13 is no longer under **downloads** — it held their
     data. (Yours from step 13 is the copy it tells you to delete.)
+
+20. Practise **the coverage checklist**. Download the
+    [practice checklist](coverage-checklist-example.json) and, on the
+    **Judging** tab, choose it and press *upload the checklist*. Because
+    your practice judge rated their pair before it was there, *Panel
+    progress* shows `checklists 0 / 2` in red and the To do list (Study
+    tab) names the judge — that is what uploading late looks like. As the
+    judge, in the private window, open the pair again: under each text's
+    ratings is the checklist for that text's topic. Answer every point
+    and press **Save revised pair**. *Panel progress* now shows `2 / 2`.
 
 Leave `TRAINING` in place — you can practise in it again, and it never
 mixes with the real study's data.

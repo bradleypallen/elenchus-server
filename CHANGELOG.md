@@ -7,6 +7,19 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- **The judges' coverage checklist** (`coverage_checklist.py`, platform
+  migration `0036`). A study's checklist — points per topic, drawn from
+  published documentation, in a JSON file the study team uploads on the
+  Judging tab — is completed by each judge **with each text's ratings**:
+  under the four dimensions, the points of that text's topic, each with
+  an answer (by default *not covered* / *covered*; the file can name two
+  to five options). A text is not rated without it. Every submission is
+  kept, stamped with the checklist's version and SHA-256. *Panel
+  progress* counts it, and a checklist uploaded or replaced after judges
+  have started puts each of them on the To do list. In the export's
+  `text_judging.json`: `coverage_checklists` and, per assignment,
+  `checklists`; export format `10`.
+
 - **Withdrawal** (`withdrawal.py`, platform migration `0035`). The
   roster's **withdraw…** records that a participant has stopped with
   their data **kept** — a session under way is closed, their links stop

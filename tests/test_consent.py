@@ -751,7 +751,7 @@ class TestTheExport:
         for leak in (SIGNED, "Somebody Quite Different", yes["consent"]["token"]):
             assert leak not in everything and leak not in key
         assert "UNMAPPED" not in everything
-        assert manifest["versions"]["export_format"] == "9"
+        assert manifest["versions"]["export_format"] == "10"
 
 
 # ─── The module, on its own ──────────────────────────────────────────

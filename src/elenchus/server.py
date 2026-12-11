@@ -35,6 +35,7 @@ from . import (
     backup_schedule,
     consent,
     content_access,
+    coverage_checklist,
     designated_model,
     drift_probe,
     interview_transcripts,
@@ -563,6 +564,9 @@ class PairRatingRequest(BaseModel):
     label: str  # 'A' | 'B'
     ratings: dict  # dimension key → integer score; see text_judging.py
     justifications: dict  # dimension key → one sentence
+    # In a study with a coverage checklist: point key → the index of the
+    # option chosen, for every point of the text's topic.
+    checklist: dict | None = None
     seconds_spent: int | None = None  # how long the form was open
 
 
@@ -2496,6 +2500,24 @@ def _study_todo(con, study_id: str, views: list[dict]) -> list[dict]:
                 f"Judge {judges.get(judge_id) or judge_id} has not completed the judges' consent "
                 "form — it is the first thing in their queue; their pairs open when it is in.",
             )
+    checklist = coverage_checklist.current(con, study_id)
+    if checklist is not None:
+        judge_names = {j["id"]: j["display_name"] for j in pdb.list_judges(con)}
+        lacking: dict[int, int] = {}
+        for a in pdb.list_text_assignments_for_study(con, study_id):
+            if a["status"] != "completed" or withdrawal.judge_withdrawn(
+                con, study_id, a["judge_actor_id"]
+            ):
+                continue
+            if coverage_checklist.answered(con, a["id"], checklist) is None:
+                lacking[a["judge_actor_id"]] = lacking.get(a["judge_actor_id"], 0) + 1
+        for judge_id, count in sorted(lacking.items()):
+            add(
+                "judge",
+                f"Judge {judge_names.get(judge_id) or judge_id} rated {count} text"
+                f"{'' if count == 1 else 's'} without the current coverage checklist (it was "
+                "uploaded or replaced afterwards): ask them to reopen those pairs and complete it.",
+            )
     order = {"you": 0, "platform": 1, "participant": 2, "judge": 3}
     todo.sort(key=lambda item: (not item["urgent"], order[item["who"]]))
     return todo
@@ -4092,6 +4114,7 @@ def admin_list_study_texts(study_id: str, actor: dict = Depends(auth.require_res
             }
         )
     judges = {j["id"]: j for j in pdb.list_judges(con)}
+    checklist = coverage_checklist.current(con, study_id)
     progress = {}
     for pair in pairs:
         if pair["status"] != "completed" and withdrawal.is_erased(con, pair["participant_id"]):
@@ -4106,6 +4129,9 @@ def admin_list_study_texts(study_id: str, actor: dict = Depends(auth.require_res
                 "texts_rated": 0,
                 "guesses": 0,
                 "guesses_required": 0,
+                # Rated texts that have answers to the study's current
+                # coverage checklist (None: the study has no checklist).
+                "checklists": 0 if checklist else None,
                 "consent": judge_consent.panel_view(con, study_id, pair["judge_actor_id"]),
                 "withdrawn": withdrawal.judge_state(con, study_id, pair["judge_actor_id"]),
             },
@@ -4116,6 +4142,10 @@ def admin_list_study_texts(study_id: str, actor: dict = Depends(auth.require_res
         for text_id in (pair["label_a_text_id"], pair["label_b_text_id"]):
             a = pdb.find_text_assignment_for_pair_text(con, pair["id"], text_id)
             row["texts_rated"] += bool(a and a["status"] == "completed")
+            if checklist and a and a["status"] == "completed":
+                row["checklists"] += (
+                    coverage_checklist.answered(con, a["id"], checklist) is not None
+                )
             row["guesses"] += (
                 pdb.latest_condition_guess(con, pair["judge_actor_id"], text_id) is not None
             )
@@ -4125,7 +4155,45 @@ def admin_list_study_texts(study_id: str, actor: dict = Depends(auth.require_res
         "texts": out,
         "pairs_available": len(ready),
         "judges": list(progress.values()),
+        "checklist": coverage_checklist.summary(con, study_id)["checklist"],
     }
+
+
+class ChecklistUploadRequest(BaseModel):
+    """Body for uploading the coverage checklist: the file's text."""
+
+    content: str
+
+
+@app.get("/api/admin/study/{study_id}/checklist")
+def admin_get_checklist(study_id: str, actor: dict = Depends(auth.require_researcher)):
+    """The study's coverage checklist: its version and how many points
+    each topic has. A study without one asks no checklist of its judges."""
+    con = get_registry().platform_con()
+    if pdb.find_study_config(con, study_id) is None:
+        raise HTTPException(404, "Study not found")
+    return coverage_checklist.summary(con, study_id)
+
+
+@app.post("/api/admin/study/{study_id}/checklist")
+def admin_upload_checklist(
+    study_id: str, req: ChecklistUploadRequest, actor: dict = Depends(auth.require_researcher)
+):
+    """Upload the study's coverage checklist (the file's text). In the
+    audit log. From then on a judge completes it with each text's ratings."""
+    reg = get_registry()
+    with reg.platform_lock:
+        try:
+            coverage_checklist.upload(
+                reg.platform_con(), study_id=study_id, content=req.content, actor_id=actor["id"]
+            )
+        except coverage_checklist.ChecklistError as e:
+            raise HTTPException(422, detail={"user_message": str(e)}) from None
+        except coverage_checklist.ChecklistConflict as e:
+            raise HTTPException(409, detail={"status": e.code, "user_message": str(e)}) from None
+        except LookupError as e:
+            raise HTTPException(404, str(e)) from None
+    return coverage_checklist.summary(reg.platform_con(), study_id)
 
 
 @app.post("/api/admin/study/{study_id}/text-assignments")
@@ -4353,6 +4421,13 @@ def judge_view_pair(pair_id: int, actor: dict = Depends(auth.require_judge)):
             "content": text["content"],
             "word_count": text["word_count"],
             "rating": ({k: latest[k] for k in ("ratings", "justifications")} if latest else None),
+            # The coverage checklist for this text's topic (None in a
+            # study without one), with the judge's answers so far.
+            "checklist": coverage_checklist.judge_view(
+                con,
+                assignment["id"] if assignment else None,
+                coverage_checklist.for_text(con, pair["study_id"], text),
+            ),
         }
     return {
         "pair_id": pair_id,
@@ -4386,6 +4461,16 @@ def judge_rate_pair_text(
     assignment = pdb.find_text_assignment_for_pair_text(con, pair_id, text_id)
     if assignment is None:
         raise HTTPException(404, "The text for this pair is gone")
+    # In a study with a coverage checklist a text is not rated without it:
+    # the points of the text's topic are answered in the same submission.
+    text = pdb.find_study_text(con, text_id) or {}
+    checklist = coverage_checklist.for_text(con, pair["study_id"], text) if text else None
+    answers = None
+    if checklist is not None:
+        try:
+            answers = coverage_checklist.validate_answers(checklist, req.checklist)
+        except coverage_checklist.ChecklistError as e:
+            raise HTTPException(400, {"user_message": str(e)}) from None
     with reg.platform_lock:
         rating_id = pdb.record_text_rating(
             con,
@@ -4395,14 +4480,20 @@ def judge_rate_pair_text(
             justifications=justifications,
             seconds_spent=req.seconds_spent,
         )
+        if checklist is not None:
+            coverage_checklist.record(
+                con, assignment_id=assignment["id"], checklist=checklist, answers=answers
+            )
         pdb.complete_pair_if_done(con, pair_id)
     logger.info(
-        "Text rated: pair=%d label=%s judge=%d rating_id=%d rubric=v%s seconds_spent=%s",
+        "Text rated: pair=%d label=%s judge=%d rating_id=%d rubric=v%s checklist=%s "
+        "seconds_spent=%s",
         pair_id,
         req.label,
         actor["id"],
         rating_id,
         text_judging.RUBRIC_VERSION,
+        f"v{checklist['version']}" if checklist else "none",
         req.seconds_spent,
     )
     return {"id": rating_id, "pair_id": pair_id, "label": req.label, "status": "submitted"}

@@ -608,3 +608,40 @@ def test_the_runbooks_practice_run_needs_only_an_admin_account():
         (leaver["participant_code"], "erased"),
     ]
     assert _ok(leaving.get(leaver_link))["withdrawn"] == {"data": "erased"}
+
+    # 20. The coverage checklist, uploaded late on purpose: the practice
+    # judge's two rated texts lack it, the roster's to-do list names the
+    # judge, and reopening the pair shows each text's own points.
+    practice_checklist = os.path.join(
+        os.path.dirname(__file__), "..", "docs", "coverage-checklist-example.json"
+    )
+    with open(practice_checklist, encoding="utf-8") as f:
+        uploaded = _ok(
+            admin.post("/api/admin/study/TRAINING/checklist", json={"content": f.read()})
+        )
+    assert uploaded["checklist"]["points"] == {"A": 3, "B": 3}
+    progress = _ok(admin.get("/api/admin/study/TRAINING/texts"))["judges"][0]
+    assert (progress["checklists"], progress["texts_rated"]) == (0, 2)
+    todo = _ok(admin.get("/api/admin/study/TRAINING/participants"))["todo"]
+    assert any("without the current coverage checklist" in t["text"] for t in todo)
+    reopened_pair = _ok(judge.get(f"/api/judge/pairs/{pair['pair_id']}"))
+    for label in ("A", "B"):
+        shown = reopened_pair["texts"][label]
+        assert len(shown["checklist"]["points"]) == 3 and shown["checklist"]["answers"] is None
+        without = judge.post(
+            f"/api/judge/pairs/{pair['pair_id']}/rate",
+            json={"label": label, **shown["rating"]},
+        )
+        assert without.status_code == 400
+        _ok(
+            judge.post(
+                f"/api/judge/pairs/{pair['pair_id']}/rate",
+                json={
+                    "label": label,
+                    **shown["rating"],
+                    "checklist": {pt["key"]: 1 for pt in shown["checklist"]["points"]},
+                },
+            )
+        )
+    progress = _ok(admin.get("/api/admin/study/TRAINING/texts"))["judges"][0]
+    assert (progress["checklists"], progress["texts_rated"]) == (2, 2)

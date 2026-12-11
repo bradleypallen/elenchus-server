@@ -70,8 +70,9 @@ kept beside the new form.
 If you are an **expert judge** in a study that asks for consent on the
 platform: your consent form as you completed it — the version of the
 form, your answer to each statement, the name you typed in place of a
-signature, and the time. You complete it signed in, before your first
-pair; your queue keeps your copy. The study team can read it; an export
+signature, and the time — and, with your ratings, your answers to the
+coverage checklist for each text. You complete the form signed in, before
+your first pair; your queue keeps your copy. The study team can read it; an export
 carries, under your code, only that consent was given, under which
 version and when.
 

@@ -66,6 +66,7 @@ import tarfile
 from . import (
     audit_log,
     consent,
+    coverage_checklist,
     designated_model,
     drift_probe,
     duckdb_dump,
@@ -101,7 +102,7 @@ logger = logging.getLogger(__name__)
 # not, under which form version and when, and the choices that govern
 # release; `consent_forms.json` has the forms as uploaded. The consent
 # records themselves (the typed name, the link) are in no export.
-EXPORT_FORMAT_VERSION = "9"
+EXPORT_FORMAT_VERSION = "10"
 
 
 def _versions(con) -> dict:
@@ -194,6 +195,8 @@ def _build_pseudonyms(con, study_id: str) -> dict[int, str]:
         staff_ids.add(probe_set["uploaded_by"])
     for form in consent.list_forms(con, study_id):
         staff_ids.add(form["uploaded_by"])
+    for checklist in coverage_checklist.list_all(con, study_id):
+        staff_ids.add(checklist["uploaded_by"])
     for run in drift_probe.list_runs(con, study_id):
         staff_ids.add(run["started_by"])
     # Withdrawals: whoever recorded one, and a judge whose ratings were
@@ -372,6 +375,10 @@ def export_study(
                             "status": a["status"],
                             "completed_at": a["completed_at"],
                             "ratings": pdb.list_text_ratings(con, a["id"]),
+                            # Every coverage checklist the judge submitted
+                            # for this text; the last counts, if it answers
+                            # the checklist in force.
+                            "checklists": coverage_checklist.export_responses(con, a["id"]),
                         }
                         for a in text_assignments
                         if a["text_id"] == text["id"]
@@ -408,6 +415,11 @@ def export_study(
             _pseudonymize(
                 {
                     "rubric": text_judging.rubric(),
+                    # The coverage checklist(s) the judges completed: every
+                    # version the study has had, the last being in force.
+                    "coverage_checklists": coverage_checklist.list_all(
+                        con, study_id, with_spec=True
+                    ),
                     "texts": text_judging_rows,
                     "pairs": pairs_out,
                     "condition_guesses": guesses_out,

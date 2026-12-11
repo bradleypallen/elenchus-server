@@ -85,6 +85,14 @@ The sentences matter: they are read when the ratings are analysed, and
 they are what lets the study team see whether the panel is reacting to
 substance or to style. A sentence per dimension is required.
 
+**The checklist.** If the study has one, under each text's four ratings
+there is a short **checklist of points drawn from published documentation
+on that text's topic** — each text has the points of its own topic. For
+each point, choose the answer that fits what is on the page (for
+instance *not covered*, *partly covered*, *covered*). Judge what the text
+says, not what the writer probably knows; a point made in other words
+still counts. Every point needs an answer.
+
 Then **the pair**, in the bar at the bottom of the page — it stays in
 view while you scroll either text, so you can re-read both before you
 choose: taken as a whole, which of the two is the better introduction to

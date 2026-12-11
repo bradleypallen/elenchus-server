@@ -616,7 +616,7 @@ class TestJudges:
         )
         assert entry["erased"] == {
             "ratings": 2, "rankings": 1, "condition_guesses": 2, "pairs_assigned": 1,
-            "stored_exports": 0,
+            "checklists": 0, "stored_exports": 0,
         }  # fmt: skip
         for table in ("text_ratings", "text_condition_guesses", "text_assignments"):
             assert _count(table) == 2, table

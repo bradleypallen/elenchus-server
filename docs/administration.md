@@ -637,6 +637,7 @@ All routes require `require_admin` unless marked *(researcher)*.
 | `GET /api/admin/study/{study_id}/participants/{id}/consent` · `POST …/consent/link` · `POST …/consent/researcher-statement` *(researcher)* | A participant's completed consent form / make their consent link, or ask again with a `reason` / make the researcher's statement |
 | `GET`/`POST /api/consent/{token}` *(public — the participant's consent link)* | The consent form to complete, or what was agreed / submit it (`answers`, `typed_name`) |
 | `GET /api/participant/{token}` · `POST …/consent` *(public — the participant's one personal link)* | Their own page: the consent form or their copy of it, and whether each of their sessions can be started / submit the consent form |
+| `GET` / `POST /api/admin/study/{study_id}/checklist` *(researcher)* | The coverage checklist the judges complete with each text's ratings / upload it |
 | `GET /api/judge/consent` · `POST /api/judge/consent/{form_id}` *(judge)* | The judges' consent forms still to complete and the judge's copies / submit one |
 | `GET /api/admin/study/{study_id}/judges/{judge_id}/consent` · `POST …/ask-again` *(researcher)* | A judge's completed consent form / set it aside, with a `reason`, so the judge is asked again |
 | `POST /api/admin/study/{study_id}/participants/{id}/withdraw` · `POST …/judges/{judge_id}/withdraw` *(researcher; an erasure: admin)* · `GET …/withdrawals` *(researcher)* | Record a withdrawal, with the data kept or erased / the study's withdrawal log |

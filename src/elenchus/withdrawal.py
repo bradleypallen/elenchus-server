@@ -466,6 +466,9 @@ def erase_judge_rows(con, study_id: str, judge_actor_id: int) -> dict:
         removed["ratings"] = _delete(
             con, f"DELETE FROM text_ratings WHERE assignment_id IN {assignments}"
         )
+        removed["checklists"] = _delete(
+            con, f"DELETE FROM text_checklist_responses WHERE assignment_id IN {assignments}"
+        )
         removed["condition_guesses"] = _delete(
             con,
             "DELETE FROM text_condition_guesses "

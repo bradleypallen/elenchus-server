@@ -472,7 +472,7 @@ class TestTheExportAndTheRecord:
             everything = b"".join(
                 tar.extractfile(m).read() for m in tar.getmembers() if m.isfile()
             )
-        assert manifest["versions"]["export_format"] == "9"
+        assert manifest["versions"]["export_format"] == "10"
         by_judge = {j["judge_actor_id"]: j["consent"] for j in judging["judges"]}
         assert set(by_judge) == {"J-001", "J-002"}
         given = [c for c in by_judge.values() if c["given"]]

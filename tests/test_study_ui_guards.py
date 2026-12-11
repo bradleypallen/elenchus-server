@@ -255,3 +255,21 @@ def test_withdrawal_is_on_the_roster_and_erasure_needs_the_code_typed():
     assert "/judges/${j.judge_actor_id}/withdraw`" in judging
     page = src[src.index("function ParticipantPage(") : src.index("function AuthGate()")]
     assert "view.withdrawn" in page and "You have withdrawn from this study" in page
+
+
+def test_the_judges_form_carries_the_coverage_checklist():
+    """Under each text's ratings, the points of that text's topic; the
+    pair cannot be submitted with a point unanswered; the answers go in
+    the same request as the ratings. Staff upload the file on the
+    Judging tab and see it counted."""
+    src = _source()
+    form = src[src.index("function JudgeRatePair(") : src.index("function JudgeGuesses(")]
+    assert "t.checklist.points.map" in form and "t.checklist.options.map" in form
+    assert "checklistComplete(label)" in form
+    assert "checklist: data.texts[label].checklist ? checks[label] : null" in form
+    assert "/api/admin" not in form
+    panel = src[
+        src.index("function AdminTextJudgingPanel(") : src.index("function AdminJudgingTab(")
+    ]
+    assert "/checklist`" in panel and "COVERAGE CHECKLIST" in panel
+    assert "<th style={th}>checklists</th>" in panel

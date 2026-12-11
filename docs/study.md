@@ -287,6 +287,51 @@ choices that govern release (`open_publication`, `interview_quotations`).
 A study with no consent form is not gated, and neither is a hand-issued
 test link, which has no participant behind it.
 
+### The coverage checklist
+
+"For each text, you complete a short checklist of points drawn from
+published documentation on the topic" (the judges' letter). The checklist
+is a file the study team prepares — a practice example is
+[`coverage-checklist-example.json`](coverage-checklist-example.json):
+
+```json
+{
+  "version": "1",
+  "name": "Coverage checklist",
+  "instructions": "For each point, say how far the text covers it.",
+  "options": ["not covered", "partly covered", "covered"],
+  "topics": {
+    "A": {"points": [{"key": "cause", "text": "…"}]},
+    "B": {"points": [{"key": "formation", "text": "…"}]}
+  }
+}
+```
+
+`topics` has exactly the keys `A` and `B` — the study's two topics as
+lettered in its setup — each with at least one point (a `key` of
+lower-case letters, digits or underscores, unique within the topic, and
+the point's `text`). `options` is the list of answers, from least to most
+covered: two to five labels, *not covered* / *covered* if left out.
+`instructions` is shown to the judge above the points.
+
+It is uploaded on the **Judging** tab (*upload the checklist*; in the
+audit log). **Upload it before assigning pairs.** From then on a judge's
+form has, under each text's four ratings, the points of that text's topic
+— which topic a text is on is read from the participant's allocation,
+not from the title — and a text is not rated until every point has an
+answer: the checklist travels in the same submission as the ratings
+(`POST /api/judge/pairs/{id}/rate`, `checklist`: point key → the index of
+the option). Every submission is kept and stamped with the checklist's
+version and SHA-256; the newest counts.
+
+Replacing the checklist keeps the answers already given but they no
+longer count: *Panel progress* shows `checklists 0 / n` for those texts
+and the To do list names each judge who must reopen their pairs.
+
+In the export, `text_judging.json` carries `coverage_checklists` (every
+version, with its points) and, under each assignment, `checklists` (every
+submission: version, SHA-256, topic, answers).
+
 ### The judges' consent form
 
 Expert judges have their own information letter and consent form. The
@@ -692,6 +737,7 @@ Researcher routes (admin or researcher):
 | `GET /api/admin/study/{study_id}/participants` | Roster, session status, cell balance, and `todo` — what is waiting and on whom |
 | `GET /api/admin/study/{study_id}/consent` · `POST …/consent/form` | The consent form and how many have given consent / upload the form (`content`: the file's text) |
 | `GET /api/admin/study/{study_id}/participants/{id}/consent` · `POST …/consent/link` · `POST …/consent/researcher-statement` | A participant's completed form / make their consent link, or ask again (`reason`) / make the researcher's statement |
+| `GET` / `POST /api/admin/study/{study_id}/checklist` | The study's coverage checklist (version, points per topic) / upload it (`content`: the file's text) |
 | `GET /api/admin/study/{study_id}/judges/{judge_id}/consent` · `POST …/consent/ask-again` | A judge's completed consent form in the study, with every earlier time they consented / set it aside (`reason`) so their queue asks again |
 | `POST /api/admin/study/{study_id}/participants/{id}/withdraw` · `POST …/judges/{judge_id}/withdraw` · `GET …/withdrawals` | Record a withdrawal — `data` = `kept`, or `erased` (admin, with `confirm`) / the same for a judge / the study's withdrawal log, with earlier export downloads and the backup retention |
 | `POST /api/admin/study/{study_id}/participants/{id}/page` | Make the personal link of a participant who has none (enrolled before 0.21.0); asked again it changes nothing |
