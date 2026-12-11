@@ -75,6 +75,7 @@ from . import (
     session_clock,
     session_log,
     study_enrolment,
+    study_log,
     study_text,
     text_judging,
     turn_log,
@@ -102,7 +103,7 @@ logger = logging.getLogger(__name__)
 # not, under which form version and when, and the choices that govern
 # release; `consent_forms.json` has the forms as uploaded. The consent
 # records themselves (the typed name, the link) are in no export.
-EXPORT_FORMAT_VERSION = "10"
+EXPORT_FORMAT_VERSION = "11"
 
 
 def _versions(con) -> dict:
@@ -201,6 +202,8 @@ def _build_pseudonyms(con, study_id: str) -> dict[int, str]:
         staff_ids.add(run["started_by"])
     # Withdrawals: whoever recorded one, and a judge whose ratings were
     # erased (who has no assignment left to be found by).
+    for entry in study_log.entries(con, study_id):
+        staff_ids.add(entry["logged_by"])
     for row in withdrawal.list_for_study(con, study_id):
         staff_ids.add(row["recorded_by"])
         if row["judge_actor_id"] is not None:
@@ -501,6 +504,19 @@ def export_study(
             os.path.join(staging, "withdrawals.json"),
             _pseudonymize(withdrawal.export_view(con, study_id), pseudonyms),
         )
+        # The protocol log's own entries: deviations not tied to a session
+        # and data requests. With deviations.json and withdrawals.json it
+        # is the one log the data management plan describes.
+        _write_json(
+            os.path.join(staging, "protocol_log.json"),
+            _pseudonymize(
+                [
+                    {k: v for k, v in e.items() if k != "logged_by_name"}
+                    for e in study_log.entries(con, study_id)
+                ],
+                pseudonyms,
+            ),
+        )
         config = pdb.find_study_config(con, study_id)
         seed = (config or {}).get("allocation_seed") or ""
         public_config = {k: v for k, v in (config or {}).items() if k != "allocation_seed"}
@@ -678,6 +694,9 @@ def _export_one_session(reg, con, session: dict, pseudonyms: dict[int, str], des
         "first_topic": participant["first_topic"] if participant else None,
         "allocation": participant["allocation"] if participant else None,
     }
+    # The application release(s) the session ran under (DMP: each session
+    # record carries the release tag). Empty for a session held before 0.22.0.
+    session_out["releases"] = pdb.list_session_releases(con, session["id"])
     _write_json(os.path.join(dest, "session.json"), _pseudonymize(session_out, pseudonyms))
     _write_json(
         os.path.join(dest, "deviations.json"),

@@ -328,6 +328,7 @@ filled in (section 8), and *log not filled in* until then.
 | A participant asks for their **data to be deleted** (at any time before publication; they write to the responsible researcher). | An erasure — an administrator's act, and the one thing here that cannot be undone. | An admin: **withdraw…** on their row → *They asked for their data to be deleted* → set the day they asked → type their code → **Erase their data**. Everything their sessions produced is removed, with their name; their code, their place in the randomization, their consent form, the panel's ratings of their texts and the log entry stay. Then read the *Withdrawals* box: it names anyone who downloaded an export earlier — **ask them to delete that copy** — and says when the backups will have let go of the data. It must all be done within 30 days of their asking. |
 | The To do list says an **erasure did not finish**. | It was interrupted part-way; nothing is lost, but some of their data is still there. | An admin presses **finish the erasure…** on their row and confirms again. |
 | A **judge** withdraws. | The same two choices, for their ratings. | **Judging** tab → *Panel progress* → **withdraw…** beside their name: OK keeps what they rated and closes their queue; to erase their ratings (an admin), cancel and type their name. |
+| Something departed from the plan that is **not about one session** — a link sent to the wrong address, a session held outside its window — or **someone asks to see or correct their data**. | It belongs in the study's protocol log. | **Study** tab → *Protocol log* → *show, or add an entry*: choose the kind, the participant's code if one is concerned, the day, and say what happened in a sentence — the code, never a name. (A deviation *in* a session is still logged on that session's row; both appear in the one list.) Tell the study lead about a data request the same day. |
 | You enrolled the wrong person / a duplicate. | A participant row can't be deleted. | Leave their links unsent. Tell the study lead so the code can be excluded — and so the randomization record stays honest. |
 | A typo in a topic, found after enrolling people. | Enrolled participants keep the old wording. | Tell the study lead before changing anything. |
 | The list shows nothing / "Researcher privilege required". | You're signed out, or signed in with a non-researcher account. | Sign in again. |
@@ -627,7 +628,10 @@ takes about half an hour, and nothing in it needs anyone else's help.
     (short texts will do). Session 2's last screen now says their
     material is on their study page: press **Return to your study page**
     → **Look over your material**. Strike out a sentence by clicking it,
-    tick *withhold this item entirely* on one of the transcripts, and
+    tick *withhold this item entirely* on one of the transcripts (the
+    structured session also shows the record of claims and the order of
+    your moves; striking a claim from the record strikes it from the
+    moves too), and
     press **Save my choices**. In your own window their row has a
     *release* line: *in their review until …*, *1 item withheld · 1
     passages removed*. If you are an admin, look at the **Open release**
@@ -636,6 +640,12 @@ takes about half an hour, and nothing in it needs anyone else's help.
     Press **Build the open release**, download the file and open it: the
     sentence is replaced by *[removed at the participant's request]*, the
     withheld transcript is not there, and nobody's name is anywhere.
+
+22. Practise **the protocol log**. In the **Study** tab open *Protocol
+    log*: the deviations you logged on sessions and Leaver's withdrawal
+    are already in it. Add an entry of kind *data request* for one of
+    your practice people, with a sentence saying they asked for a copy of
+    their data. It joins the list, and cannot be changed afterwards.
 
 Leave `TRAINING` in place — you can practise in it again, and it never
 mixes with the real study's data.

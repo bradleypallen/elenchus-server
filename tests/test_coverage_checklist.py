@@ -365,7 +365,7 @@ class TestTheExport:
 
             judging = load("text_judging.json")
             manifest = load("manifest.json")
-        assert manifest["versions"]["export_format"] == "10"
+        assert manifest["versions"]["export_format"] == "11"
         (checklist,) = judging["coverage_checklists"]
         assert checklist["version"] == "1" and checklist["uploaded_by"].startswith("R-")
         assert [p["key"] for p in checklist["spec"]["topics"]["B"]["points"]] == [

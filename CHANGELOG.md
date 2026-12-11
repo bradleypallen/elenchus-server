@@ -5,6 +5,28 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Added
+
+- **The release each session ran under** is recorded with the session
+  (`session_releases`, platform migration `0038`): when it opens and
+  whenever its state changes. In the export: `session.json` → `releases`.
+- **The study's protocol log** (`study_log.py`; the Study tab's *Protocol
+  log*). One list of every session's deviations, every withdrawal, and
+  entries made there for what neither can hold: a deviation not tied to
+  one session, or a request to see or correct someone's data. Entries are
+  never edited or removed. In the export: `protocol_log.json`.
+- **The move log of the structured session is part of the participant's
+  review and of the open release** (`moves.json`): every claim, denial,
+  retraction and tension in the order it happened. Striking a claim out
+  of the record strikes it out of the move log too.
+
+### Changed
+
+- The open release says what it is: what participants allowed, **before
+  de-identification** — `manifest.json` carries `deposit_ready: false`
+  and what remains to be done. Release format `3`; study export format
+  `11`; `docs/data-access.md` policy version 12.
+
 ## [0.21.1] — 2026-12-11
 
 ### Changed

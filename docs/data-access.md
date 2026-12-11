@@ -4,7 +4,7 @@ This page says what Elenchus records about your work, who can see it, and
 under what conditions. It applies to every instance run from this code;
 the people running an instance may add to it, never take away from it.
 
-*Policy version 11 — in force from release 0.21.1: the open release carries, under each participant's code, their screening answers and the dates of their sessions. (Version 10, from 0.21.0: a study participant has one personal link, to a page of their own — their consent form, each of their sessions, and, once their last session has ended, their own material to look over before anything of theirs is released; an expert judge's consent form and coverage-checklist answers are held on the platform; withdrawal — a participant's or a judge's data is kept or erased through the application, and each withdrawal is logged; and the open release is built from what each participant allowed; version 9, from 0.20.0, put a study participant's consent form on the platform; version 8, from 0.18.0, spelled out what the study team logs about a session — breaks, time given back, the spoken confirmation of consent, and what a participant said; version 7, from 0.17.0, added the interview transcript, read by administrators only, whose audio is never held; version 6, from 0.16.0, added the audit log of sign-ins, exports, views of the key from codes to names, and uploads; version 5, from 0.13.0, added the notice every account holder reads, the research-use choice, and the owner's view of when an administrator looked at a dialectic; version 4, from 0.12.0, added the administrator's deletion; version 3, from 0.11.0, the development study; version 2, from 0.10.0, the administrator's view; version 1, from 0.9.5, had none.)*
+*Policy version 12 — in force from release 0.22.0: the move log of the structured session is part of what a participant reviews and of what may be published; a request to see or correct your data is logged; each session records the application release it ran under. (Version 11, from 0.21.1: the open release carries, under each participant's code, their screening answers and the dates of their sessions; version 10, from 0.21.0: a study participant has one personal link, to a page of their own — their consent form, each of their sessions, and, once their last session has ended, their own material to look over before anything of theirs is released; an expert judge's consent form and coverage-checklist answers are held on the platform; withdrawal — a participant's or a judge's data is kept or erased through the application, and each withdrawal is logged; and the open release is built from what each participant allowed; version 9, from 0.20.0, put a study participant's consent form on the platform; version 8, from 0.18.0, spelled out what the study team logs about a session — breaks, time given back, the spoken confirmation of consent, and what a participant said; version 7, from 0.17.0, added the interview transcript, read by administrators only, whose audio is never held; version 6, from 0.16.0, added the audit log of sign-ins, exports, views of the key from codes to names, and uploads; version 5, from 0.13.0, added the notice every account holder reads, the research-use choice, and the owner's view of when an administrator looked at a dialectic; version 4, from 0.12.0, added the administrator's deletion; version 3, from 0.11.0, the development study; version 2, from 0.10.0, the administrator's view; version 1, from 0.9.5, had none.)*
 
 ## The short version
 
@@ -292,7 +292,8 @@ kinds of thing are treated differently:
 - **Only if you ticked the consent form's statement about open
   publication**: your finished texts, the transcripts of your exchanges
   with the language model, and the record of claims and tensions from
-  your structured session.
+  your structured session with its move log — the order in which you
+  made, took back, accepted and contested them.
 
 **Before any of that second kind is released, it is yours to look
 over.** When your last session ends, your personal link shows *Your
@@ -311,6 +312,15 @@ If you withdraw, none of your texts, transcripts or record is released.
 If something still has to come out after the 14 days, write to the
 responsible researcher at once: it can be taken out of what has not yet
 been published.
+
+What an administrator builds from this is not yet what is deposited: the
+transcripts are then de-identified, outside the application, before
+anything is published.
+
+**If you ask to see, or to have corrected, what the study holds about
+you**, the study team logs the request under your code — the day, and a
+sentence about what was asked and done — in the study's protocol log,
+beside its deviations and withdrawals.
 
 The release itself is built by an administrator, from what each
 participant allowed at that moment, and its making and every download of
