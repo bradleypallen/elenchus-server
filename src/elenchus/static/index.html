@@ -285,6 +285,7 @@ async function api(path, opts = {}) {
     // generic backend exception.
     if (err.detail && typeof err.detail === 'object' && err.detail.user_message) {
       const e = new Error(err.detail.user_message);
+      e.status = res.status;
       e.category = err.detail.category;
       e.attempts = err.detail.attempts;
       e.detail = err.detail;
@@ -295,9 +296,18 @@ async function api(path, opts = {}) {
         e.taskEnded = true;
         window.dispatchEvent(new CustomEvent('elenchus:task-ended'));
       }
+      // The session administrator has stopped the clock: the task takes
+      // no turn until it is started again. The app asks where the clock
+      // stands and shows the pause.
+      if (err.detail.task_paused) {
+        e.taskPaused = true;
+        window.dispatchEvent(new CustomEvent('elenchus:task-paused'));
+      }
       throw e;
     }
-    throw new Error(err.detail || res.statusText);
+    const plain = new Error(err.detail || res.statusText);
+    plain.status = res.status;
+    throw plain;
   }
   return res.json();
 }
@@ -1557,8 +1567,46 @@ function App() {
     return () => window.removeEventListener('elenchus:task-ended', onEnded);
   }, []);
 
+  // The session administrator can stop the clock (a pause) and give
+  // back time lost to a failure (session_clock.py). The page asks where
+  // the clock stands every few seconds during the main task, and takes
+  // the answer in only when it changes something — a pause beginning or
+  // ending, time given back — so typing is never interrupted by it.
+  const onTask = isParticipant && studySession?.state === 'active';
+  const studyPaused = onTask && !!studySession?.paused;
+  const sessionRef = useRef(null);
+  sessionRef.current = studySession;
+  const pollClock = async () => {
+    let c;
+    try { c = await api('/api/study/session/clock'); }
+    catch (e) {
+      // No live session any more — it was closed as interrupted (perhaps
+      // while paused). Ask for the session, which shows that it has ended
+      // rather than leaving this screen, or the pause notice, standing.
+      if (e.status === 404 && refreshRef.current) refreshRef.current();
+      return;
+    }
+    const cur = sessionRef.current;
+    if (!cur || cur.id !== c.id) return;
+    if (c.state !== cur.state) { refreshRef.current && refreshRef.current(); return; }
+    const same = c.paused === !!cur.paused
+      && c.time_given_back_seconds === (cur.time_given_back_seconds || 0)
+      && (c.paused || c.paused_seconds === (cur.paused_seconds || 0));
+    if (!same) setStudySession(prev => (prev && prev.id === c.id ? { ...prev, ...c } : prev));
+  };
+  useEffect(() => {
+    if (!onTask) return;
+    const id = setInterval(pollClock, studyPaused ? 2000 : 4000);
+    window.addEventListener('elenchus:task-paused', pollClock);
+    return () => { clearInterval(id); window.removeEventListener('elenchus:task-paused', pollClock); };
+  }, [onTask, studyPaused, studySession?.id]);
+  useEffect(() => {
+    // Nothing is typed into a paused session: take the cursor out of it.
+    if (studyPaused && document.activeElement && document.activeElement.blur) document.activeElement.blur();
+  }, [studyPaused]);
+
   const studyFinish = async () => {
-    if (studyBusy) return;
+    if (studyBusy || studyPaused) return;
     const words = countWords(studyText);
     if (words === 0) {
       setError('Your text is empty — please write your introduction before finishing.');
@@ -1733,8 +1781,15 @@ function App() {
         }]);
       }
     } catch (e) {
-      setError(e.message);
-      setMessages(prev => [...prev, { role: 'error', content: e.message }]);
+      if (e.taskPaused) {
+        // The clock was stopped as this was sent: nothing went to the
+        // model. Put the message back in the box for when it resumes.
+        setMessages(prev => (prev.length && prev[prev.length - 1].role === 'respondent' ? prev.slice(0, -1) : prev));
+        setInput(msg);
+      } else {
+        setError(e.message);
+        setMessages(prev => [...prev, { role: 'error', content: e.message }]);
+      }
     }
     setLoading(false);
   };
@@ -1766,8 +1821,10 @@ function App() {
         ...(opening ? [{ role: 'opponent', content: opening, acts: res.speech_acts, tensions: res.new_tensions }] : []),
       ]);
     } catch (e) {
-      setError(e.message);
-      setMessages(prev => [...prev, { role: 'error', content: e.message }]);
+      if (!e.taskPaused) {
+        setError(e.message);
+        setMessages(prev => [...prev, { role: 'error', content: e.message }]);
+      }
     }
     setLoading(false);
   };
@@ -2454,12 +2511,12 @@ function App() {
             }}>START THE MAIN TASK</button>
           )}
           {isParticipant && studySession?.state === 'active' && (
-            <button onClick={studyFinish} disabled={studyBusy} style={{
+            <button onClick={studyFinish} disabled={studyBusy || studyPaused} style={{
               background: 'none', border: '1px solid var(--accent)', borderRadius: 4,
-              color: 'var(--accent)', cursor: studyBusy ? 'default' : 'pointer',
+              color: 'var(--accent)', cursor: studyBusy || studyPaused ? 'default' : 'pointer',
               fontSize: fs(10), padding: '3px 10px', lineHeight: 1.4,
               letterSpacing: 1, fontFamily: 'var(--mono)',
-              opacity: studyBusy ? 0.5 : 1,
+              opacity: studyBusy || studyPaused ? 0.5 : 1,
             }}>FINISH SESSION</button>
           )}
           {!isBaseline && (
@@ -2716,7 +2773,7 @@ function App() {
           value={input}
           onChange={e => setInput(e.target.value)}
           onKeyDown={handleKey}
-          disabled={loading || positumPending}
+          disabled={loading || positumPending || studyPaused}
           placeholder={positumPending
             ? 'Write a first draft of your introduction in the editor — the conversation starts from it.'
             : isBaseline
@@ -2732,7 +2789,7 @@ function App() {
         />
         <button
           onClick={() => sendMessage(input)}
-          disabled={!input.trim() || loading || positumPending}
+          disabled={!input.trim() || loading || positumPending || studyPaused}
           style={{
             padding: '10px 20px', height: 44,
             background: input.trim() && !loading && !positumPending ? 'var(--accent)' : 'var(--surface2)',
@@ -2744,6 +2801,7 @@ function App() {
         >{loading ? '...' : 'SEND'}</button>
       </div>
 
+      {studyPaused && <StudyPausedOverlay fs={fs} />}
       {settingsModal}
       {accessNotes && <AccessNotes fs={fs} notes={accessNotes} onClose={() => setAccessNotes(null)} />}
     </div>
@@ -3317,6 +3375,127 @@ function AdminUsersTab({ fs }) {
 // *person* and gets both links at once; the server draws which condition
 // and topic come first (permuted blocks), which keeps the four cells
 // balanced and the two sessions linked in the data.
+// A participant's task clock on the roster, ticking from the figure the
+// roster was fetched with (`at`). Time on the task: pauses and time given
+// back are already off it. While paused it shows how long the pause has run.
+function AdminTaskClock({ fs, clock, adjustments, at }) {
+  const [now, setNow] = useState(Date.now());
+  useEffect(() => {
+    const id = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(id);
+  }, []);
+  const since = Math.max(0, Math.floor((now - at) / 1000));
+  const elapsed = Math.min(clock.task_seconds, clock.state_elapsed_seconds + (clock.paused ? 0 : since));
+  const running = (adjustments || []).find(a => a.running);
+  const over = elapsed >= clock.task_seconds;
+  return (
+    <span title="Time on the task. Pauses and time given back are not counted."
+          style={{ fontFamily: 'var(--mono)', fontSize: fs(11),
+                   color: clock.paused ? 'var(--tension)' : over ? 'var(--deny)' : 'var(--text)' }}>
+      {fmtClock(elapsed)} / {fmtClock(clock.task_seconds)}
+      {clock.paused && ` · PAUSED ${fmtClock((running ? running.seconds : 0) + since)}`}
+    </span>
+  );
+}
+
+// The session protocol's log sheet (session_log.py): what the
+// application recorded about a session, and the two things only the
+// administrator can say. Saving again corrects a slip; every entry is kept.
+function SessionLogSheet({ fs, sheet, form, setForm, onSave, onClose, busy, inputStyle, smallBtn }) {
+  const serverTime = (v) => (v ? String(v).replace('T', ' ').slice(0, 16) : null);
+  const label = { color: 'var(--text-muted)', fontFamily: 'var(--mono)', fontSize: fs(10), paddingRight: 14,
+                  verticalAlign: 'top', whiteSpace: 'nowrap' };
+  const cell = { paddingBottom: 4 };
+  const pauses = sheet.adjustments.filter(a => a.kind === 'pause');
+  const givenBack = sheet.adjustments.filter(a => a.kind === 'time_lost');
+  const reported = sheet.models.reported;
+  const q = sheet.questionnaires;
+  const t = sheet.text;
+  const e = sheet.entry;
+  const changed = !e || e.consent_confirmed !== form.consent_confirmed || (e.remarks || '') !== (form.remarks || '').trim();
+  return (
+    <div style={{ margin: '6px 0 10px 28px', padding: '12px 14px', borderRadius: 6, background: 'var(--surface)',
+                  border: '1px solid var(--border)', fontFamily: 'var(--sans)', fontSize: fs(11), color: 'var(--text-dim)' }}>
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', marginBottom: 8 }}>
+        <span style={{ fontFamily: 'var(--mono)', fontSize: fs(10), letterSpacing: 2, color: 'var(--text-muted)' }}>
+          SESSION LOG — {sheet.participant_code || 'no participant code'}{sheet.period ? ` · SESSION ${sheet.period}` : ''}
+        </span>
+        <button onClick={onClose} style={smallBtn}>CLOSE</button>
+      </div>
+      <table style={{ borderCollapse: 'collapse', marginBottom: 10 }}>
+        <tbody>
+          <tr><td style={label}>opened</td><td style={cell}>
+            {serverTime(sheet.opened_at) || '—'}{sheet.closed_at ? ` · closed ${serverTime(sheet.closed_at)}` : ` · ${sheet.state}`} <span style={{ color: 'var(--text-muted)' }}>(server time)</span>
+          </td></tr>
+          <tr><td style={label}>sequence</td><td style={cell}>
+            {sheet.sequence ? `${sheet.sequence} · ` : ''}{sheet.condition} · {sheet.topic_title}
+          </td></tr>
+          <tr><td style={label}>model</td><td style={cell}>
+            set to <span style={{ fontFamily: 'var(--mono)' }}>{sheet.models.configured || '—'}</span>
+            {reported.length > 0
+              ? <span> · the provider reported <span style={{ fontFamily: 'var(--mono)', color: reported.length > 1 ? 'var(--deny)' : 'inherit' }}>{reported.join(', ')}</span> for this session's calls</span>
+              : <span style={{ color: 'var(--text-muted)' }}> · no call made yet in this session</span>}
+          </td></tr>
+          <tr><td style={label}>pauses</td><td style={cell}>
+            {pauses.length === 0 ? 'none'
+              : `${pauses.length}, ${fmtClock(pauses.reduce((n, a) => n + a.seconds, 0))} in all — `
+                + pauses.map(a => `${fmtClock(a.seconds)}${a.running ? ' so far' : ''}${a.reason ? ` (${a.reason})` : ''}`).join(', ')}
+          </td></tr>
+          <tr><td style={label}>time given back</td><td style={cell}>
+            {givenBack.length === 0 ? 'none' : givenBack.map(a => `${Math.round(a.seconds / 60)} min — ${a.reason}`).join('; ')}
+          </td></tr>
+          <tr><td style={label}>deviations</td><td style={cell}>
+            {sheet.deviations.length === 0 ? 'none'
+              : sheet.deviations.map(d => (
+                  <div key={d.id}>{d.kind.replace(/_/g, ' ')}{d.minutes != null ? ` (${d.minutes} min)` : ''}{d.note ? `: ${d.note}` : ''}</div>
+                ))}
+          </td></tr>
+          <tr><td style={label}>text</td><td style={cell}>
+            {!t.submitted ? 'not submitted yet'
+              : `submitted at minute ${Math.floor((t.on_the_clock_seconds || 0) / 60)} (${fmtClock(t.on_the_clock_seconds || 0)} on the clock, ${t.word_count} words) — ${t.submitted_by === 'timeout' ? 'by the clock, at the task length' : 'by the participant'}`}
+          </td></tr>
+          <tr><td style={label}>questionnaires</td><td style={cell}>
+            {q.complete ? `all ${q.order.length} completed` : q.completed.length === 0 ? 'not started' : `${q.completed.length} of ${q.order.length} so far`}
+          </td></tr>
+        </tbody>
+      </table>
+      <div style={{ borderTop: '1px solid var(--border)', paddingTop: 10 }}>
+        <div style={{ marginBottom: 8 }}>
+          <span style={{ color: 'var(--text)' }}>{sheet.form.questions.consent_confirmed}</span>
+          <label style={{ marginLeft: 14, cursor: 'pointer' }}>
+            <input type="radio" name={`consent-${sheet.session_id}`} checked={form.consent_confirmed === true}
+                   onChange={() => setForm(f => ({ ...f, consent_confirmed: true }))} /> yes
+          </label>
+          <label style={{ marginLeft: 12, cursor: 'pointer' }}>
+            <input type="radio" name={`consent-${sheet.session_id}`} checked={form.consent_confirmed === false}
+                   onChange={() => setForm(f => ({ ...f, consent_confirmed: false }))} /> no
+          </label>
+        </div>
+        <div style={{ color: 'var(--text)', marginBottom: 4 }}>{sheet.form.questions.remarks}</div>
+        <textarea value={form.remarks} onChange={ev => setForm(f => ({ ...f, remarks: ev.target.value }))}
+                  maxLength={sheet.form.remarks_max} rows={3}
+                  placeholder="Leave empty if they said nothing of the kind."
+                  style={{ ...inputStyle, width: '100%', boxSizing: 'border-box', resize: 'vertical', lineHeight: 1.5 }} />
+        <div style={{ color: 'var(--text-muted)', margin: '4px 0 8px' }}>
+          Write about the participant by their code, never by name: this goes into the study's data.
+        </div>
+        <div style={{ display: 'flex', gap: 12, alignItems: 'center', flexWrap: 'wrap' }}>
+          <button onClick={onSave} disabled={busy || form.consent_confirmed === null || !changed}
+                  style={{ ...smallBtn, color: 'var(--accent)', padding: '4px 12px',
+                           opacity: busy || form.consent_confirmed === null || !changed ? 0.5 : 1 }}>
+            {e ? 'SAVE A CORRECTION' : 'SAVE THE LOG'}
+          </button>
+          {e
+            ? <span>saved by {e.logged_by_name}, {new Date(e.logged_at_utc).toLocaleString()}
+                {' — '}consent confirmed aloud: <b style={{ color: e.consent_confirmed ? 'var(--commit)' : 'var(--deny)' }}>{e.consent_confirmed ? 'yes' : 'no'}</b>
+                {sheet.earlier_entries.length > 0 && ` · ${sheet.earlier_entries.length} earlier entr${sheet.earlier_entries.length === 1 ? 'y' : 'ies'} kept`}</span>
+            : <span style={{ color: 'var(--tension)' }}>not filled in yet — complete it before leaving the call</span>}
+        </div>
+      </div>
+    </div>
+  );
+}
+
 function AdminEnrolmentPanel({ fs, onChanged }) {
   const blank = { study_id: '', topic_a_title: '', topic_a_brief: '', topic_b_title: '', topic_b_brief: '', min_gap_hours: 48, max_gap_days: 21, task_minutes: '', development: false };
   const [studies, setStudies] = useState([]);
@@ -3335,7 +3514,16 @@ function AdminEnrolmentPanel({ fs, onChanged }) {
   const [screening, setScreening] = useState(blankScreening);
   // Protocol deviations: which session's form is open, and its draft.
   const [devFor, setDevFor] = useState(null);
-  const [dev, setDev] = useState({ kind: 'technical_failure', note: '' });
+  const [dev, setDev] = useState({ kind: 'technical_failure', note: '', minutes: '' });
+  // The task clock (session_clock.py): which session's give-back form is
+  // open, and its draft. When the roster was fetched, for the live clocks.
+  const [backFor, setBackFor] = useState(null);
+  const [back, setBack] = useState({ kind: 'technical_failure', minutes: '', reason: '' });
+  const [rosterAt, setRosterAt] = useState(Date.now());
+  // The administrator's session log (session_log.py): the open sheet and
+  // the two answers being entered.
+  const [sheet, setSheet] = useState(null);
+  const [logForm, setLogForm] = useState({ consent_confirmed: null, remarks: '' });
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(null);
   const [copied, setCopied] = useState(null);
@@ -3364,9 +3552,22 @@ function AdminEnrolmentPanel({ fs, onChanged }) {
   };
   const loadRoster = async (sid) => {
     if (!sid) { setRoster(null); return; }
-    try { setRoster(await api(`/api/admin/study/${encodeURIComponent(sid)}/participants`)); }
+    try {
+      const r = await api(`/api/admin/study/${encodeURIComponent(sid)}/participants`);
+      setRoster(r); setRosterAt(Date.now());
+    }
     catch (e) { setError(e.message); }
   };
+  // While a session is under way the roster refreshes itself, so the
+  // administrator sees the task begin, the clock, and a pause in force
+  // without reloading (the protocol has them give time signals).
+  const anyLive = !!(roster && roster.participants.some(pt => pt.sessions.some(se =>
+    ['briefing', 'tutorial', 'active', 'post_session', 'surveyed'].includes(se.session_state))));
+  useEffect(() => {
+    if (!studyId || !anyLive) return;
+    const id = setInterval(() => loadRoster(studyId), 15000);
+    return () => clearInterval(id);
+  }, [studyId, anyLive]);
   const loadInterviews = async (sid) => {
     if (!isAdmin || !sid) { setInterviews(null); return; }
     try { setInterviews(await api(`/api/admin/study/${encodeURIComponent(sid)}/transcripts`)); }
@@ -3480,10 +3681,61 @@ function AdminEnrolmentPanel({ fs, onChanged }) {
     if (busy) return;
     setBusy(true); setError(null);
     try {
+      const minutes = String(dev.minutes).trim() === '' ? null : parseInt(dev.minutes, 10);
       await api(`/api/admin/study/sessions/${sessionId}/deviations`, {
-        method: 'POST', body: JSON.stringify(dev),
+        method: 'POST', body: JSON.stringify({ kind: dev.kind, note: dev.note, minutes: Number.isNaN(minutes) ? null : minutes }),
       });
-      setDevFor(null); setDev({ kind: 'technical_failure', note: '' });
+      setDevFor(null); setDev({ kind: 'technical_failure', note: '', minutes: '' });
+      await loadRoster(studyId);
+    } catch (e) { setError(e.message); }
+    setBusy(false);
+  };
+
+  // The task clock. Pausing is one press, because the participant is
+  // waiting; the length is stored when the clock is started again.
+  const clockAct = async (sessionId, act, body) => {
+    if (busy) return;
+    setBusy(true); setError(null);
+    try {
+      await api(`/api/admin/study/sessions/${sessionId}/clock/${act}`, {
+        method: 'POST', body: JSON.stringify(body || {}),
+      });
+      if (act === 'give-back') { setBackFor(null); setBack({ kind: 'technical_failure', minutes: '', reason: '' }); }
+      await loadRoster(studyId);
+      if (sheet && sheet.session_id === sessionId) await openSheet(sessionId, true);
+    } catch (e) { setError(e.message); }
+    setBusy(false);
+  };
+  const giveBack = (sessionId) => {
+    const minutes = parseInt(back.minutes, 10);
+    if (Number.isNaN(minutes)) { setError('Give the time lost in whole minutes.'); return; }
+    clockAct(sessionId, 'give-back', { kind: back.kind, minutes, reason: back.reason });
+  };
+
+  // The session log: the protocol's sheet, filled from the record, and
+  // the two things only the administrator knows.
+  const openSheet = async (sessionId, keepForm) => {
+    setError(null);
+    try {
+      const sh = await api(`/api/admin/study/sessions/${sessionId}/log`);
+      setSheet(sh);
+      if (!keepForm) {
+        setLogForm(sh.entry
+          ? { consent_confirmed: sh.entry.consent_confirmed, remarks: sh.entry.remarks }
+          : { consent_confirmed: null, remarks: '' });
+      }
+    } catch (e) { setError(e.message); }
+  };
+  const saveLog = async () => {
+    if (busy || !sheet) return;
+    if (logForm.consent_confirmed === false
+        && !confirm('Record that consent was NOT confirmed aloud at the start of this session?\n\nThe protocol says a session proceeds only on a clear yes. If that is what happened, save this and log a deviation as well.')) return;
+    setBusy(true); setError(null);
+    try {
+      const sh = await api(`/api/admin/study/sessions/${sheet.session_id}/log`, {
+        method: 'POST', body: JSON.stringify(logForm),
+      });
+      setSheet(sh);
       await loadRoster(studyId);
     } catch (e) { setError(e.message); }
     setBusy(false);
@@ -3733,8 +3985,13 @@ function AdminEnrolmentPanel({ fs, onChanged }) {
               {pt.sessions.map(se => {
                 const live = se.session_state && LIVE.includes(se.session_state);
                 const status = se.session_state || se.token_status;
+                const onTask = se.session_state === 'active' && se.clock;
+                const pauses = (se.adjustments || []).filter(a => a.kind === 'pause');
+                const givenBack = (se.adjustments || []).filter(a => a.kind === 'time_lost');
+                const ended = se.session_state && !['briefing', 'tutorial', 'active'].includes(se.session_state);
                 return (
-                  <div key={se.period} style={{ display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap',
+                  <React.Fragment key={se.period}>
+                  <div style={{ display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap',
                         fontSize: fs(11), fontFamily: 'var(--sans)', color: 'var(--text-dim)', padding: '3px 0 3px 14px' }}>
                     <span style={{ fontFamily: 'var(--mono)', color: 'var(--text-muted)' }}>session {se.period}</span>
                     <span>{se.condition}</span>
@@ -3745,9 +4002,34 @@ function AdminEnrolmentPanel({ fs, onChanged }) {
                     {(se.token_status === 'scheduled' || live) && (
                       <button onClick={() => copy(se.token)} style={smallBtn}>{copied === se.token ? 'COPIED' : 'COPY LINK'}</button>
                     )}
+                    {onTask && <AdminTaskClock fs={fs} clock={se.clock} adjustments={se.adjustments} at={rosterAt} />}
+                    {onTask && !se.clock.paused && (
+                      <button onClick={() => clockAct(se.session_id, 'pause')} disabled={busy}
+                              title="Stop the participant's clock. Their screen shows that the session is paused; nothing is timed and no turn is taken until you resume."
+                              style={{ ...smallBtn, color: 'var(--tension)' }}>PAUSE CLOCK</button>
+                    )}
+                    {onTask && se.clock.paused && (
+                      <button onClick={() => clockAct(se.session_id, 'resume')} disabled={busy}
+                              style={{ ...smallBtn, color: 'var(--accent)' }}>RESUME CLOCK</button>
+                    )}
+                    {onTask && (
+                      <button onClick={() => setBackFor(backFor === se.session_id ? null : se.session_id)} style={smallBtn}
+                              title="After a technical failure or interruption: give the participant back the time it cost. Logged as a deviation.">
+                        {backFor === se.session_id ? 'CANCEL' : 'GIVE BACK TIME'}
+                      </button>
+                    )}
+                    {(pauses.length > 0 || givenBack.length > 0) && (
+                      <span title={(se.adjustments || []).map(a => a.kind === 'pause'
+                              ? `pause ${fmtClock(a.seconds)}${a.running ? ' so far' : ''}${a.reason ? ` — ${a.reason}` : ''}`
+                              : `${Math.round(a.seconds / 60)} min given back — ${a.reason}`).join('\n')}
+                            style={{ color: 'var(--text-muted)' }}>
+                        {[pauses.length > 0 && `${pauses.length} pause${pauses.length === 1 ? '' : 's'} ${fmtClock(pauses.reduce((n, a) => n + a.seconds, 0))}`,
+                          givenBack.length > 0 && `${Math.round(givenBack.reduce((n, a) => n + a.seconds, 0) / 60)} min given back`].filter(Boolean).join(' · ')}
+                      </span>
+                    )}
                     {live && <button onClick={() => interrupt(se.session_id)} style={{ ...smallBtn, color: 'var(--deny)' }}>CLOSE AS INTERRUPTED</button>}
                     {se.deviations && se.deviations.length > 0 && (
-                      <span title={se.deviations.map(d => `${d.kind.replace(/_/g, ' ')}: ${d.note}`).join('\n')}
+                      <span title={se.deviations.map(d => `${d.kind.replace(/_/g, ' ')}${d.minutes != null ? ` (${d.minutes} min)` : ''}: ${d.note}`).join('\n')}
                             style={{ color: 'var(--deny)' }}>
                         {se.deviations.map(d => d.kind.replace(/_/g, ' ')).join(', ')}
                       </span>
@@ -3763,14 +4045,56 @@ function AdminEnrolmentPanel({ fs, onChanged }) {
                           <option value="technical_failure">technical failure</option>
                           <option value="interruption">interruption</option>
                           <option value="ended_early">ended early</option>
+                          <option value="personal_information">personal information typed</option>
+                          <option value="foreknowledge">knew the topic in advance</option>
                           <option value="other">other</option>
                         </select>
                         <input value={dev.note} onChange={e => setDev(d => ({ ...d, note: e.target.value }))}
                           placeholder="what happened, and when" style={{ ...input, width: 240 }} />
+                        <input value={dev.minutes} onChange={e => setDev(d => ({ ...d, minutes: e.target.value.replace(/[^0-9]/g, '') }))}
+                          inputMode="numeric" placeholder="min" title="How long it lasted, in minutes (leave empty if it has no length)"
+                          style={{ ...input, width: 56 }} />
                         <button onClick={() => logDeviation(se.session_id)} disabled={busy} style={{ ...smallBtn, color: 'var(--deny)' }}>LOG</button>
                       </span>
                     )}
+                    {se.session_id && (
+                      <button onClick={() => (sheet && sheet.session_id === se.session_id ? setSheet(null) : openSheet(se.session_id))} style={smallBtn}>
+                        {sheet && sheet.session_id === se.session_id ? 'CLOSE LOG' : 'SESSION LOG'}
+                      </button>
+                    )}
+                    {se.log && (
+                      <span title={`filled in by ${se.log.logged_by_name}, ${new Date(se.log.logged_at_utc).toLocaleString()}`}
+                            style={{ color: se.log.consent_confirmed ? 'var(--commit)' : 'var(--deny)' }}>
+                        {se.log.consent_confirmed ? 'log ✓' : 'log: consent not confirmed'}
+                      </span>
+                    )}
+                    {!se.log && ended && <span style={{ color: 'var(--tension)' }}>log not filled in</span>}
                   </div>
+                  {onTask && backFor === se.session_id && (
+                    <div style={{ display: 'flex', gap: 6, alignItems: 'center', flexWrap: 'wrap', padding: '4px 0 6px 28px',
+                                  fontSize: fs(11), fontFamily: 'var(--sans)', color: 'var(--text-dim)' }}>
+                      <select value={back.kind} onChange={e => setBack(b => ({ ...b, kind: e.target.value }))} style={input}>
+                        <option value="technical_failure">technical failure</option>
+                        <option value="interruption">interruption</option>
+                      </select>
+                      <input value={back.minutes} onChange={e => setBack(b => ({ ...b, minutes: e.target.value.replace(/[^0-9]/g, '') }))}
+                        inputMode="numeric" placeholder="min lost" style={{ ...input, width: 72 }} />
+                      <input value={back.reason} onChange={e => setBack(b => ({ ...b, reason: e.target.value }))}
+                        placeholder="what happened" style={{ ...input, width: 260 }} />
+                      <button onClick={() => giveBack(se.session_id)} disabled={busy || !back.minutes || back.reason.trim().length < 10}
+                              style={{ ...smallBtn, color: 'var(--accent)', opacity: busy || !back.minutes || back.reason.trim().length < 10 ? 0.5 : 1 }}>GIVE BACK</button>
+                      <span style={{ color: 'var(--text-muted)', flexBasis: '100%' }}>
+                        The participant's clock goes back by this much and a deviation is logged with the length and cause.
+                        The protocol gives time back only when less than half the session was lost — under {Math.floor(se.clock.task_seconds / 120)} minutes
+                        in all; for a longer loss, close the session as interrupted and tell the PI.
+                      </span>
+                    </div>
+                  )}
+                  {sheet && sheet.session_id === se.session_id && (
+                    <SessionLogSheet fs={fs} sheet={sheet} form={logForm} setForm={setLogForm} onSave={saveLog}
+                      onClose={() => setSheet(null)} busy={busy} inputStyle={input} smallBtn={smallBtn} />
+                  )}
+                  </React.Fragment>
                 );
               })}
               {isAdmin && interviews && (() => {
@@ -5916,19 +6240,51 @@ function countWords(text) {
 
 // Seconds on the main task: anchored to the server's figure (so a
 // reload or a second device shows the same time) and ticked locally.
+// The server's figure is time on the task: pauses and any time given back
+// are already taken off it. While the clock is paused it does not tick.
 function useTaskClock(studySession) {
   const [elapsed, setElapsed] = useState(null);
   const active = studySession?.state === 'active';
   const serverElapsed = studySession?.state_elapsed_seconds;
+  const paused = !!studySession?.paused;
   useEffect(() => {
     if (!active || serverElapsed == null) { setElapsed(null); return; }
+    if (paused) { setElapsed(serverElapsed); return; }
     const anchor = Date.now() - serverElapsed * 1000;
     const tick = () => setElapsed(Math.floor((Date.now() - anchor) / 1000));
     tick();
     const id = setInterval(tick, 1000);
     return () => clearInterval(id);
-  }, [studySession?.id, active, serverElapsed]);
+  }, [studySession?.id, active, serverElapsed, paused]);
   return elapsed;
+}
+
+// Shown over the working screen while the session administrator has the
+// clock stopped. It takes the pointer; the editor and the message box
+// are disabled underneath it, and the server takes no turn.
+function StudyPausedOverlay({ fs }) {
+  return (
+    <div role="alertdialog" aria-live="assertive" aria-label="Session paused" style={{
+      position: 'fixed', inset: 0, zIndex: 900, display: 'flex', alignItems: 'center', justifyContent: 'center',
+    }}>
+      <div style={{ position: 'absolute', inset: 0, background: 'var(--bg)', opacity: 0.88 }} />
+      <div style={{
+        position: 'relative', maxWidth: 440, padding: '28px 32px', borderRadius: 8, textAlign: 'center',
+        background: 'var(--surface)', border: '1px solid var(--tension-border)',
+      }}>
+        <div style={{ fontSize: fs(10), letterSpacing: 3, color: 'var(--tension)', fontFamily: 'var(--mono)', marginBottom: 12 }}>
+          SESSION PAUSED
+        </div>
+        <p style={{ fontFamily: 'var(--sans)', fontSize: fs(14), lineHeight: 1.7, color: 'var(--text)', marginBottom: 10 }}>
+          The clock has stopped, and your text and the conversation are saved.
+        </p>
+        <p style={{ fontFamily: 'var(--sans)', fontSize: fs(12), lineHeight: 1.7, color: 'var(--text-dim)' }}>
+          The session administrator will start the clock again when you are ready.
+          This screen will clear by itself.
+        </p>
+      </div>
+    </div>
+  );
 }
 
 function WritingPane({ fs, studySession, text, setText, flushRef, onBeginDialogue, busy }) {
@@ -5937,6 +6293,7 @@ function WritingPane({ fs, studySession, text, setText, flushRef, onBeginDialogu
   // session starts (design-notes/text-as-positum.md).
   const positumPending = studySession.positum_done === false;
   const positumMin = studySession.positum_min || { words: 50, sentences: 3 };
+  const paused = !isTutorial && !!studySession.paused;
   const [loaded, setLoaded] = useState(false);
   const [saveState, setSaveState] = useState('saved'); // 'saved' | 'unsaved' | 'saving' | 'error'
   const [briefOpen, setBriefOpen] = useState(true);
@@ -6085,7 +6442,7 @@ function WritingPane({ fs, studySession, text, setText, flushRef, onBeginDialogu
           <span title="Time on the main task" style={{
             fontFamily: 'var(--mono)', fontSize: fs(11),
             color: timeUp ? 'var(--deny)' : crossed.length ? 'var(--tension)' : 'var(--text-muted)',
-          }}>{fmtClock(elapsed)} / {taskMinutes}:00</span>
+          }}>{fmtClock(elapsed)} / {taskMinutes}:00{paused ? ' · PAUSED' : ''}</span>
         )}
       </div>
 
@@ -6134,7 +6491,7 @@ function WritingPane({ fs, studySession, text, setText, flushRef, onBeginDialogu
         onChange={e => setText(e.target.value)}
         onPaste={onPaste}
         onBlur={() => save('blur')}
-        disabled={!loaded || timeUp}
+        disabled={!loaded || timeUp || paused}
         placeholder={loaded ? 'Write your introduction here. It saves automatically.' : 'Loading your text…'}
         spellCheck={true}
         style={{
@@ -6156,7 +6513,7 @@ function WritingPane({ fs, studySession, text, setText, flushRef, onBeginDialogu
         <span style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
           <span style={{ color: saveState === 'error' ? 'var(--deny)' : 'var(--text-muted)' }}>{saveLabel}</span>
           {positumPending && (
-            <button onClick={onBeginDialogue} disabled={!positumReady || busy || !loaded || timeUp}
+            <button onClick={onBeginDialogue} disabled={!positumReady || busy || !loaded || timeUp || paused}
               title={positumReady ? 'Send this draft as your opening position and start the conversation' : 'Write a little more first'}
               style={{
                 padding: '6px 12px', border: 'none', borderRadius: 4, letterSpacing: 1, fontWeight: 500,

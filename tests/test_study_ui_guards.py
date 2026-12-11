@@ -69,3 +69,33 @@ def test_task_brief_names_the_four_rating_dimensions():
     assert "+ STUDY_RATED_ON;" in src[at : src.index(";", at) + 1]
     # ... and the welcome page says it before the tutorial.
     assert "the finished text is yours. {STUDY_RATED_ON}" in src
+
+
+def test_a_paused_session_locks_the_working_screen():
+    """While the administrator has the clock stopped (session_clock.py)
+    nothing is typed or sent: the overlay covers the screen, the editor
+    and the message box are disabled, FINISH does nothing, and the clock
+    does not tick. The page learns of a pause by asking, and of a session
+    closed while paused by the same question failing."""
+    src = _source()
+    assert "{studyPaused && <StudyPausedOverlay fs={fs} />}" in src
+    assert "disabled={loading || positumPending || studyPaused}" in src
+    assert "disabled={!loaded || timeUp || paused}" in src
+    assert "if (studyBusy || studyPaused) return;" in src
+    assert "if (paused) { setElapsed(serverElapsed); return; }" in src
+    assert "api('/api/study/session/clock')" in src
+    assert "if (e.status === 404 && refreshRef.current) refreshRef.current();" in src
+    # A turn refused because of a pause tells the app to ask at once.
+    assert "new CustomEvent('elenchus:task-paused')" in src
+    assert "window.addEventListener('elenchus:task-paused', pollClock)" in src
+
+
+def test_only_staff_screens_can_touch_a_clock():
+    """Pause, resume and give-back are on the roster. The participant's
+    side of the page never calls them: a pause is a break asked for on
+    the call, not time off the clock to work in."""
+    src = _source()
+    panel = src.index("function AdminEnrolmentPanel(")
+    for path in ("/clock/${act}", "sessions/${sessionId}/log", "sessions/${sheet.session_id}/log"):
+        assert path in src[panel:], path
+        assert path not in src[:panel], path

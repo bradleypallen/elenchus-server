@@ -68,6 +68,11 @@ Enroll a practice person and work through session 1 as them.
 | Let the clock **run out** on a five-minute task, with the tab open | The reminder appears; at five minutes the editor locks and the screen says *Time is up*; the text as it stood is submitted | `text_snapshots.json` ends with a `timeout` row; the session is `post_session` in the list |
 | Let the clock run out with the **tab closed**, then reopen the link | The same: you land past the task, not in it. The clock is the server's, not the browser's | Same |
 | Send a message, or type, in the **last seconds** before the limit | Either it lands before the limit or it is refused with *Time is up*; nothing lands after | `turn_log.json`, `text_snapshots.json` timestamps |
+| From your researcher window, press **Pause clock** while the participant window is mid-sentence | Within a few seconds the participant window says *Session paused*; the clock stops; nothing can be typed or sent. What was typed just before is still there after you **Resume clock** | The row says *PAUSED* with the pause's length counting; afterwards `clock.json` has the pause with its seconds |
+| Leave the clock **paused for longer than the whole task**, then resume | The task has not ended; the participant's clock is where it was when you paused | Session still `active` |
+| While paused, in the participant window, **reload** and try to send a message or finish | The pause screen comes back; nothing is sent or submitted | `turn_log.json` has no turn inside the pause |
+| **Give back time**: more than half the task; then one minute with a cause | The first is refused with the protocol's reason; the second steps the participant's clock back a minute within a few seconds | The row shows *1 min given back* and a deviation with its length; `clock.json` and `deviations.json` agree |
+| Let the clock run out **while paused** | It can't: the time is never up during a pause | — |
 | Press **Finish session** with the box empty | Refused with a message; the session stays `active` | — |
 | Press **Finish**, cancel at the confirmation, keep working | Nothing was submitted | Text still editable |
 | Press **Finish** while the AI is mid-reply | The text is submitted and the session moves on; the in-flight turn either completes or is logged as failed | `turn_log.json` |
@@ -161,7 +166,13 @@ against what you did:
 - `integrity.json` — under `capture`, **`uncaptured_assistant_turns`
   must be 0**. Any other number means an exchange whose raw output
   can't be recovered, which is a finding in itself.
-- `surveys.json` — the questionnaires you filled in.
+- `surveys.json` — the questionnaires you filled in, each with the
+  `instrument_version` it was given under.
+- `clock.json` — every pause and every minute given back; the text's
+  `active_elapsed_seconds` in `text.json` should be the time you actually
+  worked, not the time on the wall.
+- `session_log.json` — the log you saved for the session, and any
+  correction, with your account as an `R-…` pseudonym and no name.
 - `text_judging.json` (at the top of the archive) — every rating with its four sentences, every ranking with which text each judge saw as *A*, every guess; all unblinded.
 
 Then, as admin, download the **names key** once, confirm it maps the

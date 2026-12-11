@@ -179,15 +179,30 @@ minimum, and carries the *Begin dialogue* button (the tutorial's minimum
 is lower: twenty words or two sentences). The draft sent to the model on
 each turn is the draft as last saved, and a turn saves first.
 
-**The clock is guidance, not a cutoff.** It shows time on task against the
-intended length, warns softly ten minutes before and again at the limit,
-and never locks anything: the participant ends the task themselves. The
-length is **the study's own** — *Length of the main task* in the study's
-setup (leave it empty for the server's default: `ELENCHUS_TASK_MINUTES`,
-else 60). That is how a `TRAINING` study runs a five-minute task beside
-the real study's sixty, with nobody touching the server. Set it before
-the first participant starts; it is recorded in the export's
-`study_config.json`, and every change is logged.
+**The clock ends the task.** It shows time on the task against the task's
+length and warns ten minutes before the end; at the length the text is
+submitted as it stands and the session moves on, whether or not the
+participant pressed *Finish* (the clock is the server's, so a closed
+laptop changes nothing). The length is **the study's own** — *Length of
+the main task* in the study's setup (leave it empty for the server's
+default: `ELENCHUS_TASK_MINUTES`, else 60). That is how a `TRAINING`
+study runs a five-minute task beside the real study's sixty, with nobody
+touching the server. Set it before the first participant starts; it is
+recorded in the export's `study_config.json`, and every change is logged.
+
+**The administrator can pause the clock, and give back time that was
+lost** — the session protocol's two rules. *Pause clock* on the session's
+row in the Study tab stops it: the participant's screen says *Session
+paused* within a few seconds, the task takes no turn and cannot be
+finished, and the time is never up while the pause lasts; *Resume clock*
+starts it again and stores the pause's length. *Give back time* steps the
+clock back by the minutes a technical failure or interruption cost —
+under half the task in all, as the protocol has it — and logs a
+deviation with the length and cause in the same act. **Time on the task**
+is therefore the time since the task began, less the pauses, less the
+time given back; that is the figure on the participant's clock, on the
+administrator's, and stored with the submitted text
+(`active_elapsed_seconds`).
 
 **Finishing submits the text.** An empty text can't be submitted, a very
 short one asks for confirmation, and there is no route to the
@@ -196,16 +211,19 @@ something for the panel to rate. The first submission stands.
 
 ## 4. Questionnaires
 
-After the task, the participant completes four instruments in sequence
-(`instrument_version` is stamped on every submission so the export
-reproduces exactly what they saw):
+After the task, the participant completes four instruments, **in the
+order the session protocol gives** — the order of this table
+(`questionnaires.ORDER`). `instrument_version` is stamped on every
+submission so the export reproduces exactly what they saw; version `2`
+is this order, version `1` (before 0.18.0) ran NASA-TLX, SUS, Trust,
+EEQ.
 
 | Instrument | What it measures | Scale |
 |---|---|---|
 | `nasa_tlx` | Task load (6 dimensions) | 0–100 (steps of 5) |
-| `sus` | System Usability Scale (10 items) | 1–5 |
-| `tias` | Trust in Automated Systems (12 items) | 1–7 |
 | `eeq` | Epistemic Experience — ownership, articulation, challenge (8 items) | 1–7 |
+| `tias` | Trust in Automated Systems (12 items) | 1–7 |
+| `sus` | System Usability Scale (10 items) | 1–5 |
 
 Submissions are validated strictly (every item present, in range, no
 extras) and rejected whole on any error. The EEQ is custom to this study;
@@ -291,11 +309,13 @@ This writes two things:
   | `study_config.json` | The study's topics and gap |
   | `allocation.json` | The seed's hash, the list's hash, planned N, who set the seed, and each participant's sequence letter |
   | `participants.json` | Codes, allocations, sequence letters and screening covariates — **no names** |
-  | `deviations.json` | Every protocol deviation logged, with who logged it (pseudonymized; the platform itself for a task ended by the clock) and when |
+  | `deviations.json` | Every protocol deviation logged, with who logged it (pseudonymized; the platform itself for a task ended by the clock), when, and its length in `minutes` where it has one |
   | `text_judging.json` | **Unblinded** analysis set: each text's condition / participant / period beside every judge's ratings (full revision history), plus the rubric wording |
   | `sessions/<id>-<condition>/` | One directory per session: |
   | &nbsp;&nbsp;`session.json` | Lifecycle, topic, `participant_code`, `period`, allocation |
-  | &nbsp;&nbsp;`text.json`, `text_snapshots.json`, `editor_events.json` | The submitted text, its draft history, pastes and warnings |
+  | &nbsp;&nbsp;`text.json`, `text_snapshots.json`, `editor_events.json` | The submitted text (its `active_elapsed_seconds` is time on the task), its draft history, pastes and warnings |
+  | &nbsp;&nbsp;`clock.json` | Every pause of the task clock (start, end, seconds, note) and every amount of time given back (seconds, cause, the deviation logged with it), with the totals |
+  | &nbsp;&nbsp;`session_log.json` | The administrator's log of the session: whether consent was confirmed aloud, anything the participant said, the model identifiers as they stood — every entry, the newest last, with the wording of the two questions |
   | &nbsp;&nbsp;`turn_log.json`, `state_events.json` | The capture log |
   | &nbsp;&nbsp;`state.json`, `transcript.json` | Final dialectical state and the conversation |
   | &nbsp;&nbsp;`surveys.json`, `integrity.json` | Questionnaires; usage and content metrics |
@@ -410,7 +430,8 @@ Participant routes:
 | Method & path | Purpose |
 |---|---|
 | `POST /api/study/{token}` | Open (or resume) a session; `409` if a second link is opened early |
-| `GET /api/study/session` | Current session, topic, clock |
+| `GET /api/study/session` | Current session, topic, clock (time on the task; `paused`) — ends an overdue task |
+| `GET /api/study/session/clock` | Where the clock stands — what the page asks every few seconds during the task; ends nothing |
 | `POST /api/study/session/begin-tutorial` · `begin-task` | `briefing → tutorial → active` |
 | `GET` / `PUT /api/study/session/text` | Load / autosave the draft |
 | `POST /api/study/session/text/events` | Editor events (paste length, warning shown) |

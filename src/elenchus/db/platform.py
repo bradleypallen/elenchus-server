@@ -1321,25 +1321,57 @@ def reveal_participant(con, participant_id: int, actor_id: int) -> dict | None:
 
 # ── Protocol deviations ──────────────────────────────────────────────
 
-DEVIATION_KINDS = ("technical_failure", "interruption", "ended_early", "timed_out", "other")
+# `personal_information` and `foreknowledge` are the session protocol's own
+# rows: a participant typed personal information into the application (the
+# passage is removed before any release), or said they knew the topics in
+# advance (the PI decides how it is reported).
+DEVIATION_KINDS = (
+    "technical_failure",
+    "interruption",
+    "ended_early",
+    "timed_out",
+    "personal_information",
+    "foreknowledge",
+    "other",
+)
+
+
+_DEVIATION_COLUMNS = "id, session_id, kind, note, logged_by, logged_at, minutes"
+
+# A deviation's length is in whole minutes; a day is more than any session.
+DEVIATION_MAX_MINUTES = 24 * 60
 
 
 def create_session_deviation(
-    con, *, session_id: int, kind: str, note: str = "", logged_by: int | None = None
+    con,
+    *,
+    session_id: int,
+    kind: str,
+    note: str = "",
+    logged_by: int | None = None,
+    minutes: int | None = None,
 ) -> dict:
     """Log a protocol deviation against a session, at the time (the
     registration wants them logged before any text is judged). `logged_by`
     is the researcher's actor id, or None when the platform itself is
-    the source (a task ended by the clock). Never deleted."""
+    the source (a task ended by the clock). `minutes` is its length, when
+    it has one (the session protocol: "with its length and cause"). Never
+    deleted."""
     if kind not in DEVIATION_KINDS:
         raise ValueError(f"kind must be one of {', '.join(DEVIATION_KINDS)}")
+    if minutes is not None and (
+        isinstance(minutes, bool)
+        or not isinstance(minutes, int)
+        or not 0 <= minutes <= DEVIATION_MAX_MINUTES
+    ):
+        raise ValueError("Give the length in whole minutes, or leave it empty.")
     from datetime import UTC, datetime
 
     now = datetime.now(UTC).replace(tzinfo=None)
     row = con.execute(
-        "INSERT INTO session_deviations (session_id, kind, note, logged_by, logged_at) "
-        "VALUES (?, ?, ?, ?, ?) RETURNING id, session_id, kind, note, logged_by, logged_at",
-        [session_id, kind, (note or "").strip(), logged_by, now],
+        "INSERT INTO session_deviations (session_id, kind, note, logged_by, logged_at, minutes) "
+        f"VALUES (?, ?, ?, ?, ?, ?) RETURNING {_DEVIATION_COLUMNS}",
+        [session_id, kind, (note or "").strip(), logged_by, now, minutes],
     ).fetchone()
     return _row_to_deviation(row)
 
@@ -1352,6 +1384,7 @@ def _row_to_deviation(row) -> dict:
         "note": row[3],
         "logged_by": row[4],
         "logged_at": row[5],
+        "minutes": row[6],
     }
 
 
@@ -1362,13 +1395,12 @@ def list_session_deviations(
     (through the session's token), oldest first."""
     if session_id is not None:
         rows = con.execute(
-            "SELECT id, session_id, kind, note, logged_by, logged_at FROM session_deviations "
-            "WHERE session_id = ? ORDER BY id",
+            f"SELECT {_DEVIATION_COLUMNS} FROM session_deviations WHERE session_id = ? ORDER BY id",
             [session_id],
         ).fetchall()
     elif study_id is not None:
         rows = con.execute(
-            "SELECT d.id, d.session_id, d.kind, d.note, d.logged_by, d.logged_at "
+            "SELECT d.id, d.session_id, d.kind, d.note, d.logged_by, d.logged_at, d.minutes "
             "FROM session_deviations d "
             "JOIN sessions s ON s.id = d.session_id "
             "JOIN participant_session_tokens t ON t.token = s.study_token "
@@ -1377,8 +1409,7 @@ def list_session_deviations(
         ).fetchall()
     else:
         rows = con.execute(
-            "SELECT id, session_id, kind, note, logged_by, logged_at FROM session_deviations "
-            "ORDER BY id"
+            f"SELECT {_DEVIATION_COLUMNS} FROM session_deviations ORDER BY id"
         ).fetchall()
     return [_row_to_deviation(r) for r in rows]
 

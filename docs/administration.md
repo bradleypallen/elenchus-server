@@ -630,6 +630,10 @@ All routes require `require_admin` unless marked *(researcher)*.
 | `GET`/`POST /api/admin/study/{study_id}/transcripts` | Interview transcripts: list (never the text) / upload one (`participant_id`, `interview_date`, `content`, `audio_deleted`) — **admin only** |
 | `GET /api/admin/study/{study_id}/transcripts/{id}` · `POST …/audio-deleted` · `POST …/remove` | Download a transcript / confirm the audio is deleted / remove it with a `reason` — **admin only** |
 | `POST /api/admin/study/sessions/{id}/interrupt` *(researcher)* | Close an abandoned session |
+| `POST /api/admin/study/sessions/{id}/deviations` *(researcher)* | Log a protocol deviation (`kind`, `note`, optional `minutes`) |
+| `POST /api/admin/study/sessions/{id}/clock/pause` · `…/resume` *(researcher)* | Stop / start a session's task clock; the pause's length is stored at resume |
+| `POST /api/admin/study/sessions/{id}/clock/give-back` *(researcher)* | Give back time lost (`minutes`, `reason`, `kind` = `technical_failure` / `interruption`) — under half the task in all; logs the deviation in the same act |
+| `GET`/`POST /api/admin/study/sessions/{id}/log` *(researcher)* | The session log: the sheet read from the record / save the administrator's entry (`consent_confirmed`, `remarks`); every entry is kept |
 | `GET /api/admin/study/judges` *(researcher)* | Judge accounts |
 | `GET /api/admin/study/{study_id}/texts` · `POST …/text-assignments` *(researcher)* | Submitted texts + panel progress / assign texts to a judge |
 | `POST /api/admin/study/tokens` *(researcher)* | Issue a single participant link (test links, one-offs) |

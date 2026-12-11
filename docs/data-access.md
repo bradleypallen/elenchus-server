@@ -4,7 +4,7 @@ This page says what Elenchus records about your work, who can see it, and
 under what conditions. It applies to every instance run from this code;
 the people running an instance may add to it, never take away from it.
 
-*Policy version 7 — in force from release 0.17.0: where a study interviews its participants, the transcript of the interview is held on the platform, read by administrators only, and its audio never is. (Version 6, from 0.16.0, added the audit log of sign-ins, exports, views of the key from codes to names, and uploads; version 5, from 0.13.0, added the notice every account holder reads, the research-use choice, and the owner's view of when an administrator looked at a dialectic; version 4, from 0.12.0, added the administrator's deletion; version 3, from 0.11.0, the development study; version 2, from 0.10.0, the administrator's view; version 1, from 0.9.5, had none.)*
+*Policy version 8 — in force from release 0.18.0: what the study team logs about a session is spelled out — breaks, time given back, the spoken confirmation of consent, and what a participant said about the session. (Version 7, from 0.17.0, added the interview transcript, read by administrators only, whose audio is never held; version 6, from 0.16.0, added the audit log of sign-ins, exports, views of the key from codes to names, and uploads; version 5, from 0.13.0, added the notice every account holder reads, the research-use choice, and the owner's view of when an administrator looked at a dialectic; version 4, from 0.12.0, added the administrator's deletion; version 3, from 0.11.0, the development study; version 2, from 0.10.0, the administrator's view; version 1, from 0.9.5, had none.)*
 
 ## The short version
 
@@ -44,8 +44,13 @@ For every dialectic, whether or not it is part of a study:
 
 For a study session, in addition: the text you write in the writing
 panel (every saved draft), the fact and length of a paste (never its
-content), the time you spent, your questionnaire answers, and any note
-the study team logged about the session.
+content), the time you spent on the task, and your questionnaire answers.
+The person running your session also keeps a log of it, under your
+participant code: any break you took and how long it lasted, any time
+given back to you after a technical problem, anything that departed from
+the plan, whether you confirmed aloud at the start that you agreed to
+take part, and anything you said to them about already knowing the topic,
+about finding the session difficult, or about the procedure.
 
 If the study interviews you: the **transcript** of the interview, as text,
 uploaded by the person who interviewed you. The **audio is never put on

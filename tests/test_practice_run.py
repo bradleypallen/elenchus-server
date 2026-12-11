@@ -39,6 +39,9 @@ def _clean():
     con = reg.platform_con()
     with reg.platform_lock:
         for table in (
+            "session_clock_adjustments",
+            "session_log_entries",
+            "session_deviations",
             "interview_transcripts",
             "audit_log",
             "text_ratings",
@@ -197,16 +200,69 @@ def test_the_runbooks_practice_run_needs_only_an_admin_account():
     assert sessions[0]["session_state"] == "complete" and sessions[0]["text_submitted"]
     assert sessions[1]["gate"] is None
 
-    # 10. Session 2 now opens; this time the task is ended by hand, with a
-    # very short text (the page warns about the length; the server takes it).
+    # 10. Session 2 now opens. Before it ends, the clock is practised from
+    # the researcher's window: pause (the participant's page is told, and
+    # the task takes no turn), resume, and a minute given back — which is
+    # logged as a deviation, and is refused once it would reach half the
+    # task. Then the task is ended by hand, with a very short text (the
+    # page warns about the length; the server takes it), and the session
+    # log is filled in.
     two = TestClient(app)
     _ok(two.post(f"/api/study/{second['token']}"))
     _ok(two.post("/api/study/session/begin-tutorial"))
-    _ok(two.post("/api/study/session/begin-task"))
+    on_task = _ok(two.post("/api/study/session/begin-task"))
+    clock_url = f"/api/admin/study/sessions/{on_task['id']}/clock"
+
+    def session_two():
+        roster = _ok(admin.get("/api/admin/study/TRAINING/participants"))
+        return roster["participants"][0]["sessions"][1]
+
+    assert session_two()["clock"]["task_seconds"] == 300
+    assert _ok(admin.post(f"{clock_url}/pause", json={}))["clock"]["paused"] is True
+    assert _ok(two.get("/api/study/session/clock"))["paused"] is True
+    refused = two.post(f"/api/dialectics/{on_task['base_id']}/message", json={"message": "hi"})
+    assert refused.status_code == 409 and refused.json()["detail"]["task_paused"] is True
+    resumed_clock = _ok(admin.post(f"{clock_url}/resume"))
+    assert resumed_clock["clock"]["paused"] is False
+    assert [a["kind"] for a in resumed_clock["adjustments"]] == ["pause"]
+    # (A couple of minutes have gone by on the participant's clock.)
+    with reg.platform_lock:
+        reg.platform_con().execute(
+            "UPDATE sessions SET state_changed_at = state_changed_at - INTERVAL 2 MINUTE "
+            "WHERE id = ?",
+            [on_task["id"]],
+        )
+    too_much = admin.post(
+        f"{clock_url}/give-back", json={"minutes": 3, "reason": "A practice interruption."}
+    )
+    assert too_much.status_code == 422
+    assert "at most 2 more minutes" in too_much.json()["detail"]["user_message"]
+    given = _ok(
+        admin.post(
+            f"{clock_url}/give-back", json={"minutes": 1, "reason": "A practice interruption."}
+        )
+    )
+    assert given["clock"]["time_given_back_seconds"] == 60
+    assert _ok(two.get("/api/study/session/clock"))["time_given_back_seconds"] == 60
+    row_two = session_two()
+    assert [d["kind"] for d in row_two["deviations"]] == ["technical_failure"]
+    assert row_two["deviations"][0]["minutes"] == 1 and row_two["log"] is None
+
     ended = _ok(
         two.post("/api/study/session/finish", json={"content": "Clouds are grouped by height."})
     )
     assert ended["state"] == "post_session" and not ended["timed_out"]
+
+    log_url = f"/api/admin/study/sessions/{on_task['id']}/log"
+    sheet = _ok(admin.get(log_url))
+    assert sheet["participant_code"] == "P01" and sheet["period"] == 2
+    assert sheet["text"]["submitted"] and sheet["text"]["submitted_by"] == "participant"
+    assert sheet["clock"]["pause_count"] == 1 and sheet["entry"] is None
+    unanswered = admin.post(log_url, json={"remarks": "Nothing to report."})
+    assert unanswered.status_code == 422
+    saved = _ok(admin.post(log_url, json={"consent_confirmed": True, "remarks": "A practice."}))
+    assert saved["entry"]["logged_by_name"] == "Practice Admin"
+    assert session_two()["log"]["consent_confirmed"] is True
 
     # 11. A drop-out, closed as interrupted.
     dropout = _ok(

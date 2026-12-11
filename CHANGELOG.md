@@ -5,6 +5,57 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Added
+
+- **The task clock can be paused, and time lost can be given back** — the
+  session protocol's two rules (`session_clock.py`, platform migration
+  `0030`). On a session's row in the Study tab, while it is on its main
+  task: **Pause clock** stops the participant's clock — their screen says
+  *Session paused* within a few seconds, the task takes no turn and
+  cannot be finished, and the time is never up while the pause lasts —
+  and **Resume clock** starts it again and stores the pause's length.
+  **Give back time** steps the clock back by the minutes a technical
+  failure or interruption cost (under half the task in all; more is
+  refused, with the protocol's reason) and logs the deviation with its
+  length and cause in the same act. Time on the task — on the
+  participant's clock, on the administrator's, and stored with the
+  submitted text — is the time since the task began, less the pauses,
+  less the time given back.
+- **The roster shows each participant's clock** while they are on the main
+  task, ticking, and refreshes itself while a session is under way.
+- **The session log** (`session_log.py`): *Session log* on a session's row
+  opens the protocol's log sheet, filled in from the record — times,
+  sequence, condition and topic, the model the application is set to and
+  what the provider reported for the session's calls, pauses with their
+  lengths, time given back, deviations, the minute the text was
+  submitted, the questionnaires — with the two things only the
+  administrator knows: whether consent was confirmed aloud, and anything
+  the participant said about foreknowledge, distress or the procedure.
+  Saving again corrects a slip; every entry is kept. The roster says
+  *log ✓* or *log not filled in*.
+- Protocol deviations take an optional **length in minutes**, and two more
+  kinds from the protocol: *personal information typed* and *knew the
+  topic in advance*.
+- The study export (format **5**) has `clock.json` and `session_log.json`
+  in each session's directory, `minutes` on each deviation, and the
+  questionnaire version and order in the manifest. Staff who only ran
+  sessions are pseudonymized like those who enrolled people.
+- `GET /api/study/session/clock` — what the participant's page asks every
+  few seconds during the task; it reads and ends nothing.
+
+### Changed
+
+- **The questionnaires are given in the session protocol's order**:
+  NASA-TLX, the Epistemic Experience Questionnaire, Trust in Automated
+  Systems, SUS (they ran NASA-TLX, SUS, Trust, EEQ). `INSTRUMENT_VERSION`
+  is now `2`, so a stored response says which order it was collected in.
+- `docs/data-access.md` is at **policy version 8**: it spells out what the
+  study team logs about a session.
+- The runbook says what the clock does (it has ended the task since
+  0.9.0; two paragraphs still said it didn't), has a section on the
+  session log, and its practice run's step 10 practises the clock and the
+  log; `tests/test_practice_run.py` walks it.
+
 ## [0.17.0] — 2026-12-10
 
 ### Added

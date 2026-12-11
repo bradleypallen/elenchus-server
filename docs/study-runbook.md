@@ -135,12 +135,19 @@ Useful to know when they write to you. One session, roughly 90 minutes:
 3. **Main task (~60 min)** — their topic and its brief appear above the
    writing box. They talk with the AI and write their introduction. The
    text **saves by itself** every few seconds.
-   - A clock shows their time. About ten minutes before the hour a note
-     suggests wrapping up; at the hour another says time is up. **Nothing
-     locks or cuts off** — they finish when they're ready.
-   - They press **Finish session**. That submits the text. It asks them
-     to confirm, because **they can't come back to the task afterwards**.
-4. **Questionnaires (~10–15 min)** — four short ones.
+   - A clock shows their time on the task. About ten minutes before the
+     end a note says how long is left. **When the time is up the task
+     ends by itself**: the text is submitted as it stands and the screen
+     moves on.
+   - If you pause the clock (section 7), their screen says *Session
+     paused* until you resume it: nothing can be typed or sent, and no
+     time passes on their clock.
+   - They can press **Finish session** before the time is up. That
+     submits the text. It asks them to confirm, because **they can't come
+     back to the task afterwards**.
+4. **Questionnaires (~10–15 min)** — four short ones, in this order:
+   NASA-TLX, the Epistemic Experience Questionnaire, Trust in Automated
+   Systems, the System Usability Scale.
 5. **Thank you.**
 
 In one of their two sessions the AI is an ordinary chat assistant. In the
@@ -172,7 +179,13 @@ their second session opened after the study's maximum gap; an amber
 *window closed* means the gap has passed and session 2 hasn't started.
 Neither stops anything — tell the study lead.
 
-Reload the page to refresh the list.
+While a session is on its main task, its row shows **the participant's
+clock** — time on the task, the same figure they see — so you can give the
+protocol's time signals from it. The list refreshes itself every few
+seconds while any session is under way; otherwise, reload the page.
+
+A session that has ended says **log ✓** once its session log has been
+filled in (section 8), and *log not filled in* until then.
 
 ## 7. When something goes wrong
 
@@ -182,9 +195,11 @@ Reload the page to refresh the list.
 | "My second link says to do my first session first." | They clicked link 2 before link 1. | Point them to link 1. |
 | "It says my first session is still open" — but they say they finished. | They reached the questionnaires (or earlier) and stopped. | Ask them to open **link 1** again and complete it. |
 | A participant gave up partway and won't be finishing. Their session sits at `tutorial` / `active` forever, and link 2 won't open. | An unfinished first session holds the second one shut. | In the list, press **Close as interrupted** on that session. Everything recorded so far is kept; the session can't be reopened. Link 2 then opens once the gap has passed. **Tell the study lead** — an interrupted session is a protocol deviation to log. |
-| Something went wrong **during** a session — the connection dropped, they had to stop for ten minutes, they left early, anything the protocol didn't allow for. | A protocol deviation. The analysis needs to know, and it must be recorded before any text is judged. | Press **Log deviation** on that session, choose the kind, write what happened and when, and press **Log** — at the time, not later. It can't be edited or deleted; log another if you need to correct one. Closing a session as interrupted logs one by itself, and so does the clock ending a task. |
+| The participant asks for a break — or you offer one because they are frustrated or upset. | The protocol: pause the clock, resume when they are ready. | Press **Pause clock** on their session. Within a few seconds their screen says *Session paused*; nothing is timed and nothing can be typed or sent. When they are ready, press **Resume clock**. The length of the pause is recorded by itself. Don't ask why they want the break. |
+| The connection dropped, the AI was unreachable, their laptop crashed — and it cost them part of the hour. | A technical failure or interruption. If it cost **less than half the task**, the protocol gives the time back. | Press **Give back time** on their session, choose the kind, enter the minutes lost and what happened, and press **Give back**. Their clock steps back by that much, and a deviation is logged with the length and cause in the same step. (A figure larger than the time on their clock is refused — it is a slip, not a loss.) If the failure is still going on, press **Pause clock** first — and do that at once if they are close to the end, because once the clock has run out and their page has moved on, the task can't be reopened. For a loss of half the task or more, **Close as interrupted** and tell the study lead; the session is not repeated on the same topic. |
+| Something else went wrong **during** a session — they left early, they typed personal information into the application, they said they knew the topic in advance, anything the protocol didn't allow for. | A protocol deviation. The analysis needs to know, and it must be recorded before any text is judged. | Press **Log deviation** on that session, choose the kind, write what happened and when — and how many minutes it lasted, if it has a length — and press **Log**, at the time, not later. It can't be edited or deleted; log another if you need to correct one. Closing a session as interrupted logs one by itself, and so do the clock ending a task and time being given back. |
 | "I closed the window / my laptop died." | Nothing is lost; the text autosaves. | They open the **same link** again. |
-| "The AI isn't answering" / "Couldn't reach the AI service…" / "Something went wrong. Please try again." | A temporary problem reaching the AI. Their text is safe, and the failed message is logged. | Ask them to wait a minute and send the message again. If it persists for more than a few minutes, contact the admin — and note the time. The clock keeps running, so tell the study lead how long they lost. |
+| "The AI isn't answering" / "Couldn't reach the AI service…" / "Something went wrong. Please try again." | A temporary problem reaching the AI. Their text is safe, and the failed message is logged. | Ask them to wait a minute and send the message again. If it goes on, press **Pause clock** so they lose no more time, and contact the admin. When it works again, **Give back** the minutes they lost before you paused, then **Resume clock**. |
 | "This study link has already been used." | The session behind that link is finished. | Expected once they're done. If they *weren't* done, contact the admin with the participant's code. |
 | "I pressed Finish by mistake." | The text they had at that moment was submitted. **It can't be reopened.** | Tell the study lead, with the code and session number. Don't enroll them again. |
 | You enrolled the wrong person / a duplicate. | A participant row can't be deleted. | Leave their links unsent. Tell the study lead so the code can be excluded — and so the randomization record stays honest. |
@@ -196,7 +211,34 @@ If in doubt: **write down the participant's code, the session number, the
 time, and what they told you**, and pass it on. Never ask a participant to
 send you their link "to check it" over a shared channel.
 
-## 8. Getting the texts rated
+## 8. Before you leave the call: the session log
+
+The session protocol ends with a log of the session. Most of it the
+application has already recorded; you add the two things only you know.
+
+1. On the session's row, press **Session log**.
+2. Read what the application recorded: when the session opened, the
+   sequence, condition and topic, **the model** (what the application is
+   set to, and what the provider reported for this session's calls),
+   pauses with their lengths, time given back, deviations, the minute the
+   text was submitted, and whether the questionnaires are done. If
+   anything there is wrong or missing, log a deviation saying so.
+3. Answer **Consent confirmed aloud at the start of this session** — yes
+   or no. (The protocol says a session proceeds only on a clear yes. If
+   the answer is no, say so here and log a deviation as well.)
+4. Write down **anything the participant said about foreknowledge,
+   distress, or the procedure** — or leave it empty if they said nothing
+   of the kind. **Write about them by their code, never by name**: this
+   goes into the study's data.
+5. Press **Save the log**. Your name and the time are stored with it.
+
+Made a slip? Open the log again, change it and press **Save a
+correction**. Every version is kept; the newest is the one that counts.
+
+The provider reporting **two different models** for one session shows in
+red: tell the study lead the same day.
+
+## 9. Getting the texts rated
 
 The panel rates **pairs**: a participant's two texts, one per session.
 A pair can be handed out once **both** of a participant's texts are in.
@@ -227,7 +269,7 @@ see the texts or the ratings here, and judges never see who wrote a text
 or how — keep it that way: don't discuss individual participants or
 sessions with a judge.
 
-## 9. Exporting
+## 10. Exporting
 
 **Study** tab → *Studies* → **Export** next to the study id. You can
 export at any time — it's a snapshot, and doesn't change anything. Then
@@ -247,7 +289,7 @@ Each export makes **two files**:
 
 Exports also stay on the server, so you can download one again later.
 
-## 10. Ground rules
+## 11. Ground rules
 
 - Enroll each person once. Never choose anyone's condition or topic except
   to replace a drop-out.
@@ -299,9 +341,21 @@ takes about half an hour, and nothing in it needs anyone else's help.
    **text ✓** with a *timed out* mark, and session 2 no longer says it's
    waiting.
 10. Do session 2 the same way as far as the main task, and notice the AI
-    behaves differently. This time end the task yourself: press **Finish
-    session** with a very short text, read the warning about its length,
-    and confirm. Then the questionnaires again.
+    behaves differently. **Before you end it, practise the clock** from
+    your researcher window, where the session's row now shows the
+    participant's clock. Press **Pause clock**: within a few seconds the
+    private window says *Session paused* and nothing can be typed. Press
+    **Resume clock**. Then, once a minute or more has passed on their
+    clock, press **Give back time**: try `3` minutes with a few words on
+    what happened — it is refused, because that is more than half of a
+    five-minute task — and then `1`, and watch the participant's clock
+    step back a minute and a deviation appear on the row. (Time lost
+    can't be more than has passed on the clock, so `1` is refused too if
+    you are quicker than that.) Now end the task yourself: press **Finish session** with a very
+    short text, read the warning about its length, and confirm. Then the
+    questionnaires again. Last, press **Session log** on session 2, read
+    what the application recorded — your pause and the minute given back
+    are there — answer the consent question, and save it.
 11. Enroll "Drop Out", open their session 1 link, stop at the tutorial.
     Back in the list, press **Close as interrupted**.
 12. A practice judge. If you are an admin, [create one](#creating-a-judges-account)
@@ -378,7 +432,7 @@ the last admin — that is what a **second admin** is for. Have one.
 
 ### The names key
 
-In **downloads** (section 9) you — and only you — see a second link,
+In **downloads** (section 10) you — and only you — see a second link,
 *names key (keep separate)*. It asks before downloading, and the download
 is entered in the **audit log** (System tab) with your name and the time.
 Keep it somewhere the data archive is not.
