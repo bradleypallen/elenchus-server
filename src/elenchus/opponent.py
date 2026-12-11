@@ -85,6 +85,21 @@ def _make_usage_recorder(
                         cost_alerts.check(con)
                     except Exception:
                         logger.exception("daily spend check failed; continuing")
+                # A study session answered by a model other than the
+                # study's designated one is logged and alerted the moment
+                # it happens (designated_model.py). It never raises.
+                if result.ok:
+                    try:
+                        from . import designated_model
+
+                        designated_model.watch(
+                            con,
+                            actor_id=actor_id,
+                            requested=result.model,
+                            reported=result.response_model,
+                        )
+                    except Exception:
+                        logger.exception("designated-model watch failed; continuing")
         except RuntimeError as e:
             logger.debug("usage recording skipped (no registry): %s", e)
         except Exception:
@@ -440,6 +455,23 @@ class Opponent:
             raise LLMCallError(result)
         return result.text
 
+    async def async_which_model(self, *, actor_id: int | None = None) -> ChatResult:
+        """Ask the provider, with the smallest call there is, which model
+        answers under the current setting — for the Study tab's check of
+        a study's designated model (designated_model.py). Returns the
+        `ChatResult` and never raises; the call is recorded in `usage`
+        like any other (purpose `model_check`)."""
+        result = await self._llm_client.achat(
+            [{"role": "user", "content": "Reply with the single word: ok"}], max_tokens=8
+        )
+        recorder = _make_usage_recorder(actor_id=actor_id, base_id=None, purpose="model_check")
+        if recorder is not None:
+            try:
+                recorder(result)
+            except Exception:
+                logger.exception("usage recording for a model check failed; continuing")
+        return result
+
     @staticmethod
     def _draft_section(draft: str | None, previous_draft: str | None, positum: bool) -> str:
         """The respondent's text as the model is shown it: the current
@@ -651,9 +683,14 @@ Retracted:{self._fmt_list(s["retracted"], atom_ids)}"""
         previous_draft: str | None = None,
         positum: bool = False,
         draft_snapshot_id: int | None = None,
+        purpose: str = "dialectic_turn",
     ) -> dict:
         """Async entry point. Used by FastAPI route handlers so the event
         loop can service other requests during the 5–30 s LLM call.
+
+        `purpose` is what the call is recorded as in `usage`
+        (`costs.PURPOSES`): a participant's turn by default; the probe
+        set's runs pass `drift_probe` (drift_probe.py).
 
         Concurrency model:
         - Reading state to build the request runs without a lock —
@@ -688,7 +725,7 @@ Retracted:{self._fmt_list(s["retracted"], atom_ids)}"""
                 system=self._system_prompt(),
                 max_tokens=2000,
                 on_result=self._capturing(
-                    turn, actor_id=actor_id, base_id=base_id, purpose="dialectic_turn"
+                    turn, actor_id=actor_id, base_id=base_id, purpose=purpose
                 ),
             )
         except LLMCallError:

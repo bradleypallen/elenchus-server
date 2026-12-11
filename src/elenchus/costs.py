@@ -58,6 +58,8 @@ PURPOSES: dict[str, str] = {
     "report_summary": "PDF report summaries",
     "study_report": "Study reports (legacy)",
     "sim_persona": "Simulation personas",
+    "drift_probe": "Probe-set runs (drift monitoring)",
+    "model_check": "Model checks",
     "": "Unlabelled (recorded before 0.5)",
 }
 

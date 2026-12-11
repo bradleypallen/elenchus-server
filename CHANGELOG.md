@@ -5,6 +5,42 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Added
+
+- **A study's designated model** (`designated_model.py`, platform migration
+  `0031`). In the Study tab's new **Model and probe set** card a study is
+  given the one model identifier it runs on, and a line says whether it
+  is **active**: designated, the application set to exactly that
+  identifier, and the provider — asked since — reporting exactly that
+  identifier. **Check now** asks with one minimal call. A name the
+  provider answers under another identifier is called what it is, a
+  floating alias. Changing the designation needs a reason, and every
+  designation is kept.
+- **A session answered by another model is caught when it happens**: the
+  call logs a `model_mismatch` deviation on the session, the session's row
+  says **MODEL DIFFERS** in red, and a HIGH alert goes out. A session
+  opened while the application is set to another model raises an alert
+  before anything is sent. Nothing is stopped by either.
+- **The drift-monitoring probe set** (`drift_probe.py`). The study team
+  uploads a JSON file of commitment sets, each marked as expected to draw
+  a tension or not; a **run** puts every set to the Elenchus opponent as a
+  session would, one at a time, and keeps what came back. Runs are
+  *baseline* runs, the run *before block N*, or *extra* ones. Each run
+  gets a tension-proposal rate and a spurious-contradiction rate; once the
+  baseline has its planned runs, a later run is **flagged** when either
+  rate is more than two baseline standard deviations away (both figures
+  are the probe set's own). The roster shows each participant's block and
+  whether it has had its run.
+- `docs/probe-set-example.json` — four commitment sets to practise with —
+  and a sixteenth step in the runbook's practice run.
+- The study export (format **6**) has `model.json` and `probes.json`; the
+  Costs tab has *Probe-set runs* and *Model checks*.
+
+### Changed
+
+- The session log's model line names the study's designated model and
+  turns red when the session's calls were answered by anything else.
+
 ## [0.18.0] — 2026-12-10
 
 ### Added

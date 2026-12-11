@@ -63,6 +63,28 @@ Press **Save study**.
 > later, people already enrolled keep the *old* wording; only later
 > enrollments get the new one.
 
+### The model and the probe set — the study lead, once
+
+Below the *Study* box is **Model and probe set**. For the real study,
+before anyone is enrolled:
+
+1. **Designate the model.** Enter the model identifier the study is to
+   run on (the page offers the one the application is set to) and press
+   **Designate**. Then press **Check now**: the line should turn to
+   **ACTIVE**. If it says the provider reported a *different* identifier,
+   the name you entered is an alias: designate the identifier the
+   provider reported, have an administrator set the application to it
+   (Settings, the gear icon), and check again.
+2. **Upload the probe set** — the JSON file of commitment sets the study
+   lead has prepared (the [Study Guide](study.md#the-probe-set) has the
+   format).
+3. **Make the baseline runs**: press **Run a baseline run**, wait a few
+   minutes for it to finish, and repeat until the *Baseline* line shows
+   the planned number.
+
+A practice study needs none of this; the practice run below tries it once
+with an example file.
+
 ## 3. Enroll a participant
 
 **Study** tab → *Enroll participant*. Type the person's name (or whatever
@@ -123,6 +145,23 @@ the participant.
 - A link isn't tied to one device. If a participant closes the browser,
   loses connection, or wants to switch computer mid-session, **the same
   link takes them back to where they were**, with their text intact.
+
+### Before a participant's first session: the model and the probe run
+
+The session protocol has two checks before a first session. Both are on
+the Study tab, in a study that has a designated model and a probe set:
+
+- **The designated model is active.** The line at the top of *Model and
+  probe set* says **ACTIVE**. If you want it fresh, press **Check now**.
+- **The pre-block probe run was completed.** The participant's row says
+  *block N · probe run ✓*. If it says *no probe run yet*, set the number
+  beside **Run before block** to N, press it, and wait for the run to
+  finish (a few minutes; the row turns by itself).
+
+**If either fails, postpone the session** and tell the study lead. A run
+that finishes **flagged** still counts as the block's run: a flag means
+the model's behaviour on the probe set has moved from the baseline, which
+the study lead documents and reviews; it does not stop sessions.
 
 ## 5. What the participant goes through
 
@@ -191,6 +230,10 @@ filled in (section 8), and *log not filled in* until then.
 
 | What you hear or see | What's happening | What to do |
 |---|---|---|
+| A session's row says **MODEL DIFFERS** in red. | A call in that session was answered by a model other than the study's designated one. A deviation has been logged on the session and an alert raised. | If the main task has not started, end the session there (**Close as interrupted**). **Tell the study lead the same day**, whichever it is. |
+| The *Model and probe set* line says **NOT ACTIVE** or **NOT VERIFIED**. | The application is set to another model, or the provider answers under another identifier, or it has not been asked since something changed. The line says which. | Don't run a session. An administrator sets the model in Settings (the gear icon); then press **Check now**. |
+| A probe run says **incomplete**. | One or more commitment sets got no answer (the AI was unreachable or busy). It doesn't count as a block's run. | Run it again. If it keeps happening, tell the admin. |
+| A probe run says **FLAGGED**. | The model's behaviour on the probe set has moved away from the baseline. | Tell the study lead, who documents and reviews it. Sessions go on. |
 | "My second link says it isn't open yet." | Working as designed: it opens after the minimum gap. The message tells them when. | Tell them the date. If the protocol genuinely allows an earlier session, the study lead can shorten the gap in Setup — it takes effect immediately. |
 | "My second link says to do my first session first." | They clicked link 2 before link 1. | Point them to link 1. |
 | "It says my first session is still open" — but they say they finished. | They reached the questionnaires (or earlier) and stopped. | Ask them to open **link 1** again and complete it. |
@@ -386,6 +429,21 @@ takes about half an hour, and nothing in it needs anyone else's help.
     **Download** the transcript, and **Remove** it with a sentence saying
     it was a practice file. Open **System** → *Audit log*: the upload, the
     download and the removal are each there, under the participant's code.
+
+16. Practise **the model and the probe set**. In the **Study** tab, under
+    *Model and probe set*: press the button that offers the application's
+    current model, then **Designate**, then **Check now** — the line turns
+    to **ACTIVE**. Download the [example probe set](probe-set-example.json)
+    (four commitment sets about tides and clouds), choose it and press
+    **Upload the probe set**. Your practice people's rows now say
+    *block 1 · no probe run yet*. Press **Run before block** with `1`
+    beside it, and wait a minute: the run appears in the table with its
+    two rates, the rows turn to *probe run ✓*, and **Items** shows what
+    the AI proposed for each commitment set. (It says *not judged*: a
+    run is compared with the baseline only once the baseline has its
+    runs — try **Run a baseline run** three times if you want to see
+    that.) Each run costs a few cents; find it in **Costs** under
+    *Probe-set runs*.
 
 Leave `TRAINING` in place — you can practise in it again, and it never
 mixes with the real study's data.

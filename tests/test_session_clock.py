@@ -612,7 +612,7 @@ class TestTheExport:
         assert runner_id not in (pause["started_by"], lost["started_by"])
         assert "UNMAPPED" not in json.dumps(clock) + json.dumps(deviations)
         assert deviations[0]["minutes"] == 3
-        assert manifest["versions"]["export_format"] == "5"
+        assert manifest["versions"]["export_format"] == "6"
         assert manifest["versions"]["questionnaires"]["order"] == [
             "nasa_tlx",
             "eeq",

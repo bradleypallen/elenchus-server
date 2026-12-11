@@ -293,7 +293,11 @@ def describe(entry: dict) -> str:
     if action == REGISTER_VIEWED:
         return f"{d.get('participants', 0)} participant(s), names beside codes"
     if action == UPLOAD:
-        extra = d.get("covers") or (f"{d['words']} words" if d.get("words") else "")
+        extra = (
+            d.get("covers")
+            or (f"{d['words']} words" if d.get("words") else "")
+            or (f"{d['items']} commitment sets" if d.get("items") else "")
+        )
         return f"{subject}{' — ' + extra if extra else ''}"
     return subject
 
