@@ -44,6 +44,13 @@ _STUDY_KEYED_TABLES = (
     "probe_sets",
     "model_checks",
     "study_model_designations",
+    # The panel's work is keyed by study too: an assignment left behind
+    # by one file gave the next file's export an extra staff pseudonym.
+    "text_condition_guesses",
+    "text_pair_rankings",
+    "text_ratings",
+    "text_assignments",
+    "text_pair_assignments",
 )
 
 
