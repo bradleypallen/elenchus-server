@@ -609,9 +609,10 @@ def test_the_runbooks_practice_run_needs_only_an_admin_account():
     ]
     assert _ok(leaving.get(leaver_link))["withdrawn"] == {"data": "erased"}
 
-    # 20. The coverage checklist, uploaded late on purpose: the practice
-    # judge's two rated texts lack it, the roster's to-do list names the
-    # judge, and reopening the pair shows each text's own points.
+    # 20. The coverage checklist is a step of its own, after the ratings:
+    # uploaded, it changes nothing for the judge until the staff open the
+    # pass; then each text has its own points, the ratings are locked, and
+    # nothing more can be assigned.
     practice_checklist = os.path.join(
         os.path.dirname(__file__), "..", "docs", "coverage-checklist-example.json"
     )
@@ -619,32 +620,37 @@ def test_the_runbooks_practice_run_needs_only_an_admin_account():
         uploaded = _ok(
             admin.post("/api/admin/study/TRAINING/checklist", json={"content": f.read()})
         )
-    assert uploaded["checklist"]["points"] == {"A": 3, "B": 3}
-    progress = _ok(admin.get("/api/admin/study/TRAINING/texts"))["judges"][0]
-    assert (progress["checklists"], progress["texts_rated"]) == (0, 2)
+    assert uploaded["checklist"]["points"] == {"A": 3, "B": 3} and uploaded["pass"] is None
+    waiting = _ok(judge.get("/api/judge/pairs"))["checklist"]
+    assert waiting["waiting_for_staff"] is True and waiting["open"] is False
+    assert "checklist" not in _ok(judge.get(f"/api/judge/pairs/{pair['pair_id']}"))["texts"]["A"]
     todo = _ok(admin.get("/api/admin/study/TRAINING/participants"))["todo"]
-    assert any("without the current coverage checklist" in t["text"] for t in todo)
-    reopened_pair = _ok(judge.get(f"/api/judge/pairs/{pair['pair_id']}"))
-    for label in ("A", "B"):
-        shown = reopened_pair["texts"][label]
-        assert len(shown["checklist"]["points"]) == 3 and shown["checklist"]["answers"] is None
-        without = judge.post(
-            f"/api/judge/pairs/{pair['pair_id']}/rate",
-            json={"label": label, **shown["rating"]},
-        )
-        assert without.status_code == 400
+    assert any(t["who"] == "you" and "open the checklist pass" in t["text"] for t in todo)
+    opened_pass = _ok(admin.post("/api/admin/study/TRAINING/checklist/open-pass"))
+    assert opened_pass["pass"]["opened_by"] == "Practice Admin"
+    step = _ok(judge.get("/api/judge/checklists"))
+    assert (step["open"], step["required"], step["done"]) == (True, 2, 0)
+    locked = judge.post(f"/api/judge/pairs/{pair['pair_id']}/rank", json={"preferred": "B"})
+    assert locked.status_code == 409 and locked.json()["detail"]["status"] == "locked"
+    for item in step["items"]:
+        assert len(item["checklist"]["points"]) == 3 and item["content"]
         _ok(
             judge.post(
-                f"/api/judge/pairs/{pair['pair_id']}/rate",
+                "/api/judge/checklists",
                 json={
-                    "label": label,
-                    **shown["rating"],
-                    "checklist": {pt["key"]: 1 for pt in shown["checklist"]["points"]},
+                    "pair_id": item["pair_id"],
+                    "label": item["label"],
+                    "answers": {pt["key"]: 1 for pt in item["checklist"]["points"]},
                 },
             )
         )
     progress = _ok(admin.get("/api/admin/study/TRAINING/texts"))["judges"][0]
     assert (progress["checklists"], progress["texts_rated"]) == (2, 2)
+    too_late = admin.post(
+        "/api/admin/study/TRAINING/text-assignments", json={"judge_actor_id": judge_id}
+    )
+    assert too_late.status_code == 409
+    assert too_late.json()["detail"]["status"] == "checklist_pass_open"
 
     # 21. The participant's review and the open release. "Consent Person"
     # ticked open publication in step 17 and had started session 1: both

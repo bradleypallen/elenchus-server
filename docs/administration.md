@@ -637,7 +637,8 @@ All routes require `require_admin` unless marked *(researcher)*.
 | `GET /api/admin/study/{study_id}/participants/{id}/consent` · `POST …/consent/link` · `POST …/consent/researcher-statement` *(researcher)* | A participant's completed consent form / make their consent link, or ask again with a `reason` / make the researcher's statement |
 | `GET`/`POST /api/consent/{token}` *(public — the participant's consent link)* | The consent form to complete, or what was agreed / submit it (`answers`, `typed_name`) |
 | `GET /api/participant/{token}` · `POST …/consent` *(public — the participant's one personal link)* | Their own page: the consent form or their copy of it, and whether each of their sessions can be started / submit the consent form |
-| `GET` / `POST /api/admin/study/{study_id}/checklist` *(researcher)* | The coverage checklist the judges complete with each text's ratings / upload it |
+| `GET` / `POST /api/admin/study/{study_id}/checklist` · `POST …/checklist/open-pass` *(researcher)* | The coverage checklist / upload it / open the checklist pass, after which judges are shown it and nothing more is assigned |
+| `GET` / `POST /api/judge/checklists` *(judge)* | The checklist pass: each text with its topic's points / answer one text |
 | `GET /api/judge/consent` · `POST /api/judge/consent/{form_id}` *(judge)* | The judges' consent forms still to complete and the judge's copies / submit one |
 | `GET /api/admin/study/{study_id}/judges/{judge_id}/consent` · `POST …/ask-again` *(researcher)* | A judge's completed consent form / set it aside, with a `reason`, so the judge is asked again |
 | `GET` / `POST /api/admin/study/{study_id}/protocol-log` *(researcher)* | The study's protocol log: deviations, withdrawals and data requests / add an entry |

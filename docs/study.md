@@ -315,18 +315,36 @@ covered: two to five labels, *not covered* / *covered* if left out.
 `instructions` is shown to the judge above the points.
 
 It is uploaded on the **Judging** tab (*upload the checklist*; in the
-audit log). **Upload it before assigning pairs.** From then on a judge's
-form has, under each text's four ratings, the points of that text's topic
-— which topic a text is on is read from the participant's allocation,
-not from the title — and a text is not rated until every point has an
-answer: the checklist travels in the same submission as the ratings
-(`POST /api/judge/pairs/{id}/rate`, `checklist`: point key → the index of
-the option). Every submission is kept and stamped with the checklist's
-version and SHA-256; the newest counts.
+audit log), at any time before the pass below is opened.
 
-Replacing the checklist keeps the answers already given but they no
-longer count: *Panel progress* shows `checklists 0 / n` for those texts
-and the To do list names each judge who must reopen their pairs.
+**Judges do not see it while they rate.** A judge who has read the
+checklist knows what "coverage" is supposed to mean, and the four ratings
+— the study's primary outcome — would stop being independent of it. So
+the checklist is **a pass of its own**:
+
+1. Every judge rates and ranks their whole queue, with no checklist in
+   sight. Assign every pair before the next step: in the real study,
+   once, after data collection has ended.
+2. When no more pairs will be assigned, a researcher presses **open the
+   checklist pass** (`POST /api/admin/study/{id}/checklist/open-pass`).
+   It is done once and cannot be undone; from then on **nothing more can
+   be assigned** in the study. The To do list says when every judge's
+   ratings are in.
+3. Each judge whose queue is complete then has the checklist step: every
+   text again, with the points of that text's topic — which topic a text
+   is on is read from the participant's allocation, not from a title
+   (`GET` / `POST /api/judge/checklists`; answers are point key → the
+   index of the option). From that moment **that judge's ratings and
+   rankings are locked** (409 `locked`). A judge still rating when the
+   pass is opened sees nothing until their queue is done.
+4. The guess at how each writer worked stays last: it opens when the
+   checklist pass is done.
+
+Every submission is kept and stamped with the checklist's version and
+SHA-256; the newest counts. Replacing the checklist keeps the answers
+already given but they no longer count, and the pass asks the new one.
+*Panel progress* shows `checklists k / n` per judge, and the To do list
+names a judge with texts still to do.
 
 In the export, `text_judging.json` carries `coverage_checklists` (every
 version, with its points) and, under each assignment, `checklists` (every
@@ -813,7 +831,7 @@ Researcher routes (admin or researcher):
 | `GET /api/admin/study/{study_id}/participants` | Roster, session status, cell balance, and `todo` — what is waiting and on whom |
 | `GET /api/admin/study/{study_id}/consent` · `POST …/consent/form` | The consent form and how many have given consent / upload the form (`content`: the file's text) |
 | `GET /api/admin/study/{study_id}/participants/{id}/consent` · `POST …/consent/link` · `POST …/consent/researcher-statement` | A participant's completed form / make their consent link, or ask again (`reason`) / make the researcher's statement |
-| `GET` / `POST /api/admin/study/{study_id}/checklist` | The study's coverage checklist (version, points per topic) / upload it (`content`: the file's text) |
+| `GET` / `POST /api/admin/study/{study_id}/checklist` · `POST …/checklist/open-pass` | The study's coverage checklist (version, points per topic, whether the pass is open) / upload it (`content`: the file's text) / open the checklist pass — once, when no more pairs will be assigned |
 | `GET /api/admin/study/{study_id}/judges/{judge_id}/consent` · `POST …/consent/ask-again` | A judge's completed consent form in the study, with every earlier time they consented / set it aside (`reason`) so their queue asks again |
 | `GET` / `POST /api/admin/study/{study_id}/protocol-log` | The study's one log — session deviations, withdrawals and its own entries, oldest first / add an entry (`kind`, `participant_code`, `happened_on`, `note`) |
 | `GET` / `POST /api/admin/study/{study_id}/release` · `GET …/releases/{name}` | *(admin)* What an open release built now would hold, and those already built / build one / download one |
@@ -839,6 +857,7 @@ Participant routes:
 |---|---|
 | `GET` / `POST /api/participant/{token}/material` | A participant's own material for review before release, in passages, with their choices so far / save `withheld` (item keys), `removed` (item key → passage positions) and `finished`. Empty until their review has opened; refused once it has closed |
 | `GET /api/participant/{token}` · `POST …/consent` | A participant's own page behind their one personal link: the consent form or their copy, and each session's state (`not_scheduled` / `needs_consent` / `waiting` / `ready` / `in_progress` / `done` / `unavailable`, with the session's link as `start` when there is something to do) / submit the consent form. No account, no session; never the topic, condition, name or code |
+| `GET` / `POST /api/judge/checklists` | *(judge)* The checklist pass, open once the judge's queue is rated and ranked and the pass has been opened: each text with its topic's points and the judge's answers / answer one text (`pair_id`, `label`, `answers`) |
 | `GET /api/judge/consent` · `POST /api/judge/consent/{form_id}` | *(judge)* The judges' consent forms still to complete, one per study the judge has work in, and their copies of those completed / submit one (`answers`, `typed_name`) |
 | `GET` / `POST /api/consent/{token}` | The consent form behind a consent link / submit it (`answers`, `typed_name`). No account, no session |
 | `POST /api/study/{token}` | Open (or resume) a session; `409` if a second link is opened early, or before the consent form is in |

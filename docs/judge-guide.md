@@ -85,14 +85,6 @@ The sentences matter: they are read when the ratings are analysed, and
 they are what lets the study team see whether the panel is reacting to
 substance or to style. A sentence per dimension is required.
 
-**The checklist.** If the study has one, under each text's four ratings
-there is a short **checklist of points drawn from published documentation
-on that text's topic** — each text has the points of its own topic. For
-each point, choose the answer that fits what is on the page (for
-instance *not covered*, *partly covered*, *covered*). Judge what the text
-says, not what the writer probably knows; a point made in other words
-still counts. Every point needs an answer.
-
 Then **the pair**, in the bar at the bottom of the page — it stays in
 view while you scroll either text, so you can re-read both before you
 choose: taken as a whole, which of the two is the better introduction to
@@ -122,6 +114,24 @@ Open a done pair (**✓ done — open to revise**), change what you want and
 press **Save revised pair**. Your latest ratings and ranking are the ones
 that count; earlier ones are kept on record, so revising is never
 "covering up" a mistake — it is expected.
+
+## After your queue: a short checklist for each text
+
+When every pair in your queue is rated and ranked — and the study team
+has closed the queue, so nothing more will be added — one more step
+appears at the top of your queue: **a short checklist for each text**.
+Each text is shown again with a list of points drawn from published
+documentation on its topic, and for each point you choose the answer that
+fits what is on the page (for instance *not covered*, *partly covered*,
+*covered*). Judge what the text says, not what the writer probably knows;
+a point made in other words still counts.
+
+You are shown the checklist only now, and not while you rate, on purpose:
+your ratings should be your own judgement of each text, not a count of
+points. For the same reason, **once this step opens your ratings and
+rankings can no longer be changed** — so revise anything you want to
+revise before your last pair. If the step has not opened yet, your queue
+says so; there is nothing you need to do.
 
 ## One last question
 

@@ -5799,12 +5799,23 @@ function AdminTextJudgingPanel({ fs }) {
   const [error, setError] = useState(null);
   const [judgeForm, setJudgeForm] = useState(null);
   const [checklistFile, setChecklistFile] = useState(null);
+  const openChecklistPass = async () => {
+    if (busy || !studyId) return;
+    if (!confirm('Open the checklist pass?\n\nDo this once, when no more pairs will be assigned in this study. Each judge who has rated and ranked everything is then shown the coverage checklist, and from that moment their ratings and rankings can no longer be changed and nothing more can be assigned.\n\nThis cannot be undone.')) return;
+    setBusy(true); setError(null); setNote(null);
+    try {
+      await api(`/api/admin/study/${encodeURIComponent(studyId)}/checklist/open-pass`, { method: 'POST' });
+      setNote('The checklist pass is open.');
+      await loadListing(studyId);
+    } catch (e) { setError(e.message); }
+    setBusy(false);
+  };
   const uploadChecklist = async () => {
     if (busy || !checklistFile || !studyId) return;
     const has = listing && listing.checklist;
     if (!confirm(has
-        ? 'Replace this study’s coverage checklist?\n\nTexts already rated keep the answers given to the old one, but they no longer count: each judge is asked to reopen those pairs and complete the new checklist.'
-        : 'Upload this coverage checklist?\n\nFrom now on a judge completes it with each text’s ratings. Upload it before assigning pairs: a text rated earlier has to be reopened.')) return;
+        ? 'Replace this study’s coverage checklist?\n\nAnswers already given to the old one are kept but no longer count: in the checklist pass each judge is asked the new one.'
+        : 'Upload this coverage checklist?\n\nJudges are not shown it while they rate. It is a separate step, which opens only when you press “open the checklist pass” after every pair has been assigned and rated.')) return;
     setBusy(true); setError(null); setNote(null);
     try {
       const content = await checklistFile.text();
@@ -5942,6 +5953,11 @@ function AdminTextJudgingPanel({ fs }) {
                   style={{ ...authLinkStyle, fontSize: fs(11), opacity: busy || !checklistFile ? 0.5 : 1 }}>
             {listing && listing.checklist ? 'replace the checklist' : 'upload the checklist'}
           </button>
+          {listing && listing.checklist && (listing.checklist_pass
+            ? <span style={{ color: 'var(--commit)' }}>· checklist pass open since {new Date(listing.checklist_pass.opened_at_utc).toLocaleDateString([], { day: 'numeric', month: 'short' })} ({listing.checklist_pass.opened_by}) — nothing more is assigned</span>
+            : <button onClick={openChecklistPass} disabled={busy}
+                      title="Judges are shown the checklist only after this. Press it once, when every pair has been assigned."
+                      style={{ ...authLinkStyle, fontSize: fs(11) }}>open the checklist pass…</button>)}
         </div>
         {note && <div style={{ marginTop: 8, fontSize: fs(11), fontFamily: 'var(--sans)', color: 'var(--commit)' }}>{note}</div>}
         {error && <div style={{ marginTop: 8, fontSize: fs(11), fontFamily: 'var(--sans)', color: 'var(--deny)' }}>{error}</div>}
@@ -8218,7 +8234,8 @@ function SurveyRunner({ fs, sessionId, onDone }) {
 
 function JudgeInterface({ fs, logout }) {
   // 'queue' | 'pair' (the study: a participant's two texts, labelled A and B)
-  //         | 'guesses' (the pass after the queue is done)
+  //         | 'checklists' (the coverage checklist: a pass of its own, after the ratings)
+  //         | 'guesses' (the last pass)
   const [view, setView] = useState('queue');
   const [activeId, setActiveId] = useState(null);
   const home = () => { setView('queue'); setActiveId(null); };
@@ -8244,10 +8261,13 @@ function JudgeInterface({ fs, logout }) {
         {view === 'queue'
           ? <JudgeQueue fs={fs}
               onOpenPair={(id) => { setActiveId(id); setView('pair'); }}
-              onGuess={() => setView('guesses')} />
+              onGuess={() => setView('guesses')}
+              onChecklist={() => setView('checklists')} />
           : view === 'pair'
             ? <JudgeRatePair fs={fs} pairId={activeId} onDone={home} />
-            : <JudgeGuesses fs={fs} onDone={home} />}
+            : view === 'checklists'
+              ? <JudgeChecklists fs={fs} onDone={home} />
+              : <JudgeGuesses fs={fs} onDone={home} />}
       </div>
     </div>
   );
@@ -8257,7 +8277,7 @@ function JudgeInterface({ fs, logout }) {
 // B for this judge, in this judge's own random order. Shows only the two
 // topics and what is still to do on each — nothing about who wrote them
 // or how.
-function JudgePairQueue({ fs, pairs, guessing, onOpenPair, onGuess }) {
+function JudgePairQueue({ fs, pairs, guessing, checklist, onOpenPair, onGuess, onChecklist }) {
   const pending = pairs.filter(t => t.status === 'pending');
   const done = pairs.filter(t => t.status !== 'pending');
   const progress = (t) => {
@@ -8281,7 +8301,7 @@ function JudgePairQueue({ fs, pairs, guessing, onOpenPair, onGuess }) {
       <span style={{ display: 'flex', gap: 14, alignItems: 'baseline' }}>
         {!isDone && progress(t) && <span style={{ fontSize: fs(10), fontFamily: 'var(--mono)', color: 'var(--tension)' }}>{progress(t)}</span>}
         {isDone
-          ? <span style={{ fontSize: fs(10), color: 'var(--commit)' }}>✓ done — open to revise</span>
+          ? <span style={{ fontSize: fs(10), color: 'var(--commit)' }}>{checklist && checklist.open ? '✓ done' : '✓ done — open to revise'}</span>
           : <span style={{ fontSize: fs(10), letterSpacing: 1, fontFamily: 'var(--mono)', color: 'var(--accent)' }}>OPEN →</span>}
       </span>
     </div>
@@ -8295,6 +8315,30 @@ function JudgePairQueue({ fs, pairs, guessing, onOpenPair, onGuess }) {
         on each; then say which of the two is the better introduction to its topic. Work from the top.
         You can reopen a pair and revise. Your judgements are confidential.
       </p>
+      {checklist && checklist.waiting_for_staff && (
+        <div style={{ padding: '12px 14px', marginBottom: 18, borderRadius: 6, background: 'var(--surface)', border: '1px solid var(--border)',
+                      fontFamily: 'var(--sans)', fontSize: fs(13), color: 'var(--text-dim)' }}>
+          Every pair is rated and ranked — thank you. There are two short steps left; they open once the study team
+          has closed the queue, and this page will show them. Until then you can still reopen a pair and revise it.
+        </div>
+      )}
+      {checklist && checklist.open && checklist.done < checklist.required && (
+        <div onClick={onChecklist} style={{
+          padding: '12px 14px', marginBottom: 18, borderRadius: 6, cursor: 'pointer',
+          background: 'var(--tension-bg)', border: '1px solid var(--tension-border)',
+          display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12 }}>
+          <span style={{ fontFamily: 'var(--sans)', fontSize: fs(13) }}>
+            Every pair is done — next: a short checklist for each text
+            <span style={{ color: 'var(--text-muted)' }}> ({checklist.done} of {checklist.required} done). Your ratings can no longer be changed.</span>
+          </span>
+          <span style={{ fontSize: fs(10), letterSpacing: 1, fontFamily: 'var(--mono)', color: 'var(--accent)' }}>OPEN →</span>
+        </div>
+      )}
+      {checklist && checklist.open && checklist.done === checklist.required && checklist.required > 0 && (
+        <div onClick={onChecklist} style={{ marginBottom: 10, cursor: 'pointer', fontFamily: 'var(--sans)', fontSize: fs(11), color: 'var(--text-muted)' }}>
+          <span style={{ color: 'var(--commit)' }}>✓ checklists done</span> — open to revise
+        </div>
+      )}
       {guessing && guessing.open && (
         <div onClick={onGuess} style={{
           padding: '12px 14px', marginBottom: 18, borderRadius: 6, cursor: 'pointer',
@@ -8332,9 +8376,6 @@ function JudgeRatePair({ fs, pairId, onDone }) {
   const [busy, setBusy] = useState(false);
   const [ratings, setRatings] = useState({ A: {}, B: {} });
   const [why, setWhy] = useState({ A: {}, B: {} });
-  // The coverage checklist (coverage_checklist.py): point key → the index
-  // of the option chosen, per text. Empty in a study without one.
-  const [checks, setChecks] = useState({ A: {}, B: {} });
   const [preferred, setPreferred] = useState(null);
   const openedAt = useRef(Date.now());
 
@@ -8343,15 +8384,14 @@ function JudgeRatePair({ fs, pairId, onDone }) {
       try {
         const d = await api(`/api/judge/pairs/${pairId}`);
         setData(d);
-        const r = { A: {}, B: {} }, w = { A: {}, B: {} }, c = { A: {}, B: {} };
+        const r = { A: {}, B: {} }, w = { A: {}, B: {} };
         for (const label of ['A', 'B']) {
           if (d.texts[label].rating) {
             r[label] = d.texts[label].rating.ratings || {};
             w[label] = d.texts[label].rating.justifications || {};
           }
-          if (d.texts[label].checklist && d.texts[label].checklist.answers) c[label] = d.texts[label].checklist.answers;
         }
-        setRatings(r); setWhy(w); setChecks(c); setPreferred(d.preferred || null);
+        setRatings(r); setWhy(w); setPreferred(d.preferred || null);
         openedAt.current = Date.now();
       } catch (e) { setError(e.message); }
     })();
@@ -8363,15 +8403,11 @@ function JudgeRatePair({ fs, pairId, onDone }) {
   const { rubric } = data;
   const scale = [];
   for (let v = rubric.scale.min; v <= rubric.scale.max; v++) scale.push(v);
-  const hasChecklist = !!(data.texts.A.checklist || data.texts.B.checklist);
-  const checklistComplete = (label) => {
-    const cl = data.texts[label].checklist;
-    return !cl || cl.points.every(pt => Number.isInteger(checks[label][pt.key]));
-  };
   const textComplete = (label) => rubric.dimensions.every(d =>
-    Number.isInteger(ratings[label][d.key]) && (why[label][d.key] || '').trim().length > 0) && checklistComplete(label);
-  const toSubmit = 'all four dimensions and a sentence for each, on both texts'
-    + (hasChecklist ? ', every point of each checklist' : '') + ', and your choice of the better one';
+    Number.isInteger(ratings[label][d.key]) && (why[label][d.key] || '').trim().length > 0);
+  const toSubmit = 'all four dimensions and a sentence for each, on both texts, and your choice of the better one';
+  // Once the checklist step has begun, the ratings stand as they are.
+  const locked = !!data.locked;
   const complete = textComplete('A') && textComplete('B') && (preferred === 'A' || preferred === 'B');
   const wasDone = data.status === 'completed';
 
@@ -8383,8 +8419,7 @@ function JudgeRatePair({ fs, pairId, onDone }) {
       for (const label of ['A', 'B']) {
         await api(`/api/judge/pairs/${pairId}/rate`, {
           method: 'POST',
-          body: JSON.stringify({ label, ratings: ratings[label], justifications: why[label],
-                                 checklist: data.texts[label].checklist ? checks[label] : null, seconds_spent: seconds }),
+          body: JSON.stringify({ label, ratings: ratings[label], justifications: why[label], seconds_spent: seconds }),
         });
       }
       await api(`/api/judge/pairs/${pairId}/rank`, {
@@ -8436,26 +8471,6 @@ function JudgeRatePair({ fs, pairId, onDone }) {
               placeholder={rubric.justification.help} style={input} />
           </div>
         ))}
-        {t.checklist && (
-          <div style={{ marginTop: 6 }}>
-            <div style={label}>Checklist for text {tag} — points from published documentation on this topic</div>
-            {t.checklist.instructions && (
-              <div style={{ fontFamily: 'var(--sans)', fontSize: fs(11), color: 'var(--text-dim)', lineHeight: 1.6, marginBottom: 10 }}>{t.checklist.instructions}</div>
-            )}
-            {t.checklist.points.map(pt => (
-              <div key={pt.key} style={{ marginBottom: 12 }}>
-                <div style={{ fontFamily: 'var(--sans)', fontSize: fs(12), lineHeight: 1.6, marginBottom: 5 }}>{pt.number}. {pt.text}</div>
-                <div role="radiogroup" aria-label={`Text ${tag}, checklist point ${pt.number}`} style={{ display: 'flex', gap: 5, flexWrap: 'wrap' }}>
-                  {t.checklist.options.map((o, i) => (
-                    <div key={i} role="radio" aria-checked={checks[tag][pt.key] === i} aria-label={`Text ${tag}, point ${pt.number}: ${o}`}
-                         onClick={() => setChecks(c => ({ ...c, [tag]: { ...c[tag], [pt.key]: i } }))}
-                         style={{ ...pill(checks[tag][pt.key] === i), padding: '5px 10px', fontFamily: 'var(--sans)', fontSize: fs(11) }}>{o}</div>
-                  ))}
-                </div>
-              </div>
-            ))}
-          </div>
-        )}
       </div>
     );
   };
@@ -8501,21 +8516,111 @@ function JudgeRatePair({ fs, pairId, onDone }) {
           ))}
         </div>
         <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
-          <button onClick={submit} disabled={busy || !complete} title={complete ? '' : `To submit: ${toSubmit}`} style={{
+          <button onClick={submit} disabled={busy || !complete || locked} title={locked ? 'Your ratings are complete and can no longer be changed' : complete ? '' : `To submit: ${toSubmit}`} style={{
             padding: '10px 18px', background: 'var(--accent)', border: 'none', borderRadius: 6,
             color: '#111', fontSize: fs(12), letterSpacing: 1, fontWeight: 500,
-            cursor: busy || !complete ? 'default' : 'pointer', opacity: busy || !complete ? 0.5 : 1 }}>
-            {busy ? '…' : wasDone ? 'SAVE REVISED PAIR' : 'SUBMIT PAIR'}</button>
+            cursor: busy || !complete || locked ? 'default' : 'pointer', opacity: busy || !complete || locked ? 0.5 : 1 }}>
+            {busy ? '…' : locked ? 'LOCKED' : wasDone ? 'SAVE REVISED PAIR' : 'SUBMIT PAIR'}</button>
           <button onClick={onDone} style={{
             padding: '10px 14px', background: 'none', border: '1px solid var(--border)', borderRadius: 6,
             color: 'var(--text-muted)', fontSize: fs(12), letterSpacing: 1, cursor: 'pointer' }}>BACK</button>
         </div>
-        {(error || !complete) && (
+        {(error || !complete || locked) && (
           <div style={{ flexBasis: '100%', fontFamily: 'var(--sans)', fontSize: fs(11), color: error ? 'var(--deny)' : 'var(--text-muted)' }}>
-            {error || `To submit: ${toSubmit}.`}
+            {error || (locked
+              ? 'Your ratings and ranking for this pair are complete. They can no longer be changed, because the checklist step has begun; if one is a mistake, write to the study team.'
+              : `To submit: ${toSubmit}.`)}
           </div>
         )}
       </div>
+    </div>
+  );
+}
+
+// The checklist pass (coverage_checklist.py): after every pair is rated
+// and ranked and the study team has closed the queue, a short checklist
+// for each text — the points of that text's topic, drawn from published
+// documentation. Kept apart from the rating form so that what the
+// checklist says cannot find its way into the ratings.
+function JudgeChecklists({ fs, onDone }) {
+  const [data, setData] = useState(null);
+  const [answers, setAnswers] = useState({});
+  const [saved, setSaved] = useState({});
+  const [busy, setBusy] = useState({});   // per text: one save never holds up another
+  const [error, setError] = useState(null);
+  const idOf = (item) => `${item.pair_id}:${item.label}`;
+  useEffect(() => {
+    (async () => {
+      try {
+        const d = await api('/api/judge/checklists');
+        setData(d);
+        const a = {}, sv = {};
+        d.items.forEach(item => { a[idOf(item)] = item.checklist.answers || {}; sv[idOf(item)] = !!item.checklist.answers; });
+        setAnswers(a); setSaved(sv);
+      } catch (e) { setError(e.message); }
+    })();
+  }, []);
+  if (error && !data) return <div style={{ padding: 32 }}><StudyError fs={fs} message={error} /></div>;
+  if (!data) return <div style={{ padding: 32, color: 'var(--text-muted)', fontSize: fs(12) }}>Loading…</div>;
+  const complete = (item) => item.checklist.points.every(pt => Number.isInteger((answers[idOf(item)] || {})[pt.key]));
+  const save = async (item) => {
+    const id = idOf(item);
+    if (busy[id] || !complete(item)) return;
+    setBusy(b => ({ ...b, [id]: true })); setError(null);
+    try {
+      await api('/api/judge/checklists', { method: 'POST', body: JSON.stringify({ pair_id: item.pair_id, label: item.label, answers: answers[idOf(item)] }) });
+      setSaved(sv => ({ ...sv, [id]: true }));
+    } catch (e) { setError(e.message); }
+    setBusy(b => ({ ...b, [id]: false }));
+  };
+  const pill = (active) => ({
+    padding: '5px 10px', borderRadius: 4, cursor: 'pointer', fontSize: fs(11), fontFamily: 'var(--sans)', border: '1px solid',
+    borderColor: active ? 'var(--accent)' : 'var(--border)', background: active ? 'var(--accent)' : 'var(--surface)',
+    color: active ? '#111' : 'var(--text-dim)',
+  });
+  const label = { fontSize: fs(10), letterSpacing: 2, color: 'var(--text-muted)', marginBottom: 8, textTransform: 'uppercase' };
+  const left = data.items.filter(item => !saved[idOf(item)]).length;
+  return (
+    <div style={{ maxWidth: 820, margin: '0 auto', padding: 32 }}>
+      <h1 style={{ fontSize: fs(22), fontWeight: 300, marginBottom: 6 }}>A short checklist for each text</h1>
+      <p style={{ color: 'var(--text-dim)', fontFamily: 'var(--sans)', fontSize: fs(12), lineHeight: 1.7, marginBottom: 20 }}>
+        Your ratings and rankings are complete and now stand as they are. For each text, say how far it covers each of
+        the points below, which are drawn from published documentation on its topic. Judge what is on the page, not
+        what the writer probably knows; a point made in other words still counts. {left > 0 ? `${left} still to do.` : 'All done — thank you.'}
+      </p>
+      {!data.open && <p style={{ color: 'var(--text-muted)', fontFamily: 'var(--sans)', fontSize: fs(12) }}>This step is not open yet.</p>}
+      {data.items.map(item => (
+        <div key={idOf(item)} style={{ marginBottom: 26, paddingTop: 16, borderTop: '1px solid var(--border)' }}>
+          <div style={label}>Text {item.label} · {item.topic_title} · {item.word_count} words</div>
+          <div style={{ padding: '14px 16px', borderRadius: 6, background: 'var(--surface)', border: '1px solid var(--border)',
+                        fontFamily: 'var(--sans)', fontSize: fs(13), lineHeight: 1.75, whiteSpace: 'pre-wrap', marginBottom: 14 }}>
+            {item.content}
+          </div>
+          {item.checklist.instructions && (
+            <div style={{ fontFamily: 'var(--sans)', fontSize: fs(11), color: 'var(--text-dim)', lineHeight: 1.6, marginBottom: 10 }}>{item.checklist.instructions}</div>
+          )}
+          {item.checklist.points.map(pt => (
+            <div key={pt.key} style={{ marginBottom: 12 }}>
+              <div style={{ fontFamily: 'var(--sans)', fontSize: fs(12), lineHeight: 1.6, marginBottom: 5 }}>{pt.number}. {pt.text}</div>
+              <div role="radiogroup" aria-label={`Text ${item.label}, point ${pt.number}`} style={{ display: 'flex', gap: 5, flexWrap: 'wrap' }}>
+                {item.checklist.options.map((o, i) => (
+                  <div key={i} role="radio" aria-checked={(answers[idOf(item)] || {})[pt.key] === i} aria-label={`Text ${item.label}, point ${pt.number}: ${o}`}
+                       onClick={() => { setAnswers(a => ({ ...a, [idOf(item)]: { ...(a[idOf(item)] || {}), [pt.key]: i } })); setSaved(sv => ({ ...sv, [idOf(item)]: false })); }}
+                       style={pill((answers[idOf(item)] || {})[pt.key] === i)}>{o}</div>
+                ))}
+              </div>
+            </div>
+          ))}
+          <button onClick={() => save(item)} disabled={busy[idOf(item)] || !complete(item) || saved[idOf(item)]} style={{
+            padding: '9px 16px', background: 'var(--accent)', border: 'none', borderRadius: 6, color: '#111', fontSize: fs(11),
+            letterSpacing: 1, fontWeight: 500, cursor: 'pointer',
+            opacity: busy[idOf(item)] || !complete(item) || saved[idOf(item)] ? 0.5 : 1 }}>
+            {saved[idOf(item)] ? 'SAVED ✓' : 'SAVE THIS CHECKLIST'}</button>
+        </div>
+      ))}
+      {error && <StudyError fs={fs} message={error} />}
+      <button onClick={onDone} style={{ padding: '10px 14px', background: 'none', border: '1px solid var(--border)', borderRadius: 6,
+                                        color: 'var(--text-muted)', fontSize: fs(12), letterSpacing: 1, cursor: 'pointer' }}>BACK TO YOUR QUEUE</button>
     </div>
   );
 }
@@ -8629,9 +8734,10 @@ function JudgeGuesses({ fs, onDone }) {
   );
 }
 
-function JudgeQueue({ fs, onOpenPair, onGuess }) {
+function JudgeQueue({ fs, onOpenPair, onGuess, onChecklist }) {
   const [pairs, setPairs] = useState(null);
   const [guessing, setGuessing] = useState(null);
+  const [checklist, setChecklist] = useState(null);
   const [consent, setConsent] = useState(null);
   const [showCopy, setShowCopy] = useState(false);
   const [error, setError] = useState(null);
@@ -8639,7 +8745,7 @@ function JudgeQueue({ fs, onOpenPair, onGuess }) {
   const load = async () => {
     try {
       const [t, c] = await Promise.all([api('/api/judge/pairs'), api('/api/judge/consent')]);
-      setPairs(t.pairs || []); setGuessing(t.guessing || null); setConsent(c);
+      setPairs(t.pairs || []); setGuessing(t.guessing || null); setChecklist(t.checklist || null); setConsent(c);
     } catch (e) { setError(e.message); }
   };
   useEffect(() => { load(); }, []);
@@ -8668,7 +8774,8 @@ function JudgeQueue({ fs, onOpenPair, onGuess }) {
   }
   return (
     <div>
-      <JudgePairQueue fs={fs} pairs={pairs} guessing={guessing} onOpenPair={onOpenPair} onGuess={onGuess} />
+      <JudgePairQueue fs={fs} pairs={pairs} guessing={guessing} checklist={checklist}
+                      onOpenPair={onOpenPair} onGuess={onGuess} onChecklist={onChecklist} />
       {consent.given.length > 0 && (
         <div style={{ maxWidth: 720, margin: '0 auto', padding: '0 32px 28px', fontSize: fs(11), fontFamily: 'var(--sans)', color: 'var(--text-muted)' }}>
           <button onClick={() => setShowCopy(v => !v)} style={{ ...authLinkStyle, fontSize: fs(11) }}>

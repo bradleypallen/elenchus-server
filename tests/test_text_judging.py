@@ -338,22 +338,15 @@ class TestJudgeView:
             "rated",
             "ranked",
             "preferred",
+            # True once the checklist pass has begun for this judge: the
+            # ratings then stand as they are.
+            "locked",
         }
+        assert view["locked"] is False
         assert set(view["texts"]) == {"A", "B"}
         for label in ("A", "B"):
             t = view["texts"][label]
-            assert set(t) == {
-                "topic_title",
-                "topic_brief",
-                "content",
-                "word_count",
-                "rating",
-                # The coverage checklist for the text's topic — None here:
-                # this study has none (tests/test_coverage_checklist.py
-                # checks what it carries when there is one).
-                "checklist",
-            }
-            assert t["checklist"] is None
+            assert set(t) == {"topic_title", "topic_brief", "content", "word_count", "rating"}
             assert t["content"].startswith("An introduction to") and t["rating"] is None
         about_this_pair = json.dumps({k: v for k, v in view.items() if k != "rubric"}).lower()
         for leak in (
