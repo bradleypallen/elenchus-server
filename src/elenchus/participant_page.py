@@ -38,7 +38,7 @@ import logging
 import secrets
 from datetime import UTC, datetime
 
-from . import consent
+from . import consent, withdrawal
 from .db import platform as pdb
 
 logger = logging.getLogger(__name__)
@@ -129,8 +129,19 @@ def view(con, token: str) -> dict:
     not type here; nothing about their sessions but the number and
     whether each is open."""
     participant = participant_for(con, token)
+    gone = withdrawal.participant_state(con, participant["id"])
+    if gone is not None:
+        # They have withdrawn: the page says so, and offers nothing more.
+        # Whether their data was kept or erased is theirs to know.
+        return {
+            "withdrawn": {"data": gone["data"]},
+            "consent": {"state": "not_required"},
+            "sessions": [],
+            "all_done": False,
+        }
     sessions = [_session_entry(con, participant, period) for period in (1, 2)]
     return {
+        "withdrawn": None,
         "consent": consent.page_view(con, participant),
         "sessions": sessions,
         "all_done": all(s["state"] == "done" for s in sessions),

@@ -7,6 +7,22 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- **Withdrawal** (`withdrawal.py`, platform migration `0035`). The
+  roster's **withdraw…** records that a participant has stopped with
+  their data **kept** — a session under way is closed, their links stop
+  offering sessions, nothing more is scheduled or chased — or, for an
+  administrator with the code typed out, **erases** it: the per-session
+  databases, texts, questionnaire answers, session records, the panel's
+  ratings of their texts, the interview text, and their name and
+  screening answers. The code and allocated cell, the consent record,
+  session tombstones, cost rows and the log stay. Judges are withdrawn
+  from *Panel progress* the same two ways. Every withdrawal is logged
+  (the *Withdrawals* box; `withdrawals.json` and `participants.json` →
+  `withdrawn` in the export); an erasure is logged before it starts, and
+  one that did not finish says so and completes when run again. The box
+  names earlier export downloads and checks the backup retention against
+  the 30 days promised. `docs/data-access.md` policy version 11.
+
 - **One link per participant** (`participant_page.py`, platform migration
   `0033`). Each participant has a page of their own behind one personal
   link — *Copy their link* on their row — which is the only thing the

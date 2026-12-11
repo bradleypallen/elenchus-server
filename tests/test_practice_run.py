@@ -570,3 +570,41 @@ def test_the_runbooks_practice_run_needs_only_an_admin_account():
     progress = _ok(admin.get("/api/admin/study/TRAINING/texts"))["judges"][0]
     assert progress["consent"]["state"] == "given"
     assert progress["consent"]["choices"] == {"named_acknowledgement": False}
+
+    # 19. A withdrawal: someone stops part-way, with their data kept —
+    # their session closes and their page says so — and then (an admin)
+    # their data is erased: the name goes, the log says what was removed,
+    # and the archive from step 13, which held their data, is off the server.
+    leaver = _ok(
+        admin.post("/api/admin/study/TRAINING/participants", json={"display_name": "Leaver"})
+    )
+    leaver_link = f"/api/participant/{leaver['page_token']}"
+    leaving = TestClient(app)
+    ready = _ok(
+        leaving.post(
+            f"{leaver_link}/consent", json={"answers": answers, "typed_name": "Leaver Person"}
+        )
+    )
+    _ok(leaving.post(f"/api/study/{ready['sessions'][0]['start']}"))
+    _ok(leaving.post("/api/study/session/begin-tutorial"))
+    withdraw_url = f"/api/admin/study/TRAINING/participants/{leaver['id']}/withdraw"
+    kept = _ok(admin.post(withdraw_url, json={"data": "kept"}))["participant"]
+    assert kept["withdrawn"]["data"] == "kept"
+    assert kept["sessions"][0]["session_state"] == "interrupted"
+    assert _ok(leaving.get(leaver_link))["withdrawn"] == {"data": "kept"}
+    assert _ok(admin.get("/api/admin/study/TRAINING/exports"))["exports"]  # step 13's archive
+    unconfirmed = admin.post(withdraw_url, json={"data": "erased", "confirm": "Leaver"})
+    assert unconfirmed.status_code == 422
+    erased = _ok(
+        admin.post(withdraw_url, json={"data": "erased", "confirm": leaver["participant_code"]})
+    )
+    assert erased["participant"]["display_name"] == ""
+    assert erased["participant"]["withdrawn"]["erased"]["session_databases"] >= 1
+    assert _ok(admin.get("/api/admin/study/TRAINING/exports"))["exports"] == []
+    assert erased["export_downloads"] and erased["backups_keep_the_promise"] is True
+    log = _ok(admin.get("/api/admin/study/TRAINING/withdrawals"))["withdrawals"]
+    assert [(w["participant_code"], w["data"]) for w in log] == [
+        (leaver["participant_code"], "kept"),
+        (leaver["participant_code"], "erased"),
+    ]
+    assert _ok(leaving.get(leaver_link))["withdrawn"] == {"data": "erased"}

@@ -116,14 +116,17 @@ def _given_view(con, record: dict) -> dict:
     }
 
 
-def overview(con, judge_actor_id: int) -> dict:
+def overview(con, judge_actor_id: int, *, skip_studies=()) -> dict:
     """What a judge's own screen needs: the forms still to complete
     (`outstanding`, one per study they have work in), and their copies of
     the ones completed. A form is identified by its id — the judge's view
-    carries nothing else about a study."""
+    carries nothing else about a study. `skip_studies` are studies there
+    is nothing to ask about (the judge has withdrawn from them)."""
     outstanding, given = [], []
     for study_id in _studies_of(con, judge_actor_id):
         record = standing(con, study_id, judge_actor_id)
+        if record is None and study_id in skip_studies:
+            continue
         if record is not None:
             given.append(_given_view(con, record))
             continue

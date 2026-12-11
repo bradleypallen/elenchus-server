@@ -50,6 +50,7 @@ from . import (
     study_enrolment,
     study_text,
     text_judging,
+    withdrawal,
 )
 from . import backup as backup_mod
 from . import cost_ledger as cost_ledger_mod
@@ -1875,6 +1876,7 @@ def _participant_view(con, participant: dict) -> dict:
             # the participant's one link, which is the first thing sent.
             "consent": consent.roster_view(con, participant),
             "page_token": participant_page.token_for(con, participant["id"]),
+            "withdrawn": withdrawal.participant_state(con, participant["id"]),
         }
     sessions = []
     rows: dict[int, dict | None] = {1: None, 2: None}
@@ -1922,6 +1924,7 @@ def _participant_view(con, participant: dict) -> dict:
         "window": window,
         "consent": consent.roster_view(con, participant),
         "page_token": participant_page.token_for(con, participant["id"]),
+        "withdrawn": withdrawal.participant_state(con, participant["id"]),
         **_block_view(con, participant),
     }
 
@@ -2043,6 +2046,15 @@ def admin_schedule_participant(
     if participant["revealed_at"] is not None:
         raise HTTPException(
             409, {"user_message": "This participant's session 1 is already scheduled"}
+        )
+    if withdrawal.is_withdrawn(con, participant_id):
+        raise HTTPException(
+            409,
+            {
+                "status": "withdrawn",
+                "user_message": f"{participant['participant_code']} has withdrawn from the "
+                "study: nothing more is scheduled for them.",
+            },
         )
     # No consent, no session: in a study with a consent form, the
     # sequence is not revealed and no link is issued before the form is in.
@@ -2376,10 +2388,25 @@ def _study_todo(con, study_id: str, views: list[dict]) -> list[dict]:
                     else ": press Run the baseline under Model and probe set."
                 ),
             )
+    for row in withdrawal.unfinished(con, study_id):
+        who = row["participant_code"] or "a judge"
+        add(
+            "you",
+            f"The erasure of {who}'s data was begun and did not finish: press Withdraw on "
+            "their row again (an administrator), and it will complete.",
+            code=row["participant_code"],
+            urgent=True,
+        )
     flagged_blocks = set()
     for view in views:
         code = view["participant_code"]
+        gone = view.get("withdrawn")
+        if gone and gone["data"] == withdrawal.DATA_ERASED:
+            continue  # nothing of theirs is left to do anything about
         c = view.get("consent") or {}
+        if gone:
+            c = {}  # stopped, data kept: no consent to chase, nothing to schedule
+            view = {**view, "concealed": False, "sessions": view.get("sessions") or []}
         if c.get("required") and c.get("state") != "given":
             add(
                 "participant",
@@ -2456,6 +2483,7 @@ def _study_todo(con, study_id: str, views: list[dict]) -> list[dict]:
                 p["judge_actor_id"]
                 for p in pdb.list_text_pairs_for_study(con, study_id)
                 if judge_consent.standing(con, study_id, p["judge_actor_id"]) is None
+                and not withdrawal.judge_withdrawn(con, study_id, p["judge_actor_id"])
             }
         )
         for judge_id in waiting:
@@ -2531,6 +2559,7 @@ def admin_log_deviation(
     session = pdb.find_study_session(con, session_id)
     if session is None or not session.get("study_token"):
         raise HTTPException(404, "Study session not found")
+    _refuse_if_erased(con, session_id=session_id)
     try:
         with reg.platform_lock:
             record = pdb.create_session_deviation(
@@ -2728,6 +2757,15 @@ def participant_page_consent(token: str, req: ConsentGiveRequest):
         participant = participant_page.participant_for(con, token)
     except LookupError as e:
         raise HTTPException(404, str(e)) from None
+    if withdrawal.is_withdrawn(con, participant["id"]):
+        raise HTTPException(
+            409,
+            {
+                "status": "withdrawn",
+                "user_message": "You have withdrawn from this study, so there is nothing to "
+                "complete here. Please write to the study team if that is not right.",
+            },
+        )
     _consent_call(
         consent.give_for_participant,
         participant=participant,
@@ -2796,6 +2834,248 @@ def admin_upload_consent_form(
     return _consent_summary(get_registry().platform_con(), study_id)
 
 
+def _refuse_if_erased(con, *, session_id: int | None = None, participant_id: int | None = None):
+    """Nothing new is recorded about someone whose data was erased at
+    their request — a deviation, a session log or a transcript added
+    afterwards would put back what they asked to have removed."""
+    if participant_id is None and session_id is not None:
+        session = pdb.find_study_session(con, session_id) or {}
+        token = pdb.find_participant_token(con, session.get("study_token") or "") or {}
+        participant_id = token.get("participant_id")
+    if withdrawal.is_erased(con, participant_id):
+        raise HTTPException(
+            409,
+            detail={
+                "status": "erased",
+                "user_message": "This participant's data was erased at their request: nothing "
+                "more is recorded about them.",
+            },
+        )
+
+
+class WithdrawalRequest(BaseModel):
+    """Body for recording a withdrawal: whether the data is `kept` or
+    `erased`, the day the person asked (today if left out), an optional
+    note, and — for an erasure — `confirm`: the participant's code (or
+    the judge's name) typed out."""
+
+    data: str
+    asked_on: str | None = None
+    note: str = ""
+    confirm: str = ""
+
+
+def _withdrawal_checked(req: WithdrawalRequest, actor: dict, *, expected: str):
+    """Validate a withdrawal request. An erasure is an administrator's
+    act and needs its target typed out."""
+    try:
+        data, asked_on, note = withdrawal.validate(req.data, req.asked_on, req.note)
+    except withdrawal.WithdrawalError as e:
+        raise HTTPException(422, detail={"user_message": str(e)}) from None
+    if data == withdrawal.DATA_ERASED:
+        if actor.get("kind") != "admin":
+            raise HTTPException(
+                403,
+                detail={
+                    "user_message": "Erasing someone's data is an administrator's act. You "
+                    "can record that they have stopped, with their data kept."
+                },
+            )
+        if req.confirm.strip() != expected:
+            raise HTTPException(
+                422,
+                detail={
+                    "user_message": f"To erase, type {expected!r} exactly: this cannot be undone."
+                },
+            )
+    return data, asked_on, note
+
+
+def _already_withdrawn(state: dict | None, data: str) -> bool:
+    """Nothing left to record: they have withdrawn, and the act asked
+    for would not go further than the one on record."""
+    return (
+        state is not None
+        and state["complete"]
+        and (data == withdrawal.DATA_KEPT or state["data"] == withdrawal.DATA_ERASED)
+    )
+
+
+def _erasure_report(con, study_id: str) -> dict:
+    """What an erasure leaves for people to do: copies of exports already
+    downloaded, and the backups, which the application cannot reach."""
+    retention = backup_mod.policy().retention_days
+    return {
+        "promised_days": withdrawal.PROMISED_DAYS,
+        "backup_retention_days": retention,
+        "backups_keep_the_promise": 0 < retention <= withdrawal.PROMISED_DAYS,
+        "export_downloads": withdrawal.export_downloads(con, study_id),
+    }
+
+
+def _remove_stored_exports(study_id: str) -> int:
+    """Delete the study's export archives held on the server (and their
+    names keys): they were made before an erasure and still hold what
+    was erased. A new export is one press."""
+    removed = 0
+    directory = _exports_dir()
+    for entry in _study_exports(study_id):
+        for name in (entry["name"], entry["pseudonym_file"]):
+            if name and os.path.isfile(os.path.join(directory, name)):
+                os.remove(os.path.join(directory, name))
+        removed += 1
+    if removed:
+        logger.warning(
+            "Stored exports removed after an erasure: study=%s archives=%d", study_id, removed
+        )
+    return removed
+
+
+@app.get("/api/admin/study/{study_id}/withdrawals")
+def admin_list_withdrawals(study_id: str, actor: dict = Depends(auth.require_researcher)):
+    """The study's withdrawals — its log — with what an erasure leaves
+    for people to do."""
+    con = get_registry().platform_con()
+    if pdb.find_study_config(con, study_id) is None:
+        raise HTTPException(404, "Study not found")
+    return {"withdrawals": withdrawal.log_view(con, study_id), **_erasure_report(con, study_id)}
+
+
+@app.post("/api/admin/study/{study_id}/participants/{participant_id}/withdraw")
+def admin_withdraw_participant(
+    study_id: str,
+    participant_id: int,
+    req: WithdrawalRequest,
+    actor: dict = Depends(auth.require_researcher),
+):
+    """Record that a participant has withdrawn. `kept`: a session under
+    way is closed, links not yet opened are voided, nothing more can be
+    scheduled; what was collected stays. `erased` (an administrator,
+    with the code typed out): all of that, and then their sessions,
+    texts and records are removed — the one place a study's records are
+    deleted through the application. Logged either way."""
+    participant = _consent_participant(study_id, participant_id)
+    data, asked_on, note = _withdrawal_checked(
+        req, actor, expected=participant["participant_code"]
+    )
+    reg = get_registry()
+    con = reg.platform_con()
+    state = withdrawal.participant_state(con, participant_id)
+    if _already_withdrawn(state, data):
+        raise HTTPException(
+            409,
+            detail={
+                "status": "already_withdrawn",
+                "user_message": f"{participant['participant_code']} has already withdrawn"
+                + (
+                    " and their data has been erased."
+                    if state["data"] == withdrawal.DATA_ERASED
+                    else ", with their data kept. To erase it, choose erase."
+                ),
+            },
+        )
+    resuming = state is not None and not state["complete"]
+    with reg.platform_lock:
+        stopped = withdrawal.stop_participant(con, participant, actor_id=actor["id"])
+        withdrawal_id = (
+            state["id"]
+            if resuming
+            else withdrawal.open_record(
+                con,
+                study_id=study_id,
+                subject=withdrawal.SUBJECT_PARTICIPANT,
+                participant=participant,
+                data=data,
+                asked_on=asked_on,
+                note=note,
+                actor=actor,
+            )
+        )
+    if data == withdrawal.DATA_ERASED or resuming:
+        # The per-session databases: the dialogues, drafts and capture
+        # logs. Then the platform's rows; then the archives made before.
+        databases = 0
+        for owner_id in withdrawal.session_actor_ids(con, participant):
+            for base in pdb.list_bases_for_actor(con, owner_id):
+                databases += bool(_delete_base(base["id"]))
+        with reg.platform_lock:
+            removed = withdrawal.erase_participant_rows(con, participant, actor_id=actor["id"])
+        removed.update(
+            {
+                "session_databases": databases,
+                "stored_exports": _remove_stored_exports(study_id),
+                **stopped,
+            }
+        )
+        with reg.platform_lock:
+            withdrawal.finish(con, withdrawal_id, removed)
+    fresh = pdb.find_study_participant(con, participant_id)
+    return {"participant": _participant_view(con, fresh), **_erasure_report(con, study_id)}
+
+
+@app.post("/api/admin/study/{study_id}/judges/{judge_actor_id}/withdraw")
+def admin_withdraw_judge(
+    study_id: str,
+    judge_actor_id: int,
+    req: WithdrawalRequest,
+    actor: dict = Depends(auth.require_researcher),
+):
+    """Record that a judge has withdrawn from a study. `kept`: their
+    queue in the study closes and nothing more is assigned; what they
+    rated stays. `erased` (an administrator, with the judge's name typed
+    out): their ratings, justifications, rankings and guesses in the
+    study are removed, with their assignments."""
+    reg = get_registry()
+    con = reg.platform_con()
+    judge = pdb.find_actor_by_id(con, judge_actor_id)
+    if judge is None or judge.get("kind") != "judge":
+        raise HTTPException(404, "Judge not found")
+    if pdb.find_study_config(con, study_id) is None:
+        raise HTTPException(404, "Study not found")
+    data, asked_on, note = _withdrawal_checked(
+        req, actor, expected=judge.get("display_name") or str(judge_actor_id)
+    )
+    state = withdrawal.judge_state(con, study_id, judge_actor_id)
+    if _already_withdrawn(state, data):
+        raise HTTPException(
+            409,
+            detail={
+                "status": "already_withdrawn",
+                "user_message": "This judge has already withdrawn from the study"
+                + (
+                    " and their ratings have been erased."
+                    if state["data"] == withdrawal.DATA_ERASED
+                    else ", with their ratings kept. To erase them, choose erase."
+                ),
+            },
+        )
+    resuming = state is not None and not state["complete"]
+    erasing = data == withdrawal.DATA_ERASED or resuming
+    removed: dict = {}
+    with reg.platform_lock:
+        withdrawal_id = (
+            state["id"]
+            if resuming
+            else withdrawal.open_record(
+                con,
+                study_id=study_id,
+                subject=withdrawal.SUBJECT_JUDGE,
+                judge_actor_id=judge_actor_id,
+                data=data,
+                asked_on=asked_on,
+                note=note,
+                actor=actor,
+            )
+        )
+        if erasing:
+            removed = withdrawal.erase_judge_rows(con, study_id, judge_actor_id)
+    if erasing:
+        removed["stored_exports"] = _remove_stored_exports(study_id)
+        with reg.platform_lock:
+            withdrawal.finish(con, withdrawal_id, removed)
+    return {"withdrawals": withdrawal.log_view(con, study_id), **_erasure_report(con, study_id)}
+
+
 class JudgeConsentAgainRequest(BaseModel):
     """Body for asking a judge to consent again: why."""
 
@@ -2813,12 +3093,20 @@ def _judge_in_study(study_id: str, judge_actor_id: int) -> dict:
     return judge
 
 
+def _judge_consent_overview(con, judge_actor_id: int) -> dict:
+    """A judge's consent forms — less those of a study they have
+    withdrawn from, where there is nothing left to ask."""
+    studies = {p["study_id"] for p in pdb.list_text_pairs_for_judge(con, judge_actor_id)}
+    gone = {s for s in studies if withdrawal.judge_withdrawn(con, s, judge_actor_id)}
+    return judge_consent.overview(con, judge_actor_id, skip_studies=gone)
+
+
 @app.get("/api/judge/consent")
 def judge_consent_overview(actor: dict = Depends(auth.require_judge)):
     """The judge's own consent forms: those still to complete — one per
     study they have work in that asks for one — and their copies of the
     ones completed."""
-    return judge_consent.overview(get_registry().platform_con(), actor["id"])
+    return _judge_consent_overview(get_registry().platform_con(), actor["id"])
 
 
 @app.post("/api/judge/consent/{form_id}")
@@ -2834,7 +3122,7 @@ def judge_consent_give(
         answers=req.answers,
         typed_name=req.typed_name,
     )
-    return judge_consent.overview(get_registry().platform_con(), actor["id"])
+    return _judge_consent_overview(get_registry().platform_con(), actor["id"])
 
 
 @app.get("/api/admin/study/{study_id}/judges/{judge_actor_id}/consent")
@@ -3143,6 +3431,7 @@ def admin_save_session_log(
     """Save the administrator's log for a session: whether consent was
     confirmed aloud, and anything the participant said. Every submission
     is kept; the newest is the session's log."""
+    _refuse_if_erased(get_registry().platform_con(), session_id=session_id)
     _clock_call(
         session_log.record,
         session_id=session_id,
@@ -3565,6 +3854,7 @@ def admin_upload_transcript(
     participant = pdb.find_study_participant(get_registry().platform_con(), req.participant_id)
     if participant is None or participant["study_id"] != study_id:
         raise HTTPException(404, "No such participant in this study")
+    _refuse_if_erased(get_registry().platform_con(), participant_id=participant["id"])
     return {
         "transcript": _transcript_call(
             interview_transcripts.upload,
@@ -3797,6 +4087,7 @@ def admin_list_study_texts(study_id: str, actor: dict = Depends(auth.require_res
                 "guesses": 0,
                 "guesses_required": 0,
                 "consent": judge_consent.panel_view(con, study_id, pair["judge_actor_id"]),
+                "withdrawn": withdrawal.judge_state(con, study_id, pair["judge_actor_id"]),
             },
         )
         row["assigned"] += 1
@@ -3836,6 +4127,15 @@ def admin_assign_texts(
     judge = pdb.find_actor_by_id(con, req.judge_actor_id)
     if judge is None or judge.get("kind") != "judge":
         raise HTTPException(404, "Judge not found")
+    if withdrawal.judge_withdrawn(con, study_id, req.judge_actor_id):
+        raise HTTPException(
+            409,
+            {
+                "status": "withdrawn",
+                "user_message": "This judge has withdrawn from the study: nothing more is "
+                "assigned to them.",
+            },
+        )
     ready = {
         e["participant"]["id"]: e for e in pdb.list_participants_with_both_texts(con, study_id)
     }
@@ -3890,6 +4190,17 @@ def _judge_pair(con, pair_id: int, actor: dict) -> dict:
         raise HTTPException(404, "Pair not found")
     if pair["judge_actor_id"] != actor["id"] and actor.get("kind") != "admin":
         raise HTTPException(403, "Not your pair")
+    if pair["judge_actor_id"] == actor["id"] and withdrawal.judge_withdrawn(
+        con, pair["study_id"], actor["id"]
+    ):
+        raise HTTPException(
+            409,
+            detail={
+                "status": "withdrawn",
+                "user_message": "You have withdrawn from this study, so its texts are no "
+                "longer open to you. Please write to the study team if that is not right.",
+            },
+        )
     # No consent, no rating (judge_consent.py): a judge's pairs in a study
     # with a judges' consent form stay shut until theirs is in.
     if pair["judge_actor_id"] == actor["id"] and judge_consent.missing(
@@ -3914,7 +4225,9 @@ def _judge_pairs(con, actor_id: int) -> list[dict]:
     for pair in pdb.list_text_pairs_for_judge(con, actor_id):
         study_id = pair["study_id"]
         if study_id not in held:
-            held[study_id] = judge_consent.missing(con, study_id, actor_id)
+            held[study_id] = withdrawal.judge_withdrawn(
+                con, study_id, actor_id
+            ) or judge_consent.missing(con, study_id, actor_id)
         if not held[study_id]:
             out.append(pair)
     return out
@@ -3982,7 +4295,7 @@ def judge_pair_queue(actor: dict = Depends(auth.require_judge)):
         "guessing": _guessing(con, actor["id"]),
         # How many consent forms stand between the judge and pairs not
         # shown here (GET /api/judge/consent has them).
-        "consent_outstanding": len(judge_consent.overview(con, actor["id"])["outstanding"]),
+        "consent_outstanding": len(_judge_consent_overview(con, actor["id"])["outstanding"]),
     }
 
 

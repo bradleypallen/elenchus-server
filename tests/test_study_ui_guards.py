@@ -232,3 +232,26 @@ def test_a_judge_is_asked_for_consent_in_their_own_queue():
     assert "/judges/${jid}/consent`" in panel and "/ask-again`" in panel
     card = src[src.index("function StudyConsentPanel(") : src.index("function ConsentDetail(")]
     assert "audience === 'judge'" in card and "info.judge_form" in card
+
+
+def test_withdrawal_is_on_the_roster_and_erasure_needs_the_code_typed():
+    """Stopping is recorded from the participant's row by whoever runs
+    the session; erasing is offered to an administrator only, behind the
+    code typed out; the log is shown with what the application cannot
+    reach; the participant's page says they have withdrawn."""
+    src = _source()
+    panel = src[
+        src.index("function AdminEnrolmentPanel(") : src.index("function AdminTextJudgingPanel(")
+    ]
+    assert "/participants/${pt.id}/withdraw`" in panel and "/withdrawals`" in panel
+    assert "disabled={!isAdmin} checked={wd.data === 'erased'}" in panel
+    assert "wd.confirm.trim() !== pt.participant_code" in panel
+    for words in ("RECORD THE WITHDRAWAL", "ERASE THEIR DATA", "This cannot be undone",
+                  "What the application cannot reach", "WITHDREW — DATA ERASED"):  # fmt: skip
+        assert words in panel, words
+    judging = src[
+        src.index("function AdminTextJudgingPanel(") : src.index("function AdminJudgingTab(")
+    ]
+    assert "/judges/${j.judge_actor_id}/withdraw`" in judging
+    page = src[src.index("function ParticipantPage(") : src.index("function AuthGate()")]
+    assert "view.withdrawn" in page and "You have withdrawn from this study" in page

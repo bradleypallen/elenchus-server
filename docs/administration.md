@@ -639,6 +639,7 @@ All routes require `require_admin` unless marked *(researcher)*.
 | `GET /api/participant/{token}` · `POST …/consent` *(public — the participant's one personal link)* | Their own page: the consent form or their copy of it, and whether each of their sessions can be started / submit the consent form |
 | `GET /api/judge/consent` · `POST /api/judge/consent/{form_id}` *(judge)* | The judges' consent forms still to complete and the judge's copies / submit one |
 | `GET /api/admin/study/{study_id}/judges/{judge_id}/consent` · `POST …/ask-again` *(researcher)* | A judge's completed consent form / set it aside, with a `reason`, so the judge is asked again |
+| `POST /api/admin/study/{study_id}/participants/{id}/withdraw` · `POST …/judges/{judge_id}/withdraw` *(researcher; an erasure: admin)* · `GET …/withdrawals` *(researcher)* | Record a withdrawal, with the data kept or erased / the study's withdrawal log |
 | `POST /api/admin/study/{study_id}/participants/{id}/page` *(researcher)* | Make the personal link of a participant enrolled before they existed |
 | `GET`/`PUT /api/admin/study/{study_id}/model` · `POST …/model/check` *(researcher)* | A study's designated model and whether it is active / designate one (a change needs a `reason`) / ask the provider which model answers |
 | `GET /api/admin/study/{study_id}/probe` · `POST …/probe/set` · `POST …/probe/runs` · `GET …/probe/runs/{id}` *(researcher)* | The probe set, baseline and runs / upload the set (`content`) / start a run (`purpose`, `block`) / one run's items |

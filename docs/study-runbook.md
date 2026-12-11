@@ -324,6 +324,10 @@ filled in (section 8), and *log not filled in* until then.
 | "The AI isn't answering" / "Couldn't reach the AI service…" / "Something went wrong. Please try again." | A temporary problem reaching the AI. Their text is safe, and the failed message is logged. | Ask them to wait a minute and send the message again. If it goes on, press **Pause clock** so they lose no more time, and contact the admin. When it works again, **Give back** the minutes they lost before you paused, then **Resume clock**. |
 | "This study link has already been used." | The session behind that link is finished. | Expected once they're done. If they *weren't* done, contact the admin with the participant's code. |
 | "I pressed Finish by mistake." | The text they had at that moment was submitted. **It can't be reopened.** | Tell the study lead, with the code and session number. Don't enroll them again. |
+| A participant **stops** — during a session or between the two. | A withdrawal. Ask whether what has been collected may be kept. | On their row press **withdraw…**. If the data may be kept, choose the first option and **Record the withdrawal**: a session under way is closed, their link stops offering sessions, and nothing more is asked of them or of you. If they want it deleted, that is the next row. |
+| A participant asks for their **data to be deleted** (at any time before publication; they write to the responsible researcher). | An erasure — an administrator's act, and the one thing here that cannot be undone. | An admin: **withdraw…** on their row → *They asked for their data to be deleted* → set the day they asked → type their code → **Erase their data**. Everything their sessions produced is removed, with their name; their code, their place in the randomization, their consent form and the log entry stay. Then read the *Withdrawals* box: it names anyone who downloaded an export earlier — **ask them to delete that copy** — and says when the backups will have let go of the data. It must all be done within 30 days of their asking. |
+| The To do list says an **erasure did not finish**. | It was interrupted part-way; nothing is lost, but some of their data is still there. | An admin presses **finish the erasure…** on their row and confirms again. |
+| A **judge** withdraws. | The same two choices, for their ratings. | **Judging** tab → *Panel progress* → **withdraw…** beside their name: OK keeps what they rated and closes their queue; to erase their ratings (an admin), cancel and type their name. |
 | You enrolled the wrong person / a duplicate. | A participant row can't be deleted. | Leave their links unsent. Tell the study lead so the code can be excluded — and so the randomization record stays honest. |
 | A typo in a topic, found after enrolling people. | Enrolled participants keep the old wording. | Tell the study lead before changing anything. |
 | The list shows nothing / "Researcher privilege required". | You're signed out, or signed in with a non-researcher account. | Sign in again. |
@@ -564,6 +568,18 @@ takes about half an hour, and nothing in it needs anyone else's help.
     pair is back, and *your consent form* at the foot of the queue shows
     the copy. In your own window the *consent* column now has a ✓;
     press *read*.
+
+19. Practise **a withdrawal**. Enroll "Leaver", copy their link, and in
+    the private window complete the consent form on it, start session 1
+    and go as far as the tutorial. In your own window press
+    **withdraw…** on their row, leave the first option chosen and press
+    **Record the withdrawal**: the row says *WITHDREW — data kept*, the
+    session is `interrupted`, and their page (reload it) says they have
+    withdrawn. If you are an admin, press **erase their data…**, type
+    their code and press **Erase their data**: the name on the row is
+    gone, the *Withdrawals* box lists what was removed, and the archive
+    you made in step 13 is no longer under **downloads** — it held their
+    data. (Yours from step 13 is the copy it tells you to delete.)
 
 Leave `TRAINING` in place — you can practise in it again, and it never
 mixes with the real study's data.

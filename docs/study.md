@@ -374,6 +374,47 @@ participant abandons their first session, close it from the roster
 ("Close as interrupted") — everything captured so far is kept — and their
 second session can then open.
 
+### Withdrawal
+
+Anyone may stop at any time, and may ask for their data to be deleted at
+any time before open publication. The roster's **withdraw…** records one
+of two things (`POST …/participants/{id}/withdraw`, body `data`,
+`asked_on`, `note`, and for an erasure `confirm`):
+
+- **`kept`** (researcher or admin) — the participant is leaving and what
+  was collected stays. A live session is closed as `interrupted`,
+  unopened session links are voided, nothing more can be scheduled, and
+  the to-do list stops asking for anything of theirs.
+- **`erased`** (admin only, with the participant's code typed out) —
+  all of that, and then everything their sessions produced is removed:
+  the per-session databases (dialogue, drafts, capture logs), submitted
+  texts, questionnaire answers, session-log entries, deviations and clock
+  records, the panel's ratings, rankings and guesses about their texts,
+  the interview transcript's text, and the enrolment name and screening
+  answers. **Kept:** the participant row with its code and allocated cell
+  (the randomization record), the consent record, session and link rows
+  as tombstones, the cost rows, and the log. The study's export archives
+  held on the server are deleted with it — they were made before.
+
+A judge is withdrawn from *Panel progress* in the same two ways
+(`POST …/judges/{id}/withdraw`; an erasure removes their ratings,
+justifications, rankings, guesses and assignments in the study, typed
+confirmation: their display name).
+
+Every withdrawal is a row in the study's log (`GET …/withdrawals`, the
+*Withdrawals* box): who by code, kept or erased, the day they asked, who
+recorded it, and — for an erasure — how many records of each kind went
+and how many days after the request. An erasure is logged **before** it
+starts; one that did not finish shows as such, raises an urgent to-do
+item, and completes when run again. The box also says what the
+application cannot reach: who downloaded an export earlier (from the
+audit log), and whether the backup retention keeps the 30-day promise.
+
+In the export: `participants.json` → `withdrawn` (`data`, `asked_on`,
+`recorded_at_utc`, or null), `withdrawals.json` (the flow, with the
+counts; the note stays on the server), and no session directory for an
+erased participant.
+
 ## 3. The participant's session
 
 Participants are routed entirely by **session state** (not browser
@@ -648,6 +689,7 @@ Researcher routes (admin or researcher):
 | `GET /api/admin/study/{study_id}/consent` · `POST …/consent/form` | The consent form and how many have given consent / upload the form (`content`: the file's text) |
 | `GET /api/admin/study/{study_id}/participants/{id}/consent` · `POST …/consent/link` · `POST …/consent/researcher-statement` | A participant's completed form / make their consent link, or ask again (`reason`) / make the researcher's statement |
 | `GET /api/admin/study/{study_id}/judges/{judge_id}/consent` · `POST …/consent/ask-again` | A judge's completed consent form in the study, with every earlier time they consented / set it aside (`reason`) so their queue asks again |
+| `POST /api/admin/study/{study_id}/participants/{id}/withdraw` · `POST …/judges/{judge_id}/withdraw` · `GET …/withdrawals` | Record a withdrawal — `data` = `kept`, or `erased` (admin, with `confirm`) / the same for a judge / the study's withdrawal log, with earlier export downloads and the backup retention |
 | `POST /api/admin/study/{study_id}/participants/{id}/page` | Make the personal link of a participant who has none (enrolled before 0.21.0); asked again it changes nothing |
 | `GET`/`PUT /api/admin/study/{study_id}/model` | The designated model and whether it is active / designate one (`model`, and a `reason` to change it) |
 | `POST /api/admin/study/{study_id}/model/check` | Ask the provider which model answers (one minimal call) |

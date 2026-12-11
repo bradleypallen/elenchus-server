@@ -1306,6 +1306,19 @@ function ParticipantPage({ token }) {
       </StudyShell>
     );
   }
+  if (view.withdrawn) {
+    return (
+      <StudyShell fs={fs} title="Your study page">
+        <p style={text}>
+          You have withdrawn from this study. Thank you for the time you gave it.{' '}
+          {view.withdrawn.data === 'erased'
+            ? 'As you asked, what you contributed has been deleted from the study’s server.'
+            : 'What you had contributed so far has been kept, as agreed. If you would like it deleted, write to the study team: you can ask at any time before the study’s data are published.'}
+        </p>
+        <p style={{ ...text, marginTop: 10 }}>If this is not right, please write to the study team.</p>
+      </StudyShell>
+    );
+  }
   const c = view.consent;
   const start = (s) => { window.location.href = `/?study=${encodeURIComponent(s.start)}`; };
   const opensAt = (s) => new Date(s.opens_at).toLocaleString([], {
@@ -4210,6 +4223,34 @@ function AdminEnrolmentPanel({ fs, onChanged }) {
   const isAdmin = !!(me && me.kind === 'admin');
   const localToday = () => new Date().toLocaleDateString('en-CA');   // YYYY-MM-DD, the interviewer's own date
   const [interviews, setInterviews] = useState(null);
+  // Withdrawals (withdrawal.py): someone stops — their data kept — or
+  // asks for it to be erased, which only an administrator does.
+  const [wdFor, setWdFor] = useState(null);
+  const [wd, setWd] = useState({ data: 'kept', asked_on: '', note: '', confirm: '' });
+  const [wdLog, setWdLog] = useState(null);
+  const loadWithdrawals = async (sid) => {
+    if (!sid) { setWdLog(null); return; }
+    try { setWdLog(await api(`/api/admin/study/${encodeURIComponent(sid)}/withdrawals`)); }
+    catch (e) { setWdLog(null); }
+  };
+  useEffect(() => { loadWithdrawals(studyId); }, [studyId]);
+  const openWithdraw = (pt) => {
+    setWd({ data: pt.withdrawn ? 'erased' : 'kept', asked_on: localToday(), note: '', confirm: '' });
+    setWdFor(wdFor === pt.id ? null : pt.id);
+  };
+  const withdraw = async (pt) => {
+    if (busy) return;
+    setBusy(true); setError(null);
+    try {
+      await api(`/api/admin/study/${encodeURIComponent(studyId)}/participants/${pt.id}/withdraw`, {
+        method: 'POST', body: JSON.stringify(wd),
+      });
+      setWdFor(null);
+      await loadRoster(studyId); await loadWithdrawals(studyId);
+      onChanged && onChanged();
+    } catch (e) { setError(e.message); }
+    setBusy(false);
+  };
   const [upFor, setUpFor] = useState(null);
   const [up, setUp] = useState({ date: localToday(), file: null, deleted: false });
   const [confirmFor, setConfirmFor] = useState(null);
@@ -4698,6 +4739,44 @@ function AdminEnrolmentPanel({ fs, onChanged }) {
 
       {error && <div style={{ color: 'var(--deny)', fontSize: fs(11), fontFamily: 'var(--sans)', marginBottom: 12 }}>{error}</div>}
 
+      {/* Withdrawals: the log the approved procedure asks for, and what
+          an erasure leaves for people to do. */}
+      {wdLog && wdLog.withdrawals.length > 0 && (
+        <div style={{ ...card, padding: '12px 16px' }}>
+          <div style={heading}>WITHDRAWALS ({wdLog.withdrawals.length})</div>
+          {wdLog.withdrawals.map(w => (
+            <div key={w.id} style={{ fontFamily: 'var(--sans)', fontSize: fs(11), color: 'var(--text-dim)', padding: '2px 0' }}>
+              <span style={{ fontFamily: 'var(--mono)', color: 'var(--text)' }}>{w.participant_code || `judge ${w.judge_name}`}</span>
+              {' · '}{w.data === 'erased' ? (w.complete ? <b style={{ color: 'var(--deny)' }}>data erased</b> : <b style={{ color: 'var(--tension)' }}>erasure not finished</b>) : 'data kept'}
+              {' · asked '}{w.asked_on}{' · recorded by '}{w.recorded_by_name}
+              {w.erased && ` · removed: ${Object.entries(w.erased).filter(([k, n]) => n > 0 && k !== 'sessions_closed' && k !== 'links_voided')
+                .map(([k, n]) => `${n} ${k.replace(/_/g, ' ')}`).join(', ') || 'nothing was held'}`}
+              {w.days_to_erase !== null && w.days_to_erase > wdLog.promised_days &&
+                <b style={{ color: 'var(--deny)' }}> · {w.days_to_erase} days after they asked — the promise is {wdLog.promised_days}</b>}
+              {w.note && <span style={{ color: 'var(--text-muted)' }}> · {w.note}</span>}
+            </div>
+          ))}
+          {wdLog.withdrawals.some(w => w.data === 'erased') && (
+            <div style={{ marginTop: 8, fontFamily: 'var(--sans)', fontSize: fs(11), color: 'var(--text-muted)', lineHeight: 1.6 }}>
+              <b style={{ color: 'var(--text-dim)' }}>What the application cannot reach.</b>{' '}
+              {wdLog.backups_keep_the_promise
+                ? `Backups are kept ${wdLog.backup_retention_days} days, so the last copy holding erased data is gone within that time.`
+                : <b style={{ color: 'var(--deny)' }}>
+                    {wdLog.backup_retention_days === 0 ? 'Backups are kept for ever' : `Backups are kept ${wdLog.backup_retention_days} days`}
+                    : erased data would outlive the {wdLog.promised_days} days promised. Whoever maintains the server must shorten the retention.
+                  </b>}
+              {' '}The export archives held on the server were removed with each erasure — make a new one when you need it.
+              {wdLog.export_downloads.length > 0 && (
+                <span>
+                  {' '}Copies downloaded earlier are outside the server — ask each holder to delete theirs if it predates an erasure:{' '}
+                  {wdLog.export_downloads.map(d => `${d.by}, ${new Date(d.at_utc).toLocaleDateString([], { day: 'numeric', month: 'short' })}`).join('; ')}.
+                </span>
+              )}
+            </div>
+          )}
+        </div>
+      )}
+
       {/* What is waiting, and on whom — so nobody has to read every row. */}
       {roster && roster.todo && roster.todo.length > 0 && (
         <div style={{ ...card, padding: '12px 16px' }}>
@@ -4776,7 +4855,64 @@ function AdminEnrolmentPanel({ fs, onChanged }) {
                     {pt.window.max_gap_days}-day window closed {new Date(pt.window.closes_at).toLocaleDateString([], { day: 'numeric', month: 'short' })}
                   </span>
                 )}
+                {pt.withdrawn && (
+                  <span style={{ fontSize: fs(10), fontFamily: 'var(--sans)', fontWeight: 600,
+                                 color: pt.withdrawn.complete ? 'var(--deny)' : 'var(--tension)' }}>
+                    {pt.withdrawn.data === 'erased'
+                      ? (pt.withdrawn.complete ? 'WITHDREW — DATA ERASED' : 'ERASURE NOT FINISHED')
+                      : 'WITHDREW — data kept'}
+                    {' '}{new Date(pt.withdrawn.recorded_at_utc).toLocaleDateString([], { day: 'numeric', month: 'short' })}
+                  </span>
+                )}
+                {(!pt.withdrawn || !pt.withdrawn.complete || (pt.withdrawn.data === 'kept' && isAdmin)) && (
+                  <button onClick={() => openWithdraw(pt)}
+                          title="They are stopping, or have asked for their data to be deleted."
+                          style={{ ...authLinkStyle, fontSize: fs(10), marginLeft: 'auto' }}>
+                    {wdFor === pt.id ? 'cancel' : pt.withdrawn ? (pt.withdrawn.complete ? 'erase their data…' : 'finish the erasure…') : 'withdraw…'}
+                  </button>
+                )}
               </div>
+              {wdFor === pt.id && (
+                <div style={{ margin: '4px 0 10px 14px', padding: 12, borderRadius: 6, background: 'var(--surface)',
+                              border: '1px solid var(--border)', fontFamily: 'var(--sans)', fontSize: fs(11), color: 'var(--text-dim)', lineHeight: 1.6 }}>
+                  <div style={{ color: 'var(--text)', marginBottom: 6 }}>{pt.participant_code} is withdrawing</div>
+                  {!pt.withdrawn && (
+                    <label style={{ display: 'flex', gap: 8, alignItems: 'flex-start', marginBottom: 4, cursor: 'pointer' }}>
+                      <input type="radio" checked={wd.data === 'kept'} onChange={() => setWd({ ...wd, data: 'kept' })} style={{ marginTop: 4 }} />
+                      <span>
+                        <b style={{ color: 'var(--text)' }}>They are stopping, and what has been collected may be kept.</b>{' '}
+                        A session under way is closed, their session links stop working, and nothing more is scheduled. Ask them first whether their data may be kept.
+                      </span>
+                    </label>
+                  )}
+                  <label style={{ display: 'flex', gap: 8, alignItems: 'flex-start', marginBottom: 6,
+                                  cursor: isAdmin ? 'pointer' : 'default', opacity: isAdmin ? 1 : 0.55 }}>
+                    <input type="radio" disabled={!isAdmin} checked={wd.data === 'erased'} onChange={() => setWd({ ...wd, data: 'erased' })} style={{ marginTop: 4 }} />
+                    <span>
+                      <b style={{ color: 'var(--deny)' }}>They asked for their data to be deleted.</b>{' '}
+                      Their dialogues, drafts, texts, questionnaire answers, session records, interview text, and the panel's ratings of their texts are
+                      removed from the server, with their name and screening answers. Their code, their place in the randomization, their consent form
+                      and this log entry stay. <b>This cannot be undone.</b>
+                      {!isAdmin && ' Only an administrator can do this — tell them.'}
+                    </span>
+                  </label>
+                  <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
+                    <label>they asked on <input type="date" value={wd.asked_on} max={localToday()} onChange={e => setWd({ ...wd, asked_on: e.target.value })} style={{ ...input, padding: '4px 6px' }} /></label>
+                    <input value={wd.note} onChange={e => setWd({ ...wd, note: e.target.value })} maxLength={500}
+                           placeholder="a note for the log, if needed (not their words)" style={{ ...input, padding: '4px 8px', flex: '1 1 240px' }} />
+                    {wd.data === 'erased' && (
+                      <input value={wd.confirm} onChange={e => setWd({ ...wd, confirm: e.target.value })}
+                             placeholder={`type ${pt.participant_code} to erase`} style={{ ...input, padding: '4px 8px', width: 150 }} />
+                    )}
+                    <button onClick={() => withdraw(pt)}
+                            disabled={busy || (wd.data === 'erased' && wd.confirm.trim() !== pt.participant_code)}
+                            style={{ ...smallBtn, color: wd.data === 'erased' ? 'var(--deny)' : 'var(--accent)',
+                                     opacity: busy || (wd.data === 'erased' && wd.confirm.trim() !== pt.participant_code) ? 0.5 : 1 }}>
+                      {wd.data === 'erased' ? 'ERASE THEIR DATA' : 'RECORD THE WITHDRAWAL'}
+                    </button>
+                  </div>
+                </div>
+              )}
               {pt.sessions.map(se => {
                 const live = se.session_state && LIVE.includes(se.session_state);
                 const status = se.session_state || se.token_status;
@@ -4784,6 +4920,9 @@ function AdminEnrolmentPanel({ fs, onChanged }) {
                 const pauses = (se.adjustments || []).filter(a => a.kind === 'pause');
                 const givenBack = (se.adjustments || []).filter(a => a.kind === 'time_lost');
                 const ended = se.session_state && !['briefing', 'tutorial', 'active'].includes(se.session_state);
+                // Their data was erased at their request: the row is a
+                // tombstone, and nothing more is recorded on it.
+                const erased = !!(pt.withdrawn && pt.withdrawn.data === 'erased');
                 return (
                   <React.Fragment key={se.period}>
                   <div style={{ display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap',
@@ -4839,7 +4978,7 @@ function AdminEnrolmentPanel({ fs, onChanged }) {
                         {se.deviations.map(d => d.kind.replace(/_/g, ' ')).join(', ')}
                       </span>
                     )}
-                    {se.session_id && (
+                    {se.session_id && !erased && (
                       <button onClick={() => setDevFor(devFor === se.session_id ? null : se.session_id)} style={smallBtn}>
                         {devFor === se.session_id ? 'CANCEL' : 'LOG DEVIATION'}
                       </button>
@@ -4862,7 +5001,7 @@ function AdminEnrolmentPanel({ fs, onChanged }) {
                         <button onClick={() => logDeviation(se.session_id)} disabled={busy} style={{ ...smallBtn, color: 'var(--deny)' }}>LOG</button>
                       </span>
                     )}
-                    {se.session_id && (
+                    {se.session_id && !erased && (
                       <button onClick={() => (sheet && sheet.session_id === se.session_id ? setSheet(null) : openSheet(se.session_id))} style={smallBtn}>
                         {sheet && sheet.session_id === se.session_id ? 'CLOSE LOG' : 'SESSION LOG'}
                       </button>
@@ -4873,7 +5012,7 @@ function AdminEnrolmentPanel({ fs, onChanged }) {
                         {se.log.consent_confirmed ? 'log ✓' : 'log: consent not confirmed'}
                       </span>
                     )}
-                    {!se.log && ended && <span style={{ color: 'var(--tension)' }}>log not filled in</span>}
+                    {!se.log && ended && !erased && <span style={{ color: 'var(--tension)' }}>log not filled in</span>}
                   </div>
                   {onTask && backFor === se.session_id && (
                     <div style={{ display: 'flex', gap: 6, alignItems: 'center', flexWrap: 'wrap', padding: '4px 0 6px 28px',
@@ -4974,7 +5113,7 @@ function AdminEnrolmentPanel({ fs, onChanged }) {
                   </div>
                 );
               })()}
-              {isAdmin && interviews && (() => {
+              {isAdmin && interviews && !(pt.withdrawn && pt.withdrawn.data === 'erased') && (() => {
                 const mine = interviews.transcripts.filter(t => t.participant_id === pt.id);
                 const cur = mine.find(t => !t.removed);
                 const row = { display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap' };
@@ -5332,6 +5471,30 @@ function AdminTextJudgingPanel({ fs }) {
       await loadListing(studyId);
     } catch (e) { setError(e.message); }
   };
+  const { actor: me } = React.useContext(AuthContext) || {};
+  const isAdmin = !!(me && me.kind === 'admin');
+  const withdrawJudge = async (j) => {
+    const kept = !j.withdrawn && confirm(
+      `${j.display_name} is withdrawing from this study.\n\n` +
+      'OK — they are stopping, and what they have rated is kept. Their queue closes and nothing more is assigned.\n' +
+      'Cancel — to erase their ratings instead (an administrator), or to do nothing.');
+    let body = null;
+    if (kept) body = { data: 'kept' };
+    else if (isAdmin) {
+      const typed = window.prompt(
+        `Erase ${j.display_name}’s ratings, justifications, rankings and guesses in this study? This cannot be undone.\n\n` +
+        `Type their name exactly to erase — ${j.display_name} — or cancel to do nothing:`);
+      if (typed === null) return;
+      body = { data: 'erased', confirm: typed };
+    }
+    if (!body) return;
+    setError(null);
+    try {
+      await api(`/api/admin/study/${encodeURIComponent(studyId)}/judges/${j.judge_actor_id}/withdraw`, { method: 'POST', body: JSON.stringify(body) });
+      setNote(body.data === 'erased' ? `${j.display_name}'s ratings were erased. The withdrawal is in the Study tab's log.` : `${j.display_name}'s withdrawal was recorded.`);
+      await loadListing(studyId);
+    } catch (e) { setError(e.message); }
+  };
 
   const loadListing = async (sid) => {
     if (!sid) { setListing(null); return; }
@@ -5413,7 +5576,16 @@ function AdminTextJudgingPanel({ fs }) {
                     const c = j.consent || { state: 'not_required' };
                     return (
                     <tr key={j.judge_actor_id} style={{ borderTop: '1px solid var(--border)' }}>
-                      <td style={td}>{j.display_name}</td>
+                      <td style={td}>
+                        {j.display_name}
+                        {j.withdrawn && <span style={{ color: 'var(--deny)' }}> — withdrew, ratings kept</span>}
+                        {' '}
+                        {(!j.withdrawn || isAdmin) && (
+                          <button onClick={() => withdrawJudge(j)} style={{ ...authLinkStyle, fontSize: fs(10) }}>
+                            {j.withdrawn ? 'erase their ratings…' : 'withdraw…'}
+                          </button>
+                        )}
+                      </td>
                       <td style={td}>
                         {c.state === 'not_required' && <span style={{ color: 'var(--text-muted)' }}>—</span>}
                         {c.state === 'missing' && (
