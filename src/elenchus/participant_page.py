@@ -38,7 +38,7 @@ import logging
 import secrets
 from datetime import UTC, datetime
 
-from . import consent, withdrawal
+from . import consent, material_review, withdrawal
 from .db import platform as pdb
 
 logger = logging.getLogger(__name__)
@@ -138,6 +138,7 @@ def view(con, token: str) -> dict:
             "consent": {"state": "not_required"},
             "sessions": [],
             "all_done": False,
+            "material": None,
         }
     sessions = [_session_entry(con, participant, period) for period in (1, 2)]
     return {
@@ -145,4 +146,7 @@ def view(con, token: str) -> dict:
         "consent": consent.page_view(con, participant),
         "sessions": sessions,
         "all_done": all(s["state"] == "done" for s in sessions),
+        # Their review of their own material before open release: where
+        # it stands. The material itself is its own request.
+        "material": material_review.summary(con, participant),
     }

@@ -238,6 +238,7 @@ class TestStopping:
             "consent": {"state": "not_required"},
             "sessions": [],
             "all_done": False,
+            "material": None,
         }
         r = TestClient(app).post(
             f"/api/participant/{row['page_token']}/consent",

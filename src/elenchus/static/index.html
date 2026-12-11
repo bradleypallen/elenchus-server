@@ -1281,6 +1281,135 @@ function ConsentPage({ token }) {
   );
 }
 
+// A participant's review of their own material before anything of
+// theirs is released (material_review.py): each item — a text, a
+// session's exchanges with the model, the record of claims and tensions —
+// can be withheld whole, and any passage of it marked for removal by
+// clicking it. Saved as often as they like until the 14 days are over.
+function MaterialReview({ fs, token }) {
+  const [view, setView] = useState(null);
+  const [withheld, setWithheld] = useState([]);
+  const [removed, setRemoved] = useState({});
+  const [dirty, setDirty] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [note, setNote] = useState(null);
+  const [error, setError] = useState(null);
+  const url = `/api/participant/${encodeURIComponent(token)}/material`;
+  const take = (v) => { setView(v); setWithheld(v.withheld || []); setRemoved(v.removed || {}); setDirty(false); };
+  useEffect(() => { api(url).then(take).catch(e => setError(e.message)); }, [token]);
+  const text = { color: 'var(--text-dim)', fontFamily: 'var(--sans)', fontSize: fs(13), lineHeight: 1.7 };
+  if (error && !view) return <StudyError fs={fs} message={error} />;
+  if (!view) return <p style={text}>…</p>;
+  const open = view.state === 'open';
+  const day = (v) => new Date(v).toLocaleDateString([], { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
+  const isRemoved = (key, i) => (removed[key] || []).includes(i);
+  const toggleUnit = (key, i) => {
+    if (!open || withheld.includes(key)) return;
+    setRemoved(r => {
+      const cur = r[key] || [];
+      return { ...r, [key]: cur.includes(i) ? cur.filter(x => x !== i) : [...cur, i] };
+    });
+    setDirty(true); setNote(null);
+  };
+  const toggleItem = (key) => {
+    if (!open) return;
+    setWithheld(w => (w.includes(key) ? w.filter(k => k !== key) : [...w, key]));
+    setDirty(true); setNote(null);
+  };
+  const save = async (finished) => {
+    if (busy) return;
+    setBusy(true); setError(null); setNote(null);
+    try {
+      take(await api(url, { method: 'POST', body: JSON.stringify({ withheld, removed, finished }) }));
+      setNote(finished ? 'Saved. Thank you — your material will be released as shown here.' : 'Saved. You can come back and change this until the date above.');
+    } catch (e) { setError(e.message); }
+    setBusy(false);
+  };
+  const btn = (primary) => ({ padding: '9px 16px', borderRadius: 6, fontSize: fs(11), letterSpacing: 1, fontWeight: 500, cursor: busy ? 'default' : 'pointer',
+                              background: primary ? 'var(--accent)' : 'none', color: primary ? '#111' : 'var(--text-dim)',
+                              border: primary ? 'none' : '1px solid var(--border)', opacity: busy ? 0.5 : 1 });
+  return (
+    <div style={text}>
+      <p style={{ marginBottom: 8 }}>
+        You agreed on the consent form that your texts, your exchanges with the language model and the record of your claims
+        and tensions may be published openly, under a code and never with your name. <b style={{ color: 'var(--text)' }}>Before
+        anything is released, it is yours to look over.</b>
+      </p>
+      {open ? (
+        <p style={{ marginBottom: 12 }}>
+          Until <b style={{ color: 'var(--text)' }}>{day(view.closes_at_utc)}</b> you can <b style={{ color: 'var(--text)' }}>withhold
+          any item entirely</b> (tick its box) or <b style={{ color: 'var(--text)' }}>remove passages</b> (click a sentence to
+          strike it out; click again to put it back). What you strike out is replaced by “{view.removed_mark}”. Nothing is
+          released before that date unless you tell us you have finished.
+        </p>
+      ) : (
+        <p style={{ marginBottom: 12 }}>
+          The {view.window_days} days for changes ended on {day(view.closes_at_utc)}. This is what may be released. If something
+          still has to come out, write to the study team as soon as you can: once data are published they cannot be recalled.
+        </p>
+      )}
+      {view.items.map(item => {
+        const out = withheld.includes(item.key);
+        const groups = [];
+        item.units.forEach((u, i) => {
+          if (!groups.length || groups[groups.length - 1].name !== u.group) groups.push({ name: u.group, units: [] });
+          groups[groups.length - 1].units.push({ ...u, i });
+        });
+        return (
+          <div key={item.key} style={{ marginBottom: 18, borderTop: '1px solid var(--border)', paddingTop: 12 }}>
+            <div style={{ display: 'flex', gap: 12, alignItems: 'baseline', flexWrap: 'wrap', marginBottom: 8 }}>
+              <span style={{ color: 'var(--text)', fontWeight: 600 }}>{item.title}</span>
+              <label style={{ display: 'flex', gap: 6, alignItems: 'center', cursor: open ? 'pointer' : 'default', fontSize: fs(12) }}>
+                <input type="checkbox" checked={out} disabled={!open} onChange={() => toggleItem(item.key)} />
+                withhold this item entirely
+              </label>
+            </div>
+            {out ? (
+              <p style={{ color: 'var(--text-muted)', fontStyle: 'italic' }}>Withheld: none of this item will be released.</p>
+            ) : (
+              <div style={{ padding: '12px 14px', borderRadius: 6, background: 'var(--surface)', border: '1px solid var(--border)' }}>
+                {groups.map((g, gi) => (
+                  <div key={gi} style={{ marginBottom: g.name ? 10 : 0 }}>
+                    {g.name && <div style={{ fontSize: fs(10), letterSpacing: 1, color: 'var(--text-muted)', textTransform: 'uppercase', marginBottom: 2 }}>{g.name}</div>}
+                    <div style={{ whiteSpace: 'pre-wrap', color: 'var(--text)' }}>
+                      {g.units.map(u => (
+                        <span key={u.i} role="button" aria-pressed={isRemoved(item.key, u.i)}
+                              title={open ? (isRemoved(item.key, u.i) ? 'Removed — click to put it back' : 'Click to remove this passage') : undefined}
+                              onClick={() => toggleUnit(item.key, u.i)}
+                              style={{ cursor: open ? 'pointer' : 'default', borderRadius: 3,
+                                       display: item.kind === 'record' ? 'block' : 'inline',
+                                       ...(isRemoved(item.key, u.i)
+                                         ? { textDecoration: 'line-through', color: 'var(--deny)', background: '#ef444418' } : {}) }}>
+                          {u.text}
+                        </span>
+                      ))}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        );
+      })}
+      {view.items.length === 0 && <p>There is nothing here to review.</p>}
+      {open && view.items.length > 0 && (
+        <div style={{ position: 'sticky', bottom: 0, background: 'var(--bg)', padding: '12px 0', borderTop: '1px solid var(--border)',
+                      display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap' }}>
+          <button onClick={() => save(false)} disabled={busy || !dirty} style={{ ...btn(true), opacity: busy || !dirty ? 0.5 : 1 }}>SAVE MY CHOICES</button>
+          <button onClick={() => { if (confirm('Tell the study team you have finished?\n\nYour material may then be released as it is shown here, without waiting for the 14 days. You can still change this until they are over.')) save(true); }}
+                  disabled={busy} style={btn(false)}>{view.finished && !dirty ? 'FINISHED ✓' : 'I HAVE FINISHED — RELEASE AS SHOWN'}</button>
+          <span style={{ fontSize: fs(11), color: 'var(--text-muted)' }}>
+            {withheld.length} item{withheld.length === 1 ? '' : 's'} withheld · {Object.entries(removed).filter(([k]) => !withheld.includes(k)).reduce((n, [, v]) => n + v.length, 0)} passages removed
+            {dirty ? ' · not saved yet' : view.saved_at_utc ? ' · saved' : ''}
+          </span>
+        </div>
+      )}
+      {note && <p role="status" style={{ color: 'var(--commit)', marginTop: 6 }}>{note}</p>}
+      {error && <StudyError fs={fs} message={error} />}
+    </div>
+  );
+}
+
 // A participant's own page (participant_page.py), behind the one link
 // they are sent: the consent form (or their copy of it), then each
 // session — by number only, never its topic — with a button when it is
@@ -1289,6 +1418,7 @@ function ParticipantPage({ token }) {
   const fs = afs;
   const [view, setView] = useState(null);
   const [showCopy, setShowCopy] = useState(false);
+  const [showMaterial, setShowMaterial] = useState(false);
   const url = `/api/participant/${encodeURIComponent(token)}`;
   const load = () => api(url).then(setView).catch(() => setView({ state: 'unknown' }));
   useEffect(() => {
@@ -1383,6 +1513,26 @@ function ParticipantPage({ token }) {
         )}
         {view.all_done && (
           <p style={{ marginTop: 14, color: 'var(--text)' }}>Thank you — both of your sessions are complete.</p>
+        )}
+        {view.material && (view.material.state === 'open' || view.material.state === 'closed') && (
+          <div>
+            <p style={sectionHead}>Your material, before anything is released</p>
+            {!showMaterial ? (
+              <div>
+                <p style={{ marginBottom: 10 }}>
+                  {view.material.state === 'open'
+                    ? <span>Your texts and your exchanges with the language model are here for you to look over. You have until{' '}
+                        <b style={{ color: 'var(--text)' }}>{new Date(view.material.closes_at_utc).toLocaleDateString([], { day: 'numeric', month: 'long', year: 'numeric' })}</b>{' '}
+                        to withhold any of it or remove passages; nothing is released before then unless you say you have finished.</span>
+                    : 'The time for changes has ended. You can still read what may be released.'}
+                  {view.material.saved_at_utc && ` So far: ${view.material.items_withheld} item${view.material.items_withheld === 1 ? '' : 's'} withheld, ${view.material.passages_removed} passages removed${view.material.finished ? ' — and you have said you are finished' : ''}.`}
+                </p>
+                <button onClick={() => setShowMaterial(true)} style={bigBtn}>LOOK OVER YOUR MATERIAL</button>
+              </div>
+            ) : (
+              <MaterialReview fs={fs} token={token} />
+            )}
+          </div>
         )}
       </div>
     </StudyShell>
@@ -2487,7 +2637,9 @@ function App() {
           <p style={{ color: 'var(--text-dim)', fontFamily: 'var(--sans)', fontSize: fs(13), lineHeight: 1.8 }}>
             {sState === 'complete'
               ? (studySession.participant_page_token
-                  ? 'Your session is complete and everything has been recorded. Your study page shows what comes next; you can also simply close this window.'
+                  ? (studySession.material_review
+                      ? 'Your session is complete and everything has been recorded. Your study page now has your own material — your texts and your exchanges with the language model — for you to look over before anything is released: you have 14 days to withhold any of it or remove passages.'
+                      : 'Your session is complete and everything has been recorded. Your study page shows what comes next; you can also simply close this window.')
                   : 'Your session is complete and everything has been recorded. You can close this window, or sign out below.')
               : 'This session has ended. Please contact the researcher if you have questions.'}
           </p>
@@ -4486,6 +4638,15 @@ function AdminEnrolmentPanel({ fs, onChanged }) {
     try { await navigator.clipboard.writeText(pageLinkFor(token)); setCopied(token); setTimeout(() => setCopied(null), 1500); }
     catch (e) { window.prompt('Copy this link:', pageLinkFor(token)); }
   };
+  const openReview = async (pid) => {
+    if (busy) return;
+    setBusy(true); setError(null);
+    try {
+      await api(`/api/admin/study/${encodeURIComponent(studyId)}/participants/${pid}/review/open`, { method: 'POST' });
+      await loadRoster(studyId);
+    } catch (e) { setError(e.message); }
+    setBusy(false);
+  };
   const makePage = async (pid) => {
     if (busy) return;
     setBusy(true); setError(null);
@@ -5041,6 +5202,30 @@ function AdminEnrolmentPanel({ fs, onChanged }) {
                   </React.Fragment>
                 );
               })}
+              {pt.release && !['not_consented', 'not_yet', 'withdrawn'].includes(pt.release.state) && (
+                <div style={{ fontSize: fs(11), fontFamily: 'var(--sans)', color: 'var(--text-dim)', padding: '3px 0 3px 14px',
+                              display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap' }}>
+                  <span style={{ fontFamily: 'var(--mono)', color: 'var(--text-muted)' }}>release</span>
+                  {pt.release.state === 'not_opened' && (
+                    <>
+                      <span style={{ color: 'var(--deny)' }}>their review of their own material has not opened</span>
+                      <button onClick={() => openReview(pt.id)} disabled={busy} style={{ ...smallBtn, color: 'var(--accent)' }}>OPEN THEIR REVIEW</button>
+                    </>
+                  )}
+                  {pt.release.state === 'open' && (
+                    <span title="It opened by itself when their last session ended. They look their material over on their own page: nothing to send.">
+                      in their review until {new Date(pt.release.closes_at_utc).toLocaleDateString([], { day: 'numeric', month: 'short' })}
+                      {pt.release.finished && <span style={{ color: 'var(--commit)' }}> — they have finished</span>}
+                    </span>
+                  )}
+                  {pt.release.state === 'closed' && <span style={{ color: 'var(--commit)' }}>review over — may be released</span>}
+                  {pt.release.saved_at_utc && (
+                    <span style={{ color: 'var(--text-muted)' }}>
+                      {pt.release.items_withheld} item{pt.release.items_withheld === 1 ? '' : 's'} withheld · {pt.release.passages_removed} passages removed
+                    </span>
+                  )}
+                </div>
+              )}
               {pt.consent && pt.consent.state !== 'not_required' && (() => {
                 const c = pt.consent;
                 const row = { display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap' };

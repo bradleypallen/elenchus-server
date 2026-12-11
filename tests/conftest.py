@@ -34,6 +34,8 @@ import pytest  # noqa: E402
 # designation left behind by one file would silently gate or flag another
 # file's sessions. They are emptied after every test, whichever file it is in.
 _STUDY_KEYED_TABLES = (
+    "material_review_choices",
+    "material_reviews",
     "withdrawals",
     "judge_consent_records",
     "participant_pages",

@@ -41,6 +41,7 @@ from . import (
     interview_transcripts,
     invites,
     judge_consent,
+    material_review,
     notice,
     participant_page,
     prompts,
@@ -1881,6 +1882,7 @@ def _participant_view(con, participant: dict) -> dict:
             "consent": consent.roster_view(con, participant),
             "page_token": participant_page.token_for(con, participant["id"]),
             "withdrawn": withdrawal.participant_state(con, participant["id"]),
+            "release": material_review.summary(con, participant),
         }
     sessions = []
     rows: dict[int, dict | None] = {1: None, 2: None}
@@ -1929,6 +1931,9 @@ def _participant_view(con, participant: dict) -> dict:
         "consent": consent.roster_view(con, participant),
         "page_token": participant_page.token_for(con, participant["id"]),
         "withdrawn": withdrawal.participant_state(con, participant["id"]),
+        # Their review of their own material before open release: where
+        # it stands and how much is affected — never which, never content.
+        "release": material_review.summary(con, participant),
         **_block_view(con, participant),
     }
 
@@ -2477,6 +2482,14 @@ def _study_todo(con, study_id: str, views: list[dict]) -> list[dict]:
             ended = se["session_state"] in ("post_session", "surveyed", "complete", "interrupted")
             if ended and not se.get("log"):
                 add("you", f"{label}: fill in the session log.", code=code)
+        if (view.get("release") or {}).get("state") == material_review.STATE_NOT_OPENED:
+            add(
+                "you",
+                f"{code}: their review of their own material did not open by itself (they "
+                "finished before reviews existed): press Open their review, and tell them it "
+                "is on their page.",
+                code=code,
+            )
         window = view.get("window") or {}
         if window.get("closed"):
             add(
@@ -2559,6 +2572,7 @@ def admin_interrupt_session(session_id: int, actor: dict = Depends(auth.require_
         session["state"],
         actor["id"],
     )
+    _open_review_if_due(_participant_of_session(con, session))
     return {"session_id": session_id, "state": updated["state"], "was_state": session["state"]}
 
 
@@ -2766,6 +2780,124 @@ def _consent_participant(study_id: str, participant_id: int) -> dict:
     return participant
 
 
+def _session_material(base_id: str | None) -> dict | None:
+    """What a session's own database holds that its participant reviews
+    before release: the exchanges with the model, and the record of
+    claims and tensions. Read only; None if the database is not there."""
+    reg = get_registry()
+    if not base_id or pdb.find_base(reg.platform_con(), base_id) is None:
+        return None
+    try:
+        with reg.hold(base_id, transient=True) as handle:
+            state = handle.state
+            return {
+                "conversation": state.get_conversation(),
+                "record": {
+                    "commitments": state.C,
+                    "denials": state.D,
+                    "implications": state.I,
+                    "contested": state.contested_tensions,
+                    "open": state.T,
+                },
+            }
+    except Exception:
+        logger.exception("Could not read a session's material: base=%s", base_id)
+        return None
+
+
+def _open_review_if_due(participant_id: int | None, *, actor_id: int | None = None):
+    """Open a participant's review of their own material if it is due
+    (material_review.py) — called where a session ends and where a consent
+    is given. It never raises: a fault here must not cost the end of a
+    session or a consent."""
+    if participant_id is None:
+        return None
+    reg = get_registry()
+    try:
+        with reg.platform_lock:
+            con = reg.platform_con()
+            participant = pdb.find_study_participant(con, participant_id)
+            if participant is None:
+                return None
+            return material_review.ensure_open(con, participant, actor_id=actor_id)
+    except Exception:
+        logger.exception("Could not open the material review: participant_id=%s", participant_id)
+        return None
+
+
+def _participant_of_session(con, session: dict | None) -> int | None:
+    token = pdb.find_participant_token(con, (session or {}).get("study_token") or "") or {}
+    return token.get("participant_id")
+
+
+def _participant_material(token: str) -> tuple[dict, list[dict]]:
+    """The participant behind a page link, and their material in items —
+    only once their review exists; before that there is nothing to show."""
+    con = get_registry().platform_con()
+    try:
+        participant = participant_page.participant_for(con, token)
+    except LookupError as e:
+        raise HTTPException(404, str(e)) from None
+    state = material_review.state_of(con, participant)
+    if state not in (material_review.STATE_OPEN, material_review.STATE_CLOSED):
+        return participant, []
+    return participant, material_review.build_items(con, participant, load_base=_session_material)
+
+
+@app.get("/api/participant/{token}/material")
+def participant_material(token: str):
+    """Public — a participant's own material for review before release:
+    their texts, their exchanges with the model and the record of their
+    claims and tensions, in passages, with what they have asked for so
+    far. Empty until their review has opened."""
+    participant, items = _participant_material(token)
+    return material_review.page_view(get_registry().platform_con(), participant, items)
+
+
+class MaterialChoicesRequest(BaseModel):
+    """Body for a participant's review: items to withhold, passages to
+    remove (item key → positions), and whether they have finished."""
+
+    withheld: list = []
+    removed: dict = {}
+    finished: bool = False
+
+
+@app.post("/api/participant/{token}/material")
+def participant_material_submit(token: str, req: MaterialChoicesRequest):
+    """Public — a participant saves what they want withheld or removed.
+    Every save is kept; the newest counts; changes stop when the 14 days
+    are over."""
+    participant, items = _participant_material(token)
+    reg = get_registry()
+    with reg.platform_lock:
+        try:
+            material_review.submit(
+                reg.platform_con(),
+                participant,
+                items,
+                {"withheld": req.withheld, "removed": req.removed, "finished": req.finished},
+            )
+        except material_review.ReviewError as e:
+            raise HTTPException(422, detail={"user_message": str(e)}) from None
+        except material_review.ReviewConflict as e:
+            raise HTTPException(409, detail={"status": e.code, "user_message": str(e)}) from None
+    return material_review.page_view(reg.platform_con(), participant, items)
+
+
+@app.post("/api/admin/study/{study_id}/participants/{participant_id}/review/open")
+def admin_open_material_review(
+    study_id: str, participant_id: int, actor: dict = Depends(auth.require_researcher)
+):
+    """Open a participant's review of their own material when the
+    platform could not do it by itself at the end of their last session
+    (someone who finished before reviews existed). Nothing happens if it
+    is not due, or is open already."""
+    participant = _consent_participant(study_id, participant_id)
+    _open_review_if_due(participant_id, actor_id=actor["id"])
+    return _participant_view(get_registry().platform_con(), participant)
+
+
 @app.get("/api/participant/{token}")
 def participant_page_view(token: str):
     """Public — a participant's own page, reached by their one personal
@@ -2798,6 +2930,7 @@ def participant_page_consent(token: str, req: ConsentGiveRequest):
         answers=req.answers,
         typed_name=req.typed_name,
     )
+    _open_review_if_due(participant["id"])  # consent given after their sessions were over
     return _consent_call(participant_page.view, token=token)
 
 
@@ -2826,7 +2959,10 @@ def consent_page(token: str):
 @app.post("/api/consent/{token}")
 def consent_give(token: str, req: ConsentGiveRequest):
     """Public — a participant submits their completed consent form."""
-    _consent_call(consent.give, token=token, answers=req.answers, typed_name=req.typed_name)
+    record = _consent_call(
+        consent.give, token=token, answers=req.answers, typed_name=req.typed_name
+    )
+    _open_review_if_due((record or {}).get("participant_id"))
     return _consent_call(consent.public_view, token=token)
 
 
@@ -4709,6 +4845,12 @@ def _study_session_payload(session: dict) -> dict:
             if token.get("participant_id") is not None
             else None
         ),
+        # Their review of their own material has opened (it does when
+        # their last session ends): the last screen says where it is.
+        "material_review": (
+            token.get("participant_id") is not None
+            and material_review.find(con, token["participant_id"]) is not None
+        ),
         # The task was ended by the clock (the hard stop), so every screen
         # after it can say so — read from the record, not remembered.
         "timed_out": bool(text and text.get("submitted_by") == "timeout"),
@@ -5200,6 +5342,10 @@ def study_session_advance(
                 ),
             },
         )
+    if updated["state"] in ("complete", "interrupted", "expired"):
+        # Their last session has ended: their own material is now theirs
+        # to look over before anything is released (material_review.py).
+        _open_review_if_due(_participant_of_session(reg.platform_con(), updated))
     return _study_session_payload(updated)
 
 
