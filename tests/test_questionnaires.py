@@ -149,6 +149,25 @@ class TestInstrumentDefinitions:
         assert all(entry["version"] == INSTRUMENT_VERSION for entry in listed)
         assert all("items" in entry and "title" in entry for entry in listed)
 
+    def test_the_battery_is_given_in_the_session_protocols_order(self):
+        """The administrator's protocol: "in this order: NASA-TLX,
+        Epistemic Experience Questionnaire, Trust in Automated Systems,
+        SUS". The page walks the list as served. Changing this is a
+        change to the protocol — and to INSTRUMENT_VERSION, which says
+        which order a stored response was collected in."""
+        from elenchus.questionnaires import ORDER
+
+        assert ORDER == ("nasa_tlx", "eeq", "tias", "sus")
+        assert set(ORDER) == set(INSTRUMENTS) and len(ORDER) == len(INSTRUMENTS)
+        assert [entry["instrument"] for entry in list_instruments()] == list(ORDER)
+        assert [entry["title"] for entry in list_instruments()] == [
+            "NASA Task Load Index",
+            "Epistemic Experience Questionnaire",
+            "Trust in Automated Systems",
+            "System Usability Scale",
+        ]
+        assert INSTRUMENT_VERSION == "2"
+
 
 # ─── Validation ──────────────────────────────────────────────────────
 
@@ -214,8 +233,8 @@ class TestInstrumentsEndpoint:
         c = _login_actor(actor_id)
         r = c.get("/api/study/instruments")
         assert r.status_code == 200
-        names = {entry["instrument"] for entry in r.json()["instruments"]}
-        assert names == {"nasa_tlx", "sus", "tias", "eeq"}
+        names = [entry["instrument"] for entry in r.json()["instruments"]]
+        assert names == ["nasa_tlx", "eeq", "tias", "sus"]
 
     def test_unauthenticated_401(self):
         r = TestClient(app).get("/api/study/instruments")

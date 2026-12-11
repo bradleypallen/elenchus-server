@@ -40,6 +40,8 @@ from . import (
     prompts,
     research_export,
     secretbox,
+    session_clock,
+    session_log,
     study_enrolment,
     study_text,
     text_judging,
@@ -1889,11 +1891,38 @@ def _participant_view(con, participant: dict) -> dict:
                 "deviations": (
                     pdb.list_session_deviations(con, session_id=session["id"]) if session else []
                 ),
+                **_session_record_view(con, session),
             }
         )
     config = pdb.find_study_config(con, participant["study_id"]) or {}
     window = _pair_window(con, rows[1], rows[2], config.get("max_gap_days"))
     return {**participant, "concealed": False, "sessions": sessions, "window": window}
+
+
+def _session_record_view(con, session: dict | None) -> dict:
+    """What a roster row says about a session's clock and its log: where
+    the clock stands while the task is running (`clock`, None otherwise),
+    every pause and amount of time given back (`adjustments`), and the
+    administrator's log entry if one has been saved (`log`)."""
+    if session is None:
+        return {"clock": None, "adjustments": [], "log": None}
+    clock = None
+    if session["state"] == "active":
+        clock = {**_task_clock(session), "task_seconds": _task_limit_seconds(session)}
+    entry = session_log.latest(con, session["id"])
+    return {
+        "clock": clock,
+        "adjustments": session_clock.describe(con, session["id"]),
+        "log": (
+            {
+                "consent_confirmed": entry["consent_confirmed"],
+                "logged_by_name": entry["logged_by_name"],
+                "logged_at_utc": session_log.describe(entry)["logged_at_utc"],
+            }
+            if entry
+            else None
+        ),
+    }
 
 
 def _issue_participant_links(con, config: dict, participant: dict, cell, issued_by: int) -> None:
@@ -2098,11 +2127,15 @@ def admin_interrupt_session(session_id: int, actor: dict = Depends(auth.require_
     with reg.platform_lock:
         updated = pdb.advance_session_state(con, session_id, "interrupted")
         if updated is not None:
+            # A clock left stopped ends with its session, so the record
+            # says how long the pause was.
+            paused = session_clock.close_running(con, session_id=session_id, actor_id=actor["id"])
             pdb.create_session_deviation(
                 con,
                 session_id=session_id,
                 kind="interruption",
-                note=f"closed as interrupted by a researcher while {session['state']}",
+                note=f"closed as interrupted by a researcher while {session['state']}"
+                + (" (the clock was paused)" if paused else ""),
                 logged_by=actor["id"],
             )
     if updated is None:
@@ -2123,6 +2156,7 @@ class DeviationRequest(BaseModel):
 
     kind: str
     note: str = ""
+    minutes: int | None = None
 
 
 @app.post("/api/admin/study/sessions/{session_id}/deviations")
@@ -2131,8 +2165,10 @@ def admin_log_deviation(
 ):
     """Log a protocol deviation against a session, at the time
     (Registered Report §2.4): a technical failure, an interruption longer
-    than the protocol allows, a session ended early, anything else. It
-    goes in the roster and the export; it is never deleted."""
+    than the protocol allows, a session ended early, personal information
+    typed into the application, foreknowledge of the topics, anything
+    else — with its length in minutes where it has one. It goes in the
+    roster and the export; it is never deleted."""
     reg = get_registry()
     con = reg.platform_con()
     session = pdb.find_study_session(con, session_id)
@@ -2141,14 +2177,20 @@ def admin_log_deviation(
     try:
         with reg.platform_lock:
             record = pdb.create_session_deviation(
-                con, session_id=session_id, kind=req.kind, note=req.note, logged_by=actor["id"]
+                con,
+                session_id=session_id,
+                kind=req.kind,
+                note=req.note,
+                minutes=req.minutes,
+                logged_by=actor["id"],
             )
     except ValueError as e:
         raise HTTPException(400, {"user_message": str(e)}) from None
     logger.info(
-        "Protocol deviation logged: session=%d kind=%s note=%r (by %d)",
+        "Protocol deviation logged: session=%d kind=%s minutes=%s note=%r (by %d)",
         session_id,
         req.kind,
+        record["minutes"],
         record["note"],
         actor["id"],
     )
@@ -2162,6 +2204,144 @@ def admin_list_deviations(study_id: str, actor: dict = Depends(auth.require_rese
         "deviations": pdb.list_session_deviations(con, study_id=study_id),
         "kinds": list(pdb.DEVIATION_KINDS),
     }
+
+
+# ── The task clock: pause, resume, time given back (session_clock.py) ──
+#
+# The session protocol: "Participant wants to pause — pause the clock;
+# resume when they are ready; log the length of the pause", and after a
+# failure that cost less than half the session, "continue and extend by
+# the time lost". The administrator does both from the roster.
+
+
+class ClockPauseRequest(BaseModel):
+    """Body for `POST …/sessions/{id}/clock/pause`. The note is optional:
+    a participant need not say why they want a break."""
+
+    reason: str = ""
+
+
+class ClockGiveBackRequest(BaseModel):
+    """Body for `POST …/sessions/{id}/clock/give-back`."""
+
+    minutes: int
+    reason: str = ""
+    kind: str = "technical_failure"
+
+
+def _clock_call(fn, **kwargs):
+    """Run a clock or session-log act under the platform lock and turn
+    its refusals into the responses the page shows."""
+    reg = get_registry()
+    with reg.platform_lock:
+        try:
+            return fn(reg.platform_con(), **kwargs)
+        except (session_clock.ClockError, session_log.LogError) as e:
+            raise HTTPException(422, detail={"user_message": str(e)}) from None
+        except session_clock.ClockConflict as e:
+            raise HTTPException(409, detail={"status": e.code, "user_message": str(e)}) from None
+        except LookupError as e:
+            raise HTTPException(404, str(e)) from None
+
+
+def _clock_view(session_id: int) -> dict:
+    """What every clock route answers with: where the clock now stands."""
+    con = get_registry().platform_con()
+    session = pdb.find_study_session(con, session_id)
+    return {"session_id": session_id, **_session_record_view(con, session)}
+
+
+@app.post("/api/admin/study/sessions/{session_id}/clock/pause")
+def admin_pause_session_clock(
+    session_id: int, req: ClockPauseRequest, actor: dict = Depends(auth.require_researcher)
+):
+    """Stop a session's task clock. While it is stopped the task takes no
+    turn and cannot be finished, and the time is never up."""
+    _clock_call(
+        session_clock.pause, session_id=session_id, actor_id=actor["id"], reason=req.reason
+    )
+    return _clock_view(session_id)
+
+
+@app.post("/api/admin/study/sessions/{session_id}/clock/resume")
+def admin_resume_session_clock(session_id: int, actor: dict = Depends(auth.require_researcher)):
+    """Start the clock again; the pause's length is stored with it."""
+    _clock_call(session_clock.resume, session_id=session_id, actor_id=actor["id"])
+    return _clock_view(session_id)
+
+
+@app.post("/api/admin/study/sessions/{session_id}/clock/give-back")
+def admin_give_back_session_time(
+    session_id: int, req: ClockGiveBackRequest, actor: dict = Depends(auth.require_researcher)
+):
+    """Give back time a failure or interruption cost — under half the
+    task in all — and log it as a protocol deviation with its length and
+    cause, in one act."""
+    con = get_registry().platform_con()
+    session = pdb.find_study_session(con, session_id)
+    if session is None or not session.get("study_token"):
+        raise HTTPException(404, "Study session not found")
+    _clock_call(
+        session_clock.give_back,
+        session_id=session_id,
+        actor_id=actor["id"],
+        minutes=req.minutes,
+        reason=req.reason,
+        kind=req.kind,
+        task_seconds=_task_limit_seconds(session),
+    )
+    return _clock_view(session_id)
+
+
+# ── The administrator's session log (session_log.py) ─────────────────
+
+
+class SessionLogRequest(BaseModel):
+    """Body for `POST …/sessions/{id}/log`: the two things the protocol's
+    log sheet asks of the administrator. `consent_confirmed` has no
+    default — it must be answered, yes or no."""
+
+    consent_confirmed: bool | None = None
+    remarks: str = ""
+
+
+def _session_sheet(session_id: int) -> dict:
+    con = get_registry().platform_con()
+    session = pdb.find_study_session(con, session_id)
+    if session is None or not session.get("study_token"):
+        raise HTTPException(404, "Study session not found")
+    return session_log.sheet(
+        con,
+        session_id,
+        model_configured=opponent.model,
+        task_minutes=_task_limit_seconds(session) // 60,
+    )
+
+
+@app.get("/api/admin/study/sessions/{session_id}/log")
+def admin_get_session_log(session_id: int, actor: dict = Depends(auth.require_researcher)):
+    """The protocol's log sheet for a session — what the application
+    recorded (times, sequence, the model, pauses, deviations, when the
+    text went in, the questionnaires) and the administrator's entry."""
+    return _session_sheet(session_id)
+
+
+@app.post("/api/admin/study/sessions/{session_id}/log")
+def admin_save_session_log(
+    session_id: int, req: SessionLogRequest, actor: dict = Depends(auth.require_researcher)
+):
+    """Save the administrator's log for a session: whether consent was
+    confirmed aloud, and anything the participant said. Every submission
+    is kept; the newest is the session's log."""
+    _clock_call(
+        session_log.record,
+        session_id=session_id,
+        actor=actor,
+        consent_confirmed=req.consent_confirmed,
+        remarks=req.remarks,
+        model_configured=opponent.model,
+    )
+    return _session_sheet(session_id)
 
 
 def _second_session_message(gate: dict) -> str:
@@ -3157,6 +3337,19 @@ async def study_session_current(actor: dict = Depends(auth.current_actor)):
     return _study_session_payload(session)
 
 
+@app.get("/api/study/session/clock")
+def study_session_clock(actor: dict = Depends(auth.current_actor)):
+    """Where the participant's clock stands — what the page asks every
+    few seconds during the main task, so that a pause (and its end, and
+    time given back) reaches it without a reload. Reads only: an overdue
+    task is ended by `GET /api/study/session`, which the page calls when
+    its own clock runs out or when the state here is not the one it has."""
+    session = pdb.find_live_session_for_actor(get_registry().platform_con(), actor["id"])
+    if session is None:
+        raise HTTPException(404, "No active study session for this participant")
+    return {"id": session["id"], "state": session["state"], **_task_clock(session)}
+
+
 # How long the main task is meant to take. Guidance, not a cutoff: the
 # participant sees an elapsed timer and a soft warning as the time runs
 # down and again when it is up, and ends the task themselves. Override
@@ -3204,7 +3397,8 @@ def _study_session_payload(session: dict) -> dict:
         **_positum_status(session),
         "task_minutes": task_minutes,
         "soft_warning_minutes": sorted({max(1, task_minutes - 10), task_minutes}),
-        "state_elapsed_seconds": pdb.session_state_elapsed_seconds(con, session["id"]),
+        # Time on the task: less the pauses, less any time given back.
+        **_task_clock(session),
         "text_submitted": text is not None,
         # The task was ended by the clock (the hard stop), so every screen
         # after it can say so — read from the record, not remembered.
@@ -3251,12 +3445,49 @@ def _task_limit_seconds(session: dict) -> int:
     return _task_minutes(token.get("study_id")) * 60
 
 
+def _task_clock(session: dict) -> dict:
+    """Where a session's clock stands. `state_elapsed_seconds` is the
+    time in the current state by the database's clock — and, on the main
+    task, less the pauses and less any time given back (session_clock.py):
+    time on the task. `paused` is true while the administrator has the
+    clock stopped. Outside the main task there is nothing to subtract."""
+    con = get_registry().platform_con()
+    raw = pdb.session_state_elapsed_seconds(con, session["id"])
+    if session.get("state") != "active":
+        return {
+            "state_elapsed_seconds": raw,
+            "paused": False,
+            "paused_seconds": 0,
+            "time_given_back_seconds": 0,
+        }
+    totals = session_clock.totals(con, session["id"])
+    return {
+        "state_elapsed_seconds": session_clock.effective_elapsed(raw, totals),
+        "paused": totals["paused"],
+        "paused_seconds": totals["paused_seconds"],
+        "time_given_back_seconds": totals["time_given_back_seconds"],
+    }
+
+
 def _time_is_up(session: dict) -> bool:
-    """Whether an `active` session has reached its task length."""
+    """Whether an `active` session has reached its task length — by time
+    on the task, and never while the clock is paused (which is what lets
+    an administrator stop the clock on a session a failure has carried
+    past its limit, give the time back, and resume)."""
     if session.get("state") != "active" or not session.get("base_id"):
         return False
-    elapsed = pdb.session_state_elapsed_seconds(get_registry().platform_con(), session["id"])
+    clock = _task_clock(session)
+    if clock["paused"]:
+        return False
+    elapsed = clock["state_elapsed_seconds"]
     return elapsed is not None and elapsed >= _task_limit_seconds(session)
+
+
+def _is_paused(session: dict) -> bool:
+    if session.get("state") != "active":
+        return False
+    con = get_registry().platform_con()
+    return session_clock.running_pause(con, session["id"]) is not None
 
 
 _TASK_ENDED = {
@@ -3266,6 +3497,14 @@ _TASK_ENDED = {
 _RECORD_CLOSED = {
     "task_ended": True,
     "user_message": "This session's task has ended; its record is closed.",
+}
+# While the administrator has the clock stopped the task takes no turn
+# and cannot be finished: a pause is a break, not time off the clock to
+# work in. (A draft still on its way is saved — see `study_text_save`.)
+_TASK_PAUSED = {
+    "task_paused": True,
+    "user_message": "The session is paused — the session administrator will start the "
+    "clock again when you are ready.",
 }
 
 
@@ -3390,6 +3629,8 @@ def _refuse_if_closed(name: str, actor: dict) -> None:
         raise HTTPException(409, _RECORD_CLOSED)
     if open_state == "active" and _time_is_up(session):
         raise HTTPException(409, _TASK_ENDED)
+    if open_state == "active" and _is_paused(session):
+        raise HTTPException(409, _TASK_PAUSED)
 
 
 def _study_working_base(session: dict) -> str:
@@ -3443,6 +3684,10 @@ async def study_text_save(req: StudyTextRequest, actor: dict = Depends(auth.curr
     session = _live_study_session(actor)
     if _time_is_up(session):
         raise HTTPException(409, _TASK_ENDED)
+    # Deliberately not refused while the clock is paused: the page locks
+    # the editor as soon as it learns of the pause, and what was typed
+    # before that must not be lost. Each snapshot carries its time, so
+    # writing during a pause would show in the record.
     handle = get_registry().get_handle(_study_working_base(session))
     try:
         async with handle.lock:
@@ -3472,6 +3717,8 @@ async def study_positum(actor: dict = Depends(auth.current_actor)):
     session = _live_study_session(actor)
     if _time_is_up(session):
         raise HTTPException(409, _TASK_ENDED)
+    if _is_paused(session):
+        raise HTTPException(409, _TASK_PAUSED)
     name = _study_working_base(session)
     tutorial = session["state"] == "tutorial"
     is_baseline = _is_baseline_for_actor_and_base(actor["id"], name)
@@ -3554,6 +3801,8 @@ async def study_finish(req: StudyTextRequest, actor: dict = Depends(auth.current
         # The clock ended the task before this arrived: what counts is the
         # last saved draft, not what the page sent afterwards.
         return _study_session_payload(await _end_task_by_timeout(session))
+    if _is_paused(session):
+        raise HTTPException(409, _TASK_PAUSED)
     content = req.content.strip()
     if not content:
         raise HTTPException(
@@ -3571,7 +3820,8 @@ async def study_finish(req: StudyTextRequest, actor: dict = Depends(auth.current
         raise HTTPException(413, {"user_message": str(e)}) from None
 
     token = pdb.find_participant_token(con, session.get("study_token") or "") or {}
-    elapsed = pdb.session_state_elapsed_seconds(con, session["id"])
+    # Time on the task — pauses and time given back are not counted.
+    elapsed = _task_clock(session)["state_elapsed_seconds"]
     with reg.platform_lock:
         text_id = pdb.create_study_text(
             con,

@@ -19,7 +19,8 @@ alternatives:
                          base exists during this state.
 `post_session`         — end-of-task summary shown to the participant
                          before questionnaires fire.
-`surveyed`             — NASA-TLX / SUS / TiAS / EEQ batteries.
+`surveyed`             — NASA-TLX / EEQ / TiAS / SUS batteries, in that
+                         order (`questionnaires.ORDER`).
 `complete`             — terminal success. Token's job done.
 `expired`              — scheduled_end passed before the participant
                          reached `complete`.

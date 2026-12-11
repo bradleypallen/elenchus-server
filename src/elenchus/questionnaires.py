@@ -1,7 +1,9 @@
 """
 questionnaires.py — post-session instrument definitions + validation.
 
-The Sloan study administers four instruments after each session:
+The Sloan study administers four instruments after each session, in the
+order the session protocol gives (`ORDER`): NASA-TLX, the Epistemic
+Experience Questionnaire, Trust in Automated Systems, then SUS.
 
   * `nasa_tlx` — NASA Task Load Index (Hart & Staveland 1988).
     Six workload dimensions, each rated 0–100 in steps of 5.
@@ -27,8 +29,16 @@ this being strict; partial submissions are rejected whole.
 
 from __future__ import annotations
 
-# Bump when any item text or scale changes. Stamped on stored rows.
-INSTRUMENT_VERSION = "1"
+# Bump when any item text or scale changes, or the order the instruments
+# are given in. Stamped on stored rows. "2" (0.18.0): the battery runs in
+# the session protocol's order; under "1" it ran NASA-TLX, SUS, Trust, EEQ.
+INSTRUMENT_VERSION = "2"
+
+# The order the battery is given in — the session protocol's ("open the
+# questionnaires at once ... in this order"). The page walks
+# `list_instruments()`, which follows it; `tests/test_questionnaires.py`
+# pins it, so a change here is a change to the protocol.
+ORDER = ("nasa_tlx", "eeq", "tias", "sus")
 
 
 def _items(scale_min: int, scale_max: int, *texts: str) -> list[dict]:
@@ -155,8 +165,8 @@ INSTRUMENTS: dict[str, dict] = {
 
 def list_instruments() -> list[dict]:
     """Public shape for `GET /api/study/instruments` — definitions
-    with version, so the frontend renders them dynamically and the
-    export records what was shown."""
+    with version, in the order they are given (`ORDER`), so the frontend
+    renders them dynamically and the export records what was shown."""
     return [
         {
             "instrument": name,
@@ -166,7 +176,7 @@ def list_instruments() -> list[dict]:
             "scale_labels": spec["scale_labels"],
             "items": spec["items"],
         }
-        for name, spec in INSTRUMENTS.items()
+        for name, spec in ((n, INSTRUMENTS[n]) for n in ORDER)
     ]
 
 

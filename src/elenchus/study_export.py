@@ -63,7 +63,17 @@ import os
 import shutil
 import tarfile
 
-from . import audit_log, duckdb_dump, study_enrolment, study_text, text_judging, turn_log
+from . import (
+    audit_log,
+    duckdb_dump,
+    questionnaires,
+    session_clock,
+    session_log,
+    study_enrolment,
+    study_text,
+    text_judging,
+    turn_log,
+)
 from .db import get_registry
 from .db import platform as pdb
 from .integrity import compute_base_integrity
@@ -75,7 +85,11 @@ logger = logging.getLogger(__name__)
 # capture log; `participants.json` added; session tokens no longer exported.
 # "4": the legacy paired-report flow is gone — no `judging.json`, no
 # per-session `reports.json`, no `judge_packages` in the manifest.
-EXPORT_FORMAT_VERSION = "4"
+# "5": each session carries `clock.json` (pauses and time given back; time
+# on the task is net of both) and `session_log.json` (the administrator's
+# log); deviations carry `minutes`; the manifest's `versions` name the
+# questionnaire version and the order the battery was given in.
+EXPORT_FORMAT_VERSION = "5"
 
 
 def _versions(con) -> dict:
@@ -101,6 +115,13 @@ def _versions(con) -> dict:
         "platform_schema": current_schema_version(con),
         "rubric": RUBRIC_VERSION,
         "export_format": EXPORT_FORMAT_VERSION,
+        # Each response carries its own `instrument_version`; this is the
+        # battery as it stands, and the order it is given in.
+        "questionnaires": {
+            "version": questionnaires.INSTRUMENT_VERSION,
+            "order": list(questionnaires.ORDER),
+        },
+        "session_log_form": session_log.FORM_VERSION,
         # The prompts in force when the export was taken: label + hash per
         # family. Each turn carries its own; this is the "frozen as" line.
         "prompts": prompts.versions(),
@@ -142,6 +163,16 @@ def _build_pseudonyms(con, study_id: str) -> dict[int, str]:
     for assignment in pdb.list_text_assignments_for_study(con, study_id):
         judge_ids.add(assignment["judge_actor_id"])
         staff_ids.add(assignment["assigned_by"])
+    # Whoever ran the sessions: the person who logged a deviation, paused
+    # a clock or filled in a session log need not have enrolled anyone.
+    for deviation in pdb.list_session_deviations(con, study_id=study_id):
+        staff_ids.add(deviation["logged_by"])
+    for session in pdb.list_sessions_for_study(con, study_id):
+        for adjustment in session_clock.list_for_session(con, session["id"]):
+            staff_ids.update((adjustment["started_by"], adjustment["ended_by"]))
+        for entry in session_log.entries(con, session["id"]):
+            staff_ids.add(entry["logged_by"])
+    staff_ids.discard(None)
 
     for i, actor_id in enumerate(sorted(judge_ids - set(pseudonyms)), 1):
         pseudonyms[actor_id] = f"J-{i:03d}"
@@ -163,7 +194,9 @@ def _pseudonymize(value, pseudonyms: dict[int, str]):
         "created_by",
         "owner_id",
         "participant_actor_id",
-        "logged_by",  # session_deviations: the researcher, or None for the platform
+        "logged_by",  # session_deviations, session_log: the researcher, or None (platform)
+        "started_by",  # clock.json: who paused the clock / gave time back
+        "ended_by",  # clock.json: who resumed it
         "set_by",  # allocation.json: who set the seed
         "revealed_by",  # who scheduled session 1
     }
@@ -518,6 +551,40 @@ def _export_one_session(reg, con, session: dict, pseudonyms: dict[int, str], des
     _write_json(
         os.path.join(dest, "deviations.json"),
         _pseudonymize(pdb.list_session_deviations(con, session_id=sid), pseudonyms),
+    )
+    # The task clock: every pause and every amount of time given back.
+    # `text.json`'s `active_elapsed_seconds` is time on the task — net of
+    # both — so the wall-clock length of the task is that plus these.
+    _write_json(
+        os.path.join(dest, "clock.json"),
+        _pseudonymize(
+            {
+                **{
+                    k: v
+                    for k, v in session_clock.totals(con, sid).items()
+                    if k in ("paused_seconds", "pause_count", "time_given_back_seconds")
+                },
+                "adjustments": session_clock.list_for_session(con, sid),
+            },
+            pseudonyms,
+        ),
+    )
+    # The administrator's log: every submission, the newest last. The
+    # name copied onto each row stays on the server; the id is
+    # pseudonymized like every other.
+    _write_json(
+        os.path.join(dest, "session_log.json"),
+        _pseudonymize(
+            {
+                "form_version": session_log.FORM_VERSION,
+                "questions": session_log.QUESTIONS,
+                "entries": [
+                    {k: v for k, v in entry.items() if k != "logged_by_name"}
+                    for entry in session_log.entries(con, sid)
+                ],
+            },
+            pseudonyms,
+        ),
     )
     _write_json(
         os.path.join(dest, "text.json"),
