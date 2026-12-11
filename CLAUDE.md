@@ -287,6 +287,15 @@ Rules that must survive any change here: **no row, no file** — `record` raises
 
 Still to build from the same protocol, when asked: the five comparative items after session 2 "if adopted". (The designated model and the pre-block probe run are the next section.)
 
+## Self-Service in the Running of a Study
+
+**The PI's standing constraint (2026-12-11): the study's features must place no more operational burden on the session administrator than they have to — "as self-service as possible".** It is a design rule, applied to every study feature and checked by counting what the feature asks of the administrator per participant and per session. In order of preference: the participant does it for themselves on a page of their own; the platform does it by itself on an event it already sees; one action covers a whole study; and only then a step for the administrator — which must then appear in the roster's **to-do list**, not be left to be found. What exists for it:
+
+- **`_model_upkeep`** (called when a participant is scheduled, or enrolled in an unseeded study): starts the block's probe run if the block has had no completed one, else a model check if the designated model is `unverified` — both as `BackgroundTasks`, never while the application is set to another model, and never raising (a fault must not cost an enrolment). A run that did not complete is tried again at the next enrolment or scheduling in that block.
+- **`_probe_series`** — `POST …/probe/runs` with `purpose: "baseline"` and `count`: the whole baseline from one press, stopping at the first run that does not complete.
+- **`ScheduleRequest.researcher_statement`** — scheduling can make the researcher's statement in the same act (the page shows its words first).
+- **`_study_todo`** — the roster's `todo`: each item is `{who, text, participant_code, urgent}` with `who` one of `you` / `platform` / `participant`, urgent first. It reads the same views the roster shows and writes nothing. **A new thing the administrator must do, check or notice gets an item here**; `tests/test_study_todo.py` is where that is pinned. Items never carry a name, only the code.
+
 ## Designated Model and Probe Set
 
 **The study's model-stability rules and the session protocol's step — "check in the application that the designated model identifier is active, and that the pre-block probe run was completed" — are `designated_model.py` and `drift_probe.py`** (platform migration `0031`, new tables only; the Study tab's *Model and probe set* card, `<StudyModelPanel>`; all routes `require_researcher`). A study without a designated model behaves exactly as before.

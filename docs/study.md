@@ -191,6 +191,15 @@ alert and shows on the run and on the block; it calls for documentation
 and review and changes nothing else. Replacing the probe set starts the
 baseline again — runs keep the set they were made with.
 
+**The platform makes a block's run itself**: when a participant is
+scheduled for session 1 (or, without a seed, enrolled) and their block
+has had no completed run, the run starts in the background — and if no
+run is needed but the designated model has not been verified since
+something changed, the provider is asked which model answers. Nothing is
+started while the application is set to another model. **Run the
+baseline** makes all the planned baseline runs from one press, stopping
+if one does not complete.
+
 The roster shows, for every participant whose order has been revealed,
 their **block** (participants 1–4 are block 1, 5–8 block 2, …; someone
 placed by hand is in none) and whether that block has had its run. The
@@ -591,14 +600,14 @@ Researcher routes (admin or researcher):
 | `GET /api/admin/study/configs` | Studies that have been set up |
 | `PUT` / `GET /api/admin/study/{study_id}/config` | Set / read a study's topics and gap |
 | `POST /api/admin/study/{study_id}/participants` | Enroll a person: allocate, issue both links |
-| `GET /api/admin/study/{study_id}/participants` | Roster, session status, cell balance |
+| `GET /api/admin/study/{study_id}/participants` | Roster, session status, cell balance, and `todo` — what is waiting and on whom |
 | `GET /api/admin/study/{study_id}/consent` · `POST …/consent/form` | The consent form and how many have given consent / upload the form (`content`: the file's text) |
 | `GET /api/admin/study/{study_id}/participants/{id}/consent` · `POST …/consent/link` · `POST …/consent/researcher-statement` | A participant's completed form / make their consent link, or ask again (`reason`) / make the researcher's statement |
 | `GET`/`PUT /api/admin/study/{study_id}/model` | The designated model and whether it is active / designate one (`model`, and a `reason` to change it) |
 | `POST /api/admin/study/{study_id}/model/check` | Ask the provider which model answers (one minimal call) |
 | `GET /api/admin/study/{study_id}/probe` | The probe set, its baseline, its runs, which blocks have had theirs |
 | `POST /api/admin/study/{study_id}/probe/set` | Upload the probe set (`content`: the file's text) |
-| `POST /api/admin/study/{study_id}/probe/runs` · `GET …/{run_id}` | Start a run (`purpose` = `baseline` / `block` / `extra`, `block`) / one run with every item's result |
+| `POST /api/admin/study/{study_id}/probe/runs` · `GET …/{run_id}` | Start a run (`purpose` = `baseline` / `block` / `extra`, `block`; `count` for a baseline series) / one run with every item's result |
 | `POST /api/admin/study/sessions/{session_id}/interrupt` | Close an abandoned session |
 | `POST` / `GET` / `DELETE /api/admin/study/tokens[/{token}]` | Issue / list / void a single link (test links, one-offs) |
 | `GET /api/admin/study/judges` | Judge accounts |

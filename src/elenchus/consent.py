@@ -676,6 +676,9 @@ def roster_view(con, participant: dict) -> dict:
         "researcher_statement_expected": bool(
             answered and answered["spec"]["researcher_statement"]
         ),
+        # The statement's own words (the form's, nothing personal), so the
+        # page can show them where the statement is made.
+        "researcher_statement": answered["spec"]["researcher_statement"] if answered else "",
     }
 
 

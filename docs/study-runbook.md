@@ -92,9 +92,10 @@ before anyone is enrolled:
 2. **Upload the probe set** — the JSON file of commitment sets the study
    lead has prepared (the [Study Guide](study.md#the-probe-set) has the
    format).
-3. **Make the baseline runs**: press **Run a baseline run**, wait a few
-   minutes for it to finish, and repeat until the *Baseline* line shows
-   the planned number.
+3. **Make the baseline**: press **Run the baseline**. It makes all the
+   planned runs one after another — leave the page open or come back
+   later; the *Baseline* line counts them. (If a run does not complete the
+   series stops; press it again.)
 
 A practice study needs none of this; the practice run below tries it once
 with an example file.
@@ -136,11 +137,14 @@ days before their first session. It opens the consent form; they tick the
 statements, type their name and submit, and the line turns to *given*
 with what they chose. Before you schedule their first session:
 
-1. Press **Read the form** and check that every required statement is
-   ticked (the panel says so in one line) and that the name is theirs.
-2. Press **I make this statement** under the researcher's statement, if
-   you are the one who informed them and answered their questions. It is
-   recorded under your name.
+1. Press **Read the form** if you want to see it: the platform has
+   already made sure every required statement is ticked — the form can't
+   be submitted otherwise — so this is to check the name is theirs.
+2. The **researcher's statement** — that you informed them and answered
+   their questions — is offered when you press **Schedule session 1**:
+   the page shows its words and asks whether to make it under your name
+   in the same step. (Or press **I make this statement** on the form at
+   any time.)
 
 **No consent, no session:** until the form is in, *Schedule session 1*
 stays greyed out, and a session link they try to open tells them to
@@ -183,11 +187,20 @@ The session protocol has two checks before a first session. Both are on
 the Study tab, in a study that has a designated model and a probe set:
 
 - **The designated model is active.** The line at the top of *Model and
-  probe set* says **ACTIVE**. If you want it fresh, press **Check now**.
+  probe set* says **ACTIVE**.
 - **The pre-block probe run was completed.** The participant's row says
-  *block N · probe run ✓*. If it says *no probe run yet*, set the number
-  beside **Run before block** to N, press it, and wait for the run to
-  finish (a few minutes; the row turns by itself).
+  *block N · probe run ✓*.
+
+**You don't have to do either yourself.** When you schedule a
+participant's first session (or, in a study without a seed, enroll them),
+the platform starts their block's probe run if the block has had none,
+and asks the provider which model is answering if that has not been
+checked since something changed. Both take a few minutes at most, and
+both show in the **To do** list while they are under way. What is left
+for you is to **look** before the session — and if the list says the
+model is not active, or a block has no completed run, press **Run before
+block** (or **Check now**) yourself, and postpone if it cannot be put
+right.
 
 **If either fails, postpone the session** and tell the study lead. A run
 that finishes **flagged** still counts as the block's run: a flag means
@@ -227,6 +240,12 @@ other, which they can accept or contest. **Don't tell participants which
 is which, which is "the new one", or what the study expects to find.**
 
 ## 6. Watching progress
+
+**Start with the To do list.** Above the participants, the page lists
+what is waiting and on whom: **NOW** and **YOURS** are for you, in that
+order; **UNDER WAY** is something the platform is doing; **WAITING ON
+THEM** is a participant who has not completed their consent form. When
+the list is empty there is nothing you need to do.
 
 The Participants list shows each session's status:
 

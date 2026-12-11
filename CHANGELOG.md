@@ -5,6 +5,19 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Changed
+
+- **Less for the session administrator to do.** A block's probe run and
+  the check of the designated model are now made by the platform itself
+  when a participant is scheduled for session 1 (or enrolled, in a study
+  without a seed); the manual buttons remain for when that could not be
+  done.
+- **Run the baseline** makes all the planned baseline runs from one press.
+- Scheduling session 1 offers to make the **researcher's statement** on the
+  participant's consent form in the same step.
+- The roster has a **To do** list above the participants: what is waiting,
+  and whether it is waiting on you, on the platform or on a participant.
+
 ## [0.20.0] — 2026-12-11
 
 ### Added

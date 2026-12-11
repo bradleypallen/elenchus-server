@@ -282,6 +282,26 @@ class TestIsItActive:
         (check,) = designated_model.checks(_con(), "MOD")
         assert check["outcome"] == "failed" and check["model_reported"] == ""
 
+    def test_the_platform_asks_for_itself_when_a_participant_is_enrolled(self, llm, caplog):
+        """Nobody has to remember Check now: enrolling (or scheduling)
+        someone in a study whose designated model has not been verified
+        makes the check."""
+        staff, staff_id = _as("researcher")
+        _study(staff)
+        _designate(staff)
+        assert staff.get("/api/admin/study/MOD/model").json()["state"] == "unverified"
+        with caplog.at_level(logging.INFO, logger="elenchus.server"):
+            _participant(staff)
+        body = staff.get("/api/admin/study/MOD/model").json()
+        assert body["state"] == "active" and body["verified"]["source"] == "check"
+        assert "Model check started by the platform for MOD" in caplog.text
+        (check,) = designated_model.checks(_con(), "MOD")
+        assert check["outcome"] == "match" and check["checked_by"] == staff_id
+        # Already verified: the next enrolment asks nothing.
+        calls = len(llm.requests)
+        _participant(staff)
+        assert len(llm.requests) == calls
+
     def test_nothing_to_check_without_a_designation(self, llm):
         staff, _ = _as("researcher")
         _study(staff)

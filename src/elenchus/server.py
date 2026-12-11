@@ -2008,9 +2008,23 @@ def _issue_participant_links(con, config: dict, participant: dict, cell, issued_
         )
 
 
+class ScheduleRequest(BaseModel):
+    """Optional body for `POST …/participants/{pid}/schedule`. With
+    `researcher_statement`, scheduling also makes the researcher's
+    statement on the participant's consent form, under the name of
+    whoever is scheduling — one act instead of two (the page shows the
+    statement's text before it is confirmed)."""
+
+    researcher_statement: bool = False
+
+
 @app.post("/api/admin/study/{study_id}/participants/{participant_id}/schedule")
 def admin_schedule_participant(
-    study_id: str, participant_id: int, actor: dict = Depends(auth.require_researcher)
+    study_id: str,
+    participant_id: int,
+    background: BackgroundTasks,
+    req: ScheduleRequest | None = None,
+    actor: dict = Depends(auth.require_researcher),
 ):
     """Schedule a participant's first session: reveal their sequence and
     issue both links (Registered Report §2.1 — the sequence is revealed
@@ -2043,6 +2057,10 @@ def admin_schedule_participant(
                 409, {"user_message": "This participant's session 1 is already scheduled"}
             )
         _issue_participant_links(con, config, revealed, cell, actor["id"])
+        if req is not None and req.researcher_statement:
+            # Already made, or a form without one: nothing to add.
+            with contextlib.suppress(consent.ConsentConflict):
+                consent.researcher_statement(con, participant=revealed, actor=actor)
     logger.info(
         "Session 1 scheduled: study=%s code=%s sequence=%s cell=%s (revealed by %d)",
         study_id,
@@ -2051,6 +2069,9 @@ def admin_schedule_participant(
         cell.key,
         actor["id"],
     )
+    # The block's probe run and the model check are the platform's to
+    # remember, not the administrator's (`_model_upkeep`).
+    _model_upkeep(study_id, revealed, actor, background)
     return _participant_view(con, revealed)
 
 
@@ -2058,6 +2079,7 @@ def admin_schedule_participant(
 def admin_enrol_participant(
     study_id: str,
     req: EnrolParticipantRequest,
+    background: BackgroundTasks,
     actor: dict = Depends(auth.require_researcher),
 ):
     """Enrol one person in the crossover: allocate their cell, and issue
@@ -2147,7 +2169,12 @@ def admin_enrol_participant(
         "sequence hidden until scheduled" if concealed else f"cell={cell.key}",
         actor["id"],
     )
-    return _participant_view(con, pdb.find_study_participant(con, participant_id))
+    enrolled = pdb.find_study_participant(con, participant_id)
+    if not concealed:
+        # With no seed there is no scheduling step, so this is the moment
+        # (a seeded study's comes when session 1 is scheduled).
+        _model_upkeep(study_id, enrolled, actor, background)
+    return _participant_view(con, enrolled)
 
 
 @app.get("/api/admin/study/{study_id}/participants")
@@ -2176,11 +2203,245 @@ def admin_list_study_participants(study_id: str, actor: dict = Depends(auth.requ
         if p["revealed_at"] is None:
             continue  # a hidden sequence must not show in the balance either
         cells[study_enrolment.Cell(p["first_condition"], p["first_topic"]).key] += 1
+    views = [_participant_view(con, p) for p in participants]
     return {
         "study_id": study_id,
-        "participants": [_participant_view(con, p) for p in participants],
+        "participants": views,
         "cell_counts": cells,
+        # What is waiting, and on whom — so nobody has to read every row
+        # to find out what to do next (`_study_todo`).
+        "todo": _study_todo(con, study_id, views),
     }
+
+
+# ── What the platform does for itself, and what it asks of the staff ──
+#
+# The study's design constraint: running a session must not ask more of
+# the administrator than it has to. So the things the protocol has them
+# "check" are done by the platform on events it already sees — a
+# participant scheduled or enrolled — and what is left for a person to do
+# is listed for them, not left to be found.
+
+
+async def _background_model_check(study_id: str, actor_id: int) -> None:
+    """Ask the provider which model answers and record it, on the
+    platform's own initiative. Never raises."""
+    try:
+        requested = opponent.model
+        result = await opponent.async_which_model(actor_id=actor_id)
+        reg = get_registry()
+        with reg.platform_lock:
+            designated_model.record_check(
+                reg.platform_con(),
+                study_id=study_id,
+                actor_id=actor_id,
+                requested=requested,
+                reported=result.response_model,
+                ok=result.ok,
+                error=result.error_message or "",
+                request_id=result.request_id,
+            )
+    except Exception:
+        logger.exception("automatic model check failed for study %s; continuing", study_id)
+
+
+def _model_upkeep(
+    study_id: str, participant: dict, actor: dict, background: BackgroundTasks
+) -> dict:
+    """Called when a participant is scheduled (or, without a seed,
+    enrolled): if their allocation block has had no completed probe run,
+    start it; otherwise, if the designated model has not been verified
+    since something changed, ask the provider. Both run after the
+    response has gone. It starts nothing in a study without a designated
+    model, or while the application is set to another model (the roster
+    says so in red), and it never raises: a fault here must not cost an
+    enrolment."""
+    started = {"probe_run": None, "model_check": False}
+    try:
+        reg = get_registry()
+        con = reg.platform_con()
+        if designated_model.current(con, study_id) is None:
+            return started
+        state = designated_model.status(con, study_id, configured=opponent.model)["state"]
+        if state == designated_model.STATE_NOT_SET:
+            return started
+        block = _block_view(con, participant)["block"]
+        needs_run = (
+            block is not None
+            and drift_probe.current_set(con, study_id) is not None
+            and block not in drift_probe.block_runs(con, study_id)
+        )
+        if needs_run and not drift_probe.busy():
+            with reg.platform_lock:
+                run = drift_probe.start_run(
+                    con,
+                    study_id=study_id,
+                    purpose="block",
+                    block=block,
+                    actor_id=actor["id"],
+                    configured=opponent.model,
+                    temperature=opponent.temperature,
+                    prompt=opponent._prompt_identity("elenchus"),
+                    elenchus_version=elenchus_version,
+                )
+            background.add_task(drift_probe.execute, run["id"], opponent=opponent, reg=reg)
+            started["probe_run"] = run["id"]
+            logger.info(
+                "Probe run %d started by the platform for block %d of %s (on %s being "
+                "scheduled or enrolled)",
+                run["id"],
+                block,
+                study_id,
+                participant["participant_code"],
+            )
+        elif state == designated_model.STATE_UNVERIFIED:
+            background.add_task(_background_model_check, study_id, actor["id"])
+            started["model_check"] = True
+            logger.info("Model check started by the platform for %s", study_id)
+    except Exception:
+        logger.exception("model upkeep failed for study %s; continuing", study_id)
+    return started
+
+
+async def _probe_series(first_run_id: int, study_id: str, more: int, actor_id: int) -> None:
+    """Execute a started baseline run and then `more` further ones, one
+    after another — the whole baseline from one press. Stops at the first
+    run that does not complete: a provider that is failing is not asked
+    another twenty-five questions."""
+    reg = get_registry()
+    run = await drift_probe.execute(first_run_id, opponent=opponent, reg=reg)
+    for _ in range(more):
+        if run is None or run["status"] != "completed":
+            logger.warning("Baseline series for %s stopped: a run did not complete", study_id)
+            return
+        try:
+            with reg.platform_lock:
+                nxt = drift_probe.start_run(
+                    reg.platform_con(),
+                    study_id=study_id,
+                    purpose="baseline",
+                    block=None,
+                    actor_id=actor_id,
+                    configured=opponent.model,
+                    temperature=opponent.temperature,
+                    prompt=opponent._prompt_identity("elenchus"),
+                    elenchus_version=elenchus_version,
+                )
+        except Exception as exc:
+            logger.warning("Baseline series for %s stopped: %s", study_id, exc)
+            return
+        run = await drift_probe.execute(nxt["id"], opponent=opponent, reg=reg)
+
+
+def _study_todo(con, study_id: str, views: list[dict]) -> list[dict]:
+    """What is waiting in a study, in the order to deal with it. Each
+    item says **who** it is waiting on — `you` (the person at the
+    screen), `participant`, or `platform` (it is doing it now) — and what
+    to do, in a sentence. Read from the same rows the roster shows; it
+    writes nothing."""
+    todo: list[dict] = []
+
+    def add(who: str, text: str, *, code: str | None = None, urgent: bool = False) -> None:
+        todo.append({"who": who, "text": text, "participant_code": code, "urgent": urgent})
+
+    model = designated_model.status(con, study_id, configured=opponent.model)
+    if model["state"] in (designated_model.STATE_NOT_SET, designated_model.STATE_DIFFERS):
+        add("you", f"The designated model is not active. {model['message']}", urgent=True)
+    panel_set = drift_probe.current_set(con, study_id, with_spec=True)
+    if panel_set is not None and model["designated"]:
+        base = drift_probe.baseline(
+            con,
+            study_id,
+            set_sha256=panel_set["sha256"],
+            model=model["designated"],
+            planned=panel_set["spec"]["baseline_runs"],
+        )
+        if not base["ready"]:
+            add(
+                "platform" if drift_probe.busy() else "you",
+                f"The probe set's baseline has {base['runs']} of {base['planned']} runs"
+                + (
+                    ": a run is under way."
+                    if drift_probe.busy()
+                    else ": press Run the baseline under Model and probe set."
+                ),
+            )
+    flagged_blocks = set()
+    for view in views:
+        code = view["participant_code"]
+        c = view.get("consent") or {}
+        if c.get("required") and c.get("state") != "given":
+            add(
+                "participant",
+                f"{code} has not completed the consent form — send (or re-send) their link.",
+                code=code,
+            )
+            continue
+        if view.get("concealed"):
+            add("you", f"{code}: schedule session 1 when a date is agreed.", code=code)
+            continue
+        if (
+            c.get("state") == "given"
+            and c.get("researcher_statement_expected")
+            and not c.get("researcher")
+        ):
+            add(
+                "you", f"{code}: make the researcher's statement on their consent form.", code=code
+            )
+        probe = view.get("block_probe")
+        sessions = view.get("sessions") or []
+        not_begun = sessions and sessions[0]["session_state"] is None
+        if probe and view.get("block") not in flagged_blocks:
+            if not probe["done"] and not_begun:
+                flagged_blocks.add(view["block"])
+                add(
+                    "platform" if drift_probe.busy() else "you",
+                    f"Block {view['block']} has had no completed probe run"
+                    + (
+                        ": one is under way."
+                        if drift_probe.busy()
+                        else ": press Run before block under Model and probe set, "
+                        "and postpone the session if it cannot be made."
+                    ),
+                    urgent=not drift_probe.busy(),
+                )
+            elif probe["done"] and probe["flagged"]:
+                flagged_blocks.add(view["block"])
+                add(
+                    "you",
+                    f"Block {view['block']}'s probe run flagged drift: tell the study lead.",
+                    urgent=True,
+                )
+        for se in sessions:
+            label = f"{code} session {se['period']}"
+            if se.get("model") and se["model"]["differs"]:
+                add(
+                    "you",
+                    f"{label} was answered by {', '.join(se['model']['differs'])}, not the "
+                    "designated model: tell the study lead today.",
+                    code=code,
+                    urgent=True,
+                )
+            if (se.get("clock") or {}).get("paused"):
+                add(
+                    "you",
+                    f"{label}: the clock is paused — resume it when they are ready.",
+                    code=code,
+                    urgent=True,
+                )
+            ended = se["session_state"] in ("post_session", "surveyed", "complete", "interrupted")
+            if ended and not se.get("log"):
+                add("you", f"{label}: fill in the session log.", code=code)
+        window = view.get("window") or {}
+        if window.get("closed"):
+            add(
+                "you",
+                f"{code}: the window for session 2 has closed — tell the study lead.",
+                code=code,
+            )
+    order = {"you": 0, "platform": 1, "participant": 2}
+    todo.sort(key=lambda item: (not item["urgent"], order[item["who"]]))
+    return todo
 
 
 @app.post("/api/admin/study/sessions/{session_id}/interrupt")
@@ -2528,6 +2789,8 @@ class ProbeRunRequest(BaseModel):
 
     purpose: str = "block"
     block: int | None = None
+    # For a baseline: how many runs to make, one after another.
+    count: int = 1
 
 
 def _model_call(fn, **kwargs):
@@ -2654,6 +2917,11 @@ async def admin_start_probe_run(
     allocation block, or an extra one. It answers at once with the run as
     `running`; the items are asked after the response has gone, and the
     Study tab reads the run again until it has finished."""
+    if req.count < 1 or req.count > 50 or (req.count > 1 and req.purpose != "baseline"):
+        raise HTTPException(
+            422,
+            detail={"user_message": "Only a baseline is made as a series, of 1 to 50 runs."},
+        )
     run = _model_call(
         drift_probe.start_run,
         study_id=study_id,
@@ -2665,8 +2933,11 @@ async def admin_start_probe_run(
         prompt=opponent._prompt_identity("elenchus"),
         elenchus_version=elenchus_version,
     )
-    background.add_task(drift_probe.execute, run["id"], opponent=opponent, reg=get_registry())
-    return {"run": drift_probe.describe_run(run)}
+    if req.count > 1:
+        background.add_task(_probe_series, run["id"], study_id, req.count - 1, actor["id"])
+    else:
+        background.add_task(drift_probe.execute, run["id"], opponent=opponent, reg=get_registry())
+    return {"run": drift_probe.describe_run(run), "series": req.count}
 
 
 @app.get("/api/admin/study/{study_id}/probe/runs/{run_id}")
