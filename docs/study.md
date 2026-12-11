@@ -419,6 +419,53 @@ participant abandons their first session, close it from the roster
 ("Close as interrupted") — everything captured so far is kept — and their
 second session can then open.
 
+### The participant's review, and the open release
+
+"Before anything of yours is released, we send you your own material. You
+then have 14 days to ask us to remove passages or to withhold any item
+entirely" (the information letter).
+
+**The review opens by itself when a participant's last session ends** —
+completed, or closed as interrupted — if they ticked the consent form's
+`open_publication` statement and have not withdrawn; it also opens when
+such a consent arrives after their sessions. It closes 14 days later, and
+that date never moves. Nobody on the team does anything: session 2's last
+screen says so, and the participant's own page (their one link) has
+*Your material* from then on — each finished text, each session's
+exchanges with the model, and the record of claims and tensions from the
+structured session, cut into passages by the server (sentences and lines;
+one passage per claim or tension). They can withhold any item whole and
+strike out any passage by clicking it; each save is a new row
+(`material_review_choices`), the newest counts, and saving stops when the
+window closes. *I have finished* makes their material releasable without
+waiting.
+
+The roster's *release* line shows where each review stands — *in their
+review until …*, *they have finished*, *review over* — and how many items
+and passages are affected; never which, never content. Someone who
+finished before reviews existed shows *has not opened* with **Open their
+review**, and is on the To do list.
+
+**The open release** (admin only — *Open release* on the Study tab, or
+`POST /api/admin/study/{id}/release`) writes
+`release-{study}-{time}.tar.gz` beside the exports. It is **not** the
+study export, which is the team's own analysis set and is never
+published. It holds:
+
+| File | What |
+|---|---|
+| `manifest.json` | What the archive holds and what it does not: whose material is in it, whose review is still open and until when (`complete: false` — a release built early is partial and says so), how many did not agree or withdrew, how many items were withheld and passages removed |
+| `participants.json` | Code, allocated sequence, whether they withdrew, whether their material is included. No name, no screening answers, no dates |
+| `ratings.json` | **For every participant**: per text, each judge's latest ratings, justifications, coverage-checklist answers and guess; per pair, the ranking. Judges as `J-…` |
+| `questionnaires.json` | **For every participant**: their questionnaire answers |
+| `material/{code}/session-{n}/` | `text.txt`, `transcript.json`, `record.json` — **only** for participants who agreed to open publication, have not withdrawn, and whose review is over; less what they withheld, with removed passages replaced by `[removed at the participant's request]` |
+
+An item whose passages no longer match what the participant marked is
+left out whole and listed in the manifest (`items_left_out_for_mismatch`)
+— a mismatch never releases more than was agreed. Building a release and
+every download of one are in the audit log; an erasure removes the
+releases held on the server, like the exports.
+
 ### Withdrawal
 
 Anyone may stop at any time, and may ask for their data to be deleted at
@@ -739,6 +786,8 @@ Researcher routes (admin or researcher):
 | `GET /api/admin/study/{study_id}/participants/{id}/consent` · `POST …/consent/link` · `POST …/consent/researcher-statement` | A participant's completed form / make their consent link, or ask again (`reason`) / make the researcher's statement |
 | `GET` / `POST /api/admin/study/{study_id}/checklist` | The study's coverage checklist (version, points per topic) / upload it (`content`: the file's text) |
 | `GET /api/admin/study/{study_id}/judges/{judge_id}/consent` · `POST …/consent/ask-again` | A judge's completed consent form in the study, with every earlier time they consented / set it aside (`reason`) so their queue asks again |
+| `GET` / `POST /api/admin/study/{study_id}/release` · `GET …/releases/{name}` | *(admin)* What an open release built now would hold, and those already built / build one / download one |
+| `POST /api/admin/study/{study_id}/participants/{id}/review/open` | Open a participant's review of their own material when the platform could not (they finished before reviews existed) |
 | `POST /api/admin/study/{study_id}/participants/{id}/withdraw` · `POST …/judges/{judge_id}/withdraw` · `GET …/withdrawals` | Record a withdrawal — `data` = `kept`, or `erased` (admin, with `confirm`) / the same for a judge / the study's withdrawal log, with earlier export downloads and the backup retention |
 | `POST /api/admin/study/{study_id}/participants/{id}/page` | Make the personal link of a participant who has none (enrolled before 0.21.0); asked again it changes nothing |
 | `GET`/`PUT /api/admin/study/{study_id}/model` | The designated model and whether it is active / designate one (`model`, and a `reason` to change it) |
@@ -758,6 +807,7 @@ Participant routes:
 
 | Method & path | Purpose |
 |---|---|
+| `GET` / `POST /api/participant/{token}/material` | A participant's own material for review before release, in passages, with their choices so far / save `withheld` (item keys), `removed` (item key → passage positions) and `finished`. Empty until their review has opened; refused once it has closed |
 | `GET /api/participant/{token}` · `POST …/consent` | A participant's own page behind their one personal link: the consent form or their copy, and each session's state (`not_scheduled` / `needs_consent` / `waiting` / `ready` / `in_progress` / `done` / `unavailable`, with the session's link as `start` when there is something to do) / submit the consent form. No account, no session; never the topic, condition, name or code |
 | `GET /api/judge/consent` · `POST /api/judge/consent/{form_id}` | *(judge)* The judges' consent forms still to complete, one per study the judge has work in, and their copies of those completed / submit one (`answers`, `typed_name`) |
 | `GET` / `POST /api/consent/{token}` | The consent form behind a consent link / submit it (`answers`, `typed_name`). No account, no session |

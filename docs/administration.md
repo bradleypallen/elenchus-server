@@ -640,6 +640,8 @@ All routes require `require_admin` unless marked *(researcher)*.
 | `GET` / `POST /api/admin/study/{study_id}/checklist` *(researcher)* | The coverage checklist the judges complete with each text's ratings / upload it |
 | `GET /api/judge/consent` · `POST /api/judge/consent/{form_id}` *(judge)* | The judges' consent forms still to complete and the judge's copies / submit one |
 | `GET /api/admin/study/{study_id}/judges/{judge_id}/consent` · `POST …/ask-again` *(researcher)* | A judge's completed consent form / set it aside, with a `reason`, so the judge is asked again |
+| `GET` / `POST /api/admin/study/{study_id}/release` · `GET …/releases/{name}` *(admin)* | Preview, build and download the open release — what of a study may be published |
+| `GET` / `POST /api/participant/{token}/material` *(public — the participant's link)* | Their own material for review before release / their choices |
 | `POST /api/admin/study/{study_id}/participants/{id}/withdraw` · `POST …/judges/{judge_id}/withdraw` *(researcher; an erasure: admin)* · `GET …/withdrawals` *(researcher)* | Record a withdrawal, with the data kept or erased / the study's withdrawal log |
 | `POST /api/admin/study/{study_id}/participants/{id}/page` *(researcher)* | Make the personal link of a participant enrolled before they existed |
 | `GET`/`PUT /api/admin/study/{study_id}/model` · `POST …/model/check` *(researcher)* | A study's designated model and whether it is active / designate one (a change needs a `reason`) / ask the provider which model answers |

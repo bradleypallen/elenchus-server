@@ -273,3 +273,33 @@ def test_the_judges_form_carries_the_coverage_checklist():
     ]
     assert "/checklist`" in panel and "COVERAGE CHECKLIST" in panel
     assert "<th style={th}>checklists</th>" in panel
+
+
+def test_the_participants_review_is_on_their_own_page_and_the_release_is_the_admins():
+    """The material review calls only its own public route, shows the
+    deadline, and lets a passage be struck out by clicking it; the last
+    screen of the last session says where it is. The open release is
+    offered to administrators only, and says when it would be partial."""
+    src = _source()
+    review = src[src.index("function MaterialReview(") : src.index("function ParticipantPage(")]
+    assert "`/api/participant/${encodeURIComponent(token)}/material`" in review
+    for forbidden in ("/api/admin", "/api/study", "/api/auth"):
+        assert forbidden not in review, forbidden
+    for words in (
+        "withhold this item entirely",
+        "SAVE MY CHOICES",
+        "I HAVE FINISHED",
+        "view.closes_at_utc",
+    ):
+        assert words in review, words
+    assert "toggleUnit(item.key, u.i)" in review
+    page = src[src.index("function ParticipantPage(") : src.index("function AuthGate()")]
+    assert "<MaterialReview fs={fs} token={token} />" in page and "LOOK OVER YOUR MATERIAL" in page
+    assert "studySession.material_review" in src
+    panel = src[src.index("function OpenReleasePanel(") : src.index("function ConsentDetail(")]
+    assert "BUILD A PARTIAL RELEASE" in panel and "cannot be recalled" in panel
+    assert "{isAdmin && studyId && (\n        <OpenReleasePanel" in src
+    roster = src[
+        src.index("function AdminEnrolmentPanel(") : src.index("function AdminTextJudgingPanel(")
+    ]
+    assert "OPEN THEIR REVIEW" in roster and "/review/open`" in roster

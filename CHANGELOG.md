@@ -7,6 +7,27 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- **The participant's review of their own material** (`material_review.py`,
+  platform migration `0037`). "Before anything of yours is released, we
+  send you your own material. You then have 14 days to ask us to remove
+  passages or to withhold any item entirely." The review **opens by
+  itself when a participant's last session ends** — for someone who
+  agreed to open publication and has not withdrawn — and is done on their
+  own page: each text, each session's exchanges with the model and the
+  record of claims and tensions, in passages; any item can be withheld
+  and any passage struck out by clicking it, as often as they like until
+  the 14 days are over. The roster shows where each review stands and how
+  much is affected, never which or what. Nothing for the administrator to
+  send or collect.
+- **The open release** (`open_release.py`; admin only). One archive of
+  what may be published: for every participant the panel's ratings and
+  their questionnaire answers under a code; and, only for those who
+  agreed and whose review is over, their texts, transcripts and records —
+  less what they withheld, with removed passages marked. A release built
+  while reviews are running is marked partial and says whose. In the
+  audit log; removed from the server by an erasure, like the exports.
+- `docs/data-access.md` policy version 12.
+
 - **The judges' coverage checklist** (`coverage_checklist.py`, platform
   migration `0036`). A study's checklist — points per topic, drawn from
   published documentation, in a JSON file the study team uploads on the

@@ -4038,6 +4038,68 @@ function StudyConsentPanel({ fs, studyId, card, heading, smallBtn, version, onCh
   );
 }
 
+// The open release (open_release.py): what of a study may be published.
+// Administrators only. It says what a release built now would hold —
+// whose material is ready, whose review is still open — before it is
+// built, so an early one is never mistaken for a complete one.
+function OpenReleasePanel({ fs, studyId, card, heading, smallBtn, version }) {
+  const [info, setInfo] = useState(null);
+  const [busy, setBusy] = useState(false);
+  const [note, setNote] = useState(null);
+  const [error, setError] = useState(null);
+  const base = `/api/admin/study/${encodeURIComponent(studyId)}`;
+  const load = async () => { try { setInfo(await api(`${base}/release`)); } catch (e) { setError(e.message); } };
+  useEffect(() => { setInfo(null); setNote(null); setError(null); load(); }, [studyId]);
+  useEffect(() => { if (info) load(); }, [version]);   // the roster was read again: so is this
+  if (!info || info.participants === 0) return null;
+  const waiting = info.material_in_review.length + info.sessions_not_finished;
+  const build = async () => {
+    if (busy) return;
+    if (!confirm(
+      `Build the open release of ${studyId}?\n\n` +
+      `It will hold the panel's ratings and the questionnaire answers of all ${info.participants} participants under their codes, ` +
+      `and the texts, transcripts and records of ${info.material_released.length} of them — less what each withheld or removed.\n\n` +
+      (waiting > 0 ? `It will be PARTIAL: ${info.material_in_review.length} still have their 14 days running and ${info.sessions_not_finished} have not finished.\n\n` : '') +
+      'Building it publishes nothing: it makes the file you would deposit. Once data are published they cannot be recalled.')) return;
+    setBusy(true); setError(null); setNote(null);
+    try {
+      const r = await api(`${base}/release`, { method: 'POST' });
+      setNote(`Built ${r.name}: the material of ${r.material_released.length} participant${r.material_released.length === 1 ? '' : 's'}, ` +
+              `${r.items_withheld} item${r.items_withheld === 1 ? '' : 's'} withheld, ${r.passages_removed} passages removed` +
+              (r.items_left_out_for_mismatch.length ? ` — ${r.items_left_out_for_mismatch.length} item(s) LEFT OUT because they no longer match what was marked: tell the study lead` : '') + '.');
+      await load();
+    } catch (e) { setError(e.message); }
+    setBusy(false);
+  };
+  return (
+    <div style={{ ...card, padding: '12px 16px' }}>
+      <div style={heading}>OPEN RELEASE — what may be published</div>
+      <div style={{ fontFamily: 'var(--sans)', fontSize: fs(11), color: 'var(--text-dim)', lineHeight: 1.6 }}>
+        Ratings and questionnaire answers go in for all {info.participants} participants, under a code. Texts, transcripts and
+        records go in only for those who agreed and whose 14-day review is over:{' '}
+        <b style={{ color: 'var(--text)' }}>{info.material_released.length} ready</b>
+        {info.material_in_review.length > 0 && (
+          <span> · <b style={{ color: 'var(--tension)' }}>{info.material_in_review.length} still in review</b> (until{' '}
+            {new Date(info.material_in_review.map(p => p.until_utc).sort().slice(-1)[0]).toLocaleDateString([], { day: 'numeric', month: 'short' })})</span>
+        )}
+        {info.sessions_not_finished > 0 && <span> · {info.sessions_not_finished} not finished</span>}
+        {' '}· {info.did_not_agree} did not agree · {info.withdrew} withdrew.
+      </div>
+      <div style={{ display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap', marginTop: 8 }}>
+        <button onClick={build} disabled={busy} style={{ ...smallBtn, color: 'var(--accent)', opacity: busy ? 0.5 : 1 }}>
+          {busy ? 'BUILDING…' : waiting > 0 ? 'BUILD A PARTIAL RELEASE' : 'BUILD THE OPEN RELEASE'}
+        </button>
+        {info.releases.map(f => (
+          <a key={f.name} href={`${base}/releases/${encodeURIComponent(f.name)}`} download
+             style={{ color: 'var(--accent)', fontFamily: 'var(--mono)', fontSize: fs(10) }}>{f.name}</a>
+        ))}
+      </div>
+      {note && <div style={{ color: 'var(--commit)', fontSize: fs(11), fontFamily: 'var(--sans)', marginTop: 8 }}>{note}</div>}
+      {error && <div style={{ color: 'var(--deny)', fontSize: fs(11), fontFamily: 'var(--sans)', marginTop: 8 }}>{error}</div>}
+    </div>
+  );
+}
+
 // A participant's completed consent form, as the staff read it before a
 // first session: every statement as answered, the name typed, and the
 // researcher's statement, which whoever is signed in can make.
@@ -4899,6 +4961,10 @@ function AdminEnrolmentPanel({ fs, onChanged }) {
       )}
 
       {error && <div style={{ color: 'var(--deny)', fontSize: fs(11), fontFamily: 'var(--sans)', marginBottom: 12 }}>{error}</div>}
+
+      {isAdmin && studyId && (
+        <OpenReleasePanel fs={fs} studyId={studyId} card={card} heading={heading} smallBtn={smallBtn} version={rosterAt} />
+      )}
 
       {/* Withdrawals: the log the approved procedure asks for, and what
           an erasure leaves for people to do. */}

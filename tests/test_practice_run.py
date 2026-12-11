@@ -645,3 +645,78 @@ def test_the_runbooks_practice_run_needs_only_an_admin_account():
         )
     progress = _ok(admin.get("/api/admin/study/TRAINING/texts"))["judges"][0]
     assert (progress["checklists"], progress["texts_rated"]) == (2, 2)
+
+    # 21. The participant's review and the open release. "Consent Person"
+    # ticked open publication in step 17 and had started session 1: both
+    # sessions are finished from their link, the review opens by itself,
+    # they strike out a sentence and withhold a transcript on their own
+    # page, and the admin's release holds exactly what they left.
+    _ok(visitor.post("/api/study/session/begin-tutorial"))
+    _ok(visitor.post("/api/study/session/begin-task"))
+    _ok(
+        visitor.post(
+            "/api/study/session/finish",
+            json={"content": "A first sentence to take out. And one to leave in."},
+        )
+    )
+    for state in ("surveyed", "complete"):
+        last_of_one = _ok(visitor.post("/api/study/session/advance", json={"to_state": state}))
+    assert last_of_one["material_review"] is False  # a session is still to come
+    second_link = _ok(visitor.get(newcomer_link))["sessions"][1]["start"]
+    _ok(visitor.post(f"/api/study/{second_link}"))
+    _ok(visitor.post("/api/study/session/begin-tutorial"))
+    _ok(visitor.post("/api/study/session/begin-task"))
+    draft = "Clouds are water. They form when air cools. They come in layers and heaps."
+    _ok(visitor.put("/api/study/session/text", json={"content": draft}))
+    _ok(visitor.post("/api/study/session/positum"))
+    _ok(visitor.post("/api/study/session/finish", json={"content": draft}))
+    for state in ("surveyed", "complete"):
+        last_of_two = _ok(visitor.post("/api/study/session/advance", json={"to_state": state}))
+    assert last_of_two["material_review"] is True  # the last screen says where it is
+    assert _ok(visitor.get(newcomer_link))["material"]["state"] == "open"
+    mine = _ok(visitor.get(f"{newcomer_link}/material"))
+    keys = [item["key"] for item in mine["items"]]
+    assert "s1.text" in keys and "s2.text" in keys and "s2.transcript" in keys
+    saved = _ok(
+        visitor.post(
+            f"{newcomer_link}/material",
+            json={"withheld": ["s2.transcript"], "removed": {"s1.text": [0]}},
+        )
+    )
+    assert (saved["items_withheld"], saved["passages_removed"]) == (1, 1)
+    row = next(
+        p
+        for p in _ok(admin.get("/api/admin/study/TRAINING/participants"))["participants"]
+        if p["id"] == newcomer["id"]
+    )
+    assert row["release"]["state"] == "open"
+    assert (row["release"]["items_withheld"], row["release"]["passages_removed"]) == (1, 1)
+    before = _ok(admin.get("/api/admin/study/TRAINING/release"))
+    assert before["material_released"] == []
+    assert [p["participant_code"] for p in before["material_in_review"]] == [
+        newcomer["participant_code"]
+    ]
+    _ok(
+        visitor.post(
+            f"{newcomer_link}/material",
+            json={"withheld": ["s2.transcript"], "removed": {"s1.text": [0]}, "finished": True},
+        )
+    )
+    release = _ok(admin.post("/api/admin/study/TRAINING/release"))
+    assert release["material_released"] == [newcomer["participant_code"]]
+    assert (release["items_withheld"], release["passages_removed"]) == (1, 1)
+    got = admin.get(f"/api/admin/study/TRAINING/releases/{release['name']}")
+    assert got.status_code == 200
+    with tarfile.open(fileobj=io.BytesIO(got.content)) as tar:
+        members = {m.name.split("/", 1)[1]: m for m in tar.getmembers() if m.isfile()}
+        folder = f"material/{newcomer['participant_code']}"
+        text_one = tar.extractfile(members[f"{folder}/session-1/text.txt"]).read().decode()
+        everything = b"".join(tar.extractfile(m).read() for m in members.values()).decode()
+    assert text_one == "[removed at the participant's request] And one to leave in."
+    assert f"{folder}/session-2/text.txt" in members
+    assert f"{folder}/session-2/transcript.json" not in members
+    assert [m for m in members if m.startswith("material/")] and all(
+        m.startswith(folder) for m in members if m.startswith("material/")
+    )
+    for name in ("Consent Person", "Practice Person", "Practice Admin", "Practice Judge"):
+        assert name not in everything, name

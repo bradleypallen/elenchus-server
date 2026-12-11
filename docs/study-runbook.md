@@ -411,6 +411,28 @@ see the texts or the ratings here, and judges never see who wrote a text
 or how — keep it that way: don't discuss individual participants or
 sessions with a judge.
 
+## 9a. After session 2: the participant's own review — nothing for you to do
+
+A participant who agreed on the consent form to open publication gets 14
+days to look over their own texts and transcripts before anything is
+released. **It starts by itself** when their second session ends: the
+last screen tells them, and it is on their page — the same link — where
+they can withhold an item or strike out passages themselves.
+
+Their row gains a *release* line: *in their review until 25 Dec*, then
+*review over — may be released*, with how many items and passages they
+took out (you never see which). There is nothing to send and nothing to
+collect. If someone writes to ask where their material is, it is on
+their link. If a row says *their review has not opened* (someone who
+finished before this existed), press **Open their review** and tell them.
+
+**The open release** — the file that would be deposited — is built by an
+admin from *Open release* on the Study tab, when the study lead says so.
+The card says how many participants' material is ready and how many are
+still in their 14 days; built before everyone is through, it is marked
+partial. It is a different thing from the export below, which is the
+team's own working data and is never published.
+
 ## 10. Exporting
 
 **Study** tab → *Studies* → **Export** next to the study id. You can
@@ -556,8 +578,8 @@ takes about half an hour, and nothing in it needs anyone else's help.
     Person", press **Copy their link** and open it in a private window:
     the consent form is at the top, and both sessions say *Opens once you
     have completed the consent form above*. Tick the three required
-    statements and one of the choices, type a name, and press **Give my
-    consent**. The page now says *Completed ✓* — **show your copy** is
+    statements and the choice about open publication (you will need it
+    in step 21), type a name, and press **Give my consent**. The page now says *Completed ✓* — **show your copy** is
     what they can print — and session 1 has its **Start** button. Back
     in your window the line says *given*, with the choices, and the **To
     do** list has the researcher's statement under *YOURS*. Press **Read
@@ -598,6 +620,22 @@ takes about half an hour, and nothing in it needs anyone else's help.
     judge, in the private window, open the pair again: under each text's
     ratings is the checklist for that text's topic. Answer every point
     and press **Save revised pair**. *Panel progress* now shows `2 / 2`.
+
+21. Practise **the participant's review and the open release**. Your
+    "Consent Person" ticked the open-publication choice in step 17 and
+    started session 1. Finish both of their sessions from their link
+    (short texts will do). Session 2's last screen now says their
+    material is on their study page: press **Return to your study page**
+    → **Look over your material**. Strike out a sentence by clicking it,
+    tick *withhold this item entirely* on one of the transcripts, and
+    press **Save my choices**. In your own window their row has a
+    *release* line: *in their review until …*, *1 item withheld · 1
+    passages removed*. If you are an admin, look at the **Open release**
+    card: *0 ready · 1 still in review*. In the private window press **I
+    have finished — release as shown**; the card now says *1 ready*.
+    Press **Build the open release**, download the file and open it: the
+    sentence is replaced by *[removed at the participant's request]*, the
+    withheld transcript is not there, and nobody's name is anywhere.
 
 Leave `TRAINING` in place — you can practise in it again, and it never
 mixes with the real study's data.

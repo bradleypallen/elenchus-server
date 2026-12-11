@@ -4,7 +4,7 @@ This page says what Elenchus records about your work, who can see it, and
 under what conditions. It applies to every instance run from this code;
 the people running an instance may add to it, never take away from it.
 
-*Policy version 11 — in force from release 0.22.0: withdrawal — a participant's or a judge's data is kept or erased through the application, and each withdrawal is logged. (Version 10, from 0.21.0, gave a study participant one personal link, to a page of their own that shows their consent form and whether each of their sessions can be started, and put an expert judge's consent form on the platform; version 9, from 0.20.0, put a study participant's consent form on the platform; version 8, from 0.18.0, spelled out what the study team logs about a session — breaks, time given back, the spoken confirmation of consent, and what a participant said; version 7, from 0.17.0, added the interview transcript, read by administrators only, whose audio is never held; version 6, from 0.16.0, added the audit log of sign-ins, exports, views of the key from codes to names, and uploads; version 5, from 0.13.0, added the notice every account holder reads, the research-use choice, and the owner's view of when an administrator looked at a dialectic; version 4, from 0.12.0, added the administrator's deletion; version 3, from 0.11.0, the development study; version 2, from 0.10.0, the administrator's view; version 1, from 0.9.5, had none.)*
+*Policy version 12 — in force from release 0.23.0: a participant reviews their own material on their own page before anything of theirs is released, and the open release is built from what they allowed. (Version 11, from 0.22.0, added withdrawal — a participant's or a judge's data is kept or erased through the application, and each withdrawal is logged; version 10, from 0.21.0, gave a study participant one personal link, to a page of their own that shows their consent form and whether each of their sessions can be started, and put an expert judge's consent form on the platform; version 9, from 0.20.0, put a study participant's consent form on the platform; version 8, from 0.18.0, spelled out what the study team logs about a session — breaks, time given back, the spoken confirmation of consent, and what a participant said; version 7, from 0.17.0, added the interview transcript, read by administrators only, whose audio is never held; version 6, from 0.16.0, added the audit log of sign-ins, exports, views of the key from codes to names, and uploads; version 5, from 0.13.0, added the notice every account holder reads, the research-use choice, and the owner's view of when an administrator looked at a dialectic; version 4, from 0.12.0, added the administrator's deletion; version 3, from 0.11.0, the development study; version 2, from 0.10.0, the administrator's view; version 1, from 0.9.5, had none.)*
 
 ## The short version
 
@@ -273,6 +273,43 @@ and you may ask for your ratings, justifications, rankings and guesses to
 be deleted at any time before they are published openly.
 
 Once data have been published openly they cannot be recalled.
+
+## What is published, and your review of it
+
+The study's data are meant to be published openly, under codes. Two
+kinds of thing are treated differently:
+
+- **For every participant**: the expert panel's ratings of your texts,
+  and your questionnaire answers, under your code — the study's results
+  cannot be checked without them. Your code, the order you were
+  allocated and whether you withdrew go with them. Never your name, your
+  screening answers, or when your sessions were.
+- **Only if you ticked the consent form's statement about open
+  publication**: your finished texts, the transcripts of your exchanges
+  with the language model, and the record of claims and tensions from
+  your structured session.
+
+**Before any of that second kind is released, it is yours to look
+over.** When your last session ends, your personal link shows *Your
+material*: every item, exactly as it would be released. For 14 days you
+can **withhold any item entirely** and **remove passages** — you click a
+sentence, a message's sentence, a claim or a tension to strike it out,
+and what you strike out is replaced by "[removed at the participant's
+request]". You can change your mind as often as you like until the 14
+days are over; every save is kept and the last one counts. Nothing of
+yours is released while the 14 days are running, unless you say on the
+page that you have finished.
+
+The study team sees *that* you are reviewing, until when, and how many
+items and passages you took out — not which ones, and not their content.
+If you withdraw, none of your texts, transcripts or record is released.
+If something still has to come out after the 14 days, write to the
+responsible researcher at once: it can be taken out of what has not yet
+been published.
+
+The release itself is built by an administrator, from what each
+participant allowed at that moment, and its making and every download of
+it are in the audit log.
 
 An **interview transcript** is the exception among a study's material:
 an administrator can remove one — because the wrong file was uploaded,

@@ -43,6 +43,7 @@ from . import (
     judge_consent,
     material_review,
     notice,
+    open_release,
     participant_page,
     prompts,
     research_export,
@@ -3086,6 +3087,10 @@ def _remove_stored_exports(study_id: str) -> int:
             if name and os.path.isfile(os.path.join(directory, name)):
                 os.remove(os.path.join(directory, name))
         removed += 1
+    # ... and any open release built before: it held their material too.
+    for entry in _study_releases(study_id):
+        os.remove(os.path.join(directory, entry["name"]))
+        removed += 1
     if removed:
         logger.warning(
             "Stored exports removed after an erasure: study=%s archives=%d", study_id, removed
@@ -3893,6 +3898,74 @@ def _study_exports(study_id: str) -> list[dict]:
 def admin_list_study_exports(study_id: str, actor: dict = Depends(auth.require_researcher)):
     """The archives already made for this study, newest first."""
     return {"exports": _study_exports(study_id.strip())}
+
+
+def _study_releases(study_id: str) -> list[dict]:
+    """This study's open-release archives (open_release.py), newest first."""
+    import re
+
+    pattern = re.compile(
+        rf"^{open_release.PREFIX}-{re.escape(study_id)}-(\d{{8}}-\d{{6}})\.tar\.gz$"
+    )
+    directory = _exports_dir()
+    found = []
+    if os.path.isdir(directory):
+        for name in os.listdir(directory):
+            m = pattern.match(name)
+            path = os.path.join(directory, name)
+            if m and os.path.isfile(path):
+                found.append(
+                    {"name": name, "created": m.group(1), "size_bytes": os.path.getsize(path)}
+                )
+    return sorted(found, key=lambda e: e["created"], reverse=True)
+
+
+@app.get("/api/admin/study/{study_id}/release")
+def admin_release_preview(study_id: str, actor: dict = Depends(auth.require_admin)):
+    """What an open release built now would hold — whose material is
+    ready, whose review is still open and until when — and the releases
+    already built. Admin only; counts and codes, no content."""
+    con = get_registry().platform_con()
+    if pdb.find_study_config(con, study_id) is None:
+        raise HTTPException(404, "Study not found")
+    return {**open_release.preview(con, study_id), "releases": _study_releases(study_id)}
+
+
+@app.post("/api/admin/study/{study_id}/release")
+def admin_build_release(study_id: str, actor: dict = Depends(auth.require_admin)):
+    """Build the open release: for every participant the panel's ratings
+    and their questionnaire answers under a code, and — for those who
+    agreed and whose 14-day review is over — their own material, less
+    what they withheld or removed. Admin only; in the audit log."""
+    reg = get_registry()
+    try:
+        built = open_release.build(
+            study_id.strip(),
+            output_dir=_exports_dir(),
+            built_by=actor["id"],
+            reg=reg,
+            load_base=_session_material,
+        )
+    except LookupError as e:
+        raise HTTPException(404, str(e)) from None
+    built.pop("archive", None)
+    return {**built, "releases": _study_releases(study_id.strip())}
+
+
+@app.get("/api/admin/study/{study_id}/releases/{name}")
+def admin_download_release(study_id: str, name: str, actor: dict = Depends(auth.require_admin)):
+    """Download one open-release archive. Admin only; in the audit log."""
+    if name not in {e["name"] for e in _study_releases(study_id.strip())}:
+        raise HTTPException(404, "No such release for this study")
+    _audit_download(
+        audit_log.EXPORT_DOWNLOADED, actor, name, kind="open_release", study_id=study_id.strip()
+    )
+    logger.info(
+        "Open release downloaded: study=%s file=%s by actor=%d", study_id, name, actor["id"]
+    )
+    return FileResponse(
+        os.path.join(_exports_dir(), name), media_type="application/gzip", filename=name
+    )
 
 
 @app.get("/api/admin/study/{study_id}/exports/{name}")

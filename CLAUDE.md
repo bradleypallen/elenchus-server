@@ -139,6 +139,7 @@ src/elenchus/
 ├── consent.py                                  (the consent form a participant completes; no consent, no session)
 ├── participant_page.py                         (one personal link per participant: consent, then each session, from a page of their own)
 ├── judge_consent.py                            (the judges' own consent form, completed in their queue; no consent, no rating)
+├── material_review.py · open_release.py        (a participant's 14-day review of their own material, opened when their last session ends; the open dataset built from what they allowed)
 ├── withdrawal.py                               (someone stops — data kept — or asks for erasure; the one place study records are deleted; the log)
 ├── notice.py · research_export.py              (the versioned notice + research-use choice; the opted-in export)
 ├── pricing.py · costs.py                       (dated price table; read-time cost report)
@@ -323,6 +324,19 @@ What comes next on the same page (not built): the participant's 14-day review of
 - The log is never deleted (a test greps the package). Journal lines carry the code, never the name; counts, never content.
 
 **Open with the PI**: whether "before open publication" should become a gate once the release build exists; a participant-side request button (built: none — the approved procedure is "by writing to the responsible researcher").
+
+## Material Review and Open Release
+
+**"Before anything of yours is released, we send you your own material. You then have 14 days to ask us to remove passages or to withhold any item entirely"** is `material_review.py` (platform migration `0037`, tables `material_reviews` / `material_review_choices`; *Your material* on the participant's page — `<MaterialReview>` — and the roster's *release* line). What is released is `open_release.py`. Rules:
+
+- **The review opens by itself** (the PI, 2026-12-11: "automatically when session 2 ends"): `server._open_review_if_due` calls `material_review.ensure_open` where a session reaches a terminal state (`study_session_advance`, `admin_interrupt_session`) and where a consent is given (both consent routes) — for a participant whose standing consent has `open_publication` true, who has not withdrawn and has no session still to come. It never raises (a fault must not cost a session's end). `closes_at_utc` = opened + `WINDOW_DAYS` (14) and is never moved. **Any new way for a session to end, or for consent to arrive, must call it**; a review that still did not open shows as `not_opened` on the roster with a to-do item and *Open their review*.
+- **The participant asks by doing, on their own page** — public `GET|POST /api/participant/{token}/material`, nothing before the review exists. Items are `s{period}.text` / `.transcript` / `.record` (the record only for the `elenchus` session), each cut into **passages by the server** (`split_units`: sentences and lines, concatenating back to the text exactly; `record_units`: one per claim or tension). A choice is `withheld` item keys plus `removed` positions, **each stored with the SHA-256 of the passage it meant**. Append-only; the newest row counts; `submit` refuses once the window has closed (409 `closed`). `finished` makes the material releasable before the 14 days are up.
+- **The staff see state and counts only** (`summary`): never which items or passages, never content. The page's first screen carries the same summary and nothing of the material.
+- **`releasable`** = review closed, or open and `finished`. **`apply`** is the only way material becomes release content: withheld items dropped, removed passages replaced by `REMOVED_MARK` (keeping the white space after them), and **an item whose passages no longer match the stored hashes left out whole** and reported — a mismatch never releases more than was agreed. Don't change `split_units` once a study has reviews: the positions would no longer mean the same passages (the hashes would catch it, and every affected item would be left out).
+- **`open_release.build`** (admin only: `GET|POST /api/admin/study/{id}/release`, `GET …/releases/{name}`; `<OpenReleasePanel>`): `release-{study}-{time}.tar.gz` beside the exports — `manifest.json` (counts, `complete`, who is still in review), `participants.json` (code, sequence, withdrew — no name, covariates or dates), `ratings.json` and `questionnaires.json` **for every participant**, and `material/{code}/session-{n}/` only for the releasable. **It is not the study export** (the team's analysis set, never published) and shares only `_build_pseudonyms` with it. The audit-log row (`export_made`, `kind: "open_release"`) is written with the archive — no row, no archive; downloads are `export_downloaded`. `_remove_stored_exports` removes releases too on an erasure. Material is read through `server._session_material` (`reg.hold(base, transient=True)`, read only).
+- A withdrawn participant's material is never released (`STATE_WITHDRAWN`), kept or erased; the panel's ratings of their texts are, under their code.
+
+**Open with the PI**: screening covariates and session dates are left out of the release (say if the analyses to be reproduced need them); whether a participant who stopped with their data kept should still be offered the review; the interview quotations (a separate consent choice) are handled outside the application.
 
 ## Designated Model and Probe Set
 

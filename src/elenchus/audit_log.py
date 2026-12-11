@@ -282,6 +282,11 @@ def describe(entry: dict) -> str:
             what = f"{d.get('accounts', 0)} account(s), {d.get('dialectics', 0)} dialectic(s)"
             if d.get("skipped"):
                 what += f", {d['skipped']} skipped"
+        elif d.get("kind") == "open_release":
+            what = (
+                f"open release: the material of {d.get('material_released', 0)} participant(s)"
+                f", {d.get('material_in_review', 0)} still in review"
+            )
         else:
             what = f"{d.get('sessions_exported', 0)} session(s)"
             if d.get("sessions_failed"):
