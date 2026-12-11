@@ -5,6 +5,8 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.23.0] — 2026-12-11
+
 ### Changed
 
 - **The coverage checklist is a pass of its own, after the ratings**
