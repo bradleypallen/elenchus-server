@@ -499,7 +499,7 @@ class TestTheExport:
             and "Model Keeper" not in blob
             and str(keeper_id) != check["checked_by"]
         )
-        assert manifest["versions"]["export_format"] == "8"
+        assert manifest["versions"]["export_format"] == "9"
 
 
 # ─── The module, on its own ──────────────────────────────────────────

@@ -101,7 +101,7 @@ logger = logging.getLogger(__name__)
 # not, under which form version and when, and the choices that govern
 # release; `consent_forms.json` has the forms as uploaded. The consent
 # records themselves (the typed name, the link) are in no export.
-EXPORT_FORMAT_VERSION = "8"
+EXPORT_FORMAT_VERSION = "9"
 
 
 def _versions(con) -> dict:
