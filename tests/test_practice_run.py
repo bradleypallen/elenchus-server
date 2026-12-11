@@ -131,14 +131,27 @@ def test_the_runbooks_practice_run_needs_only_an_admin_account():
     roster = _ok(admin.get("/api/admin/study/TRAINING/participants"))["participants"][0]
     assert roster["sessions"][1]["gate"]["reason"] == "first_not_started"
 
-    # 3. Session 2's link, too early: refused, with a message for the participant.
+    # 3. Their link — the one thing that is sent — opens a page of their
+    # own: session 1 can be started, session 2 says why it cannot, and
+    # nothing says what either session will be about.
+    their_link = f"/api/participant/{person['page_token']}"
+    assert roster["page_token"] == person["page_token"]
+
+    def their_page():
+        return _ok(TestClient(app).get(their_link))["sessions"]
+
+    one, two_ = their_page()
+    assert (one["state"], one["start"]) == ("ready", first["token"])
+    assert (two_["state"], two_["reason"]) == ("waiting", "first_not_started")
+    assert "Kinds of" not in TestClient(app).get(their_link).text
+    # (Session 2's own link, opened early, is refused with a message.)
     early = TestClient(app).post(f"/api/study/{second['token']}")
     assert early.status_code == 409 and early.json()["detail"]["user_message"]
 
     # 4–6. Session 1: tutorial, task on the short clock; the text survives a
     # reload and closing the window.
     window = TestClient(app)
-    _ok(window.post(f"/api/study/{first['token']}"))
+    _ok(window.post(f"/api/study/{one['start']}"))
     tutorial = _ok(window.post("/api/study/session/begin-tutorial"))
     # The conversation is locked until a first draft has opened it.
     assert tutorial["positum_done"] is False
@@ -170,7 +183,9 @@ def test_the_runbooks_practice_run_needs_only_an_admin_account():
     _ok(window.post("/api/study/session/positum"))
     assert "Tides rise" in _ok(window.get("/api/study/session/text"))["content"]
     reopened = TestClient(app)
-    _ok(reopened.post(f"/api/study/{first['token']}"))
+    again = their_page()[0]
+    assert again["state"] == "in_progress"  # the page offers Continue
+    _ok(reopened.post(f"/api/study/{again['start']}"))
     resumed = _ok(reopened.get("/api/study/session"))
     assert resumed["state"] == "active" and resumed["positum_done"] is True
     assert "Tides rise" in _ok(reopened.get("/api/study/session/text"))["content"]
@@ -198,7 +213,12 @@ def test_the_runbooks_practice_run_needs_only_an_admin_account():
             )
         )
     for state in ("surveyed", "complete"):
-        _ok(reopened.post("/api/study/session/advance", json={"to_state": state}))
+        last_screen = _ok(reopened.post("/api/study/session/advance", json={"to_state": state}))
+    # The last screen leads back to their page, where session 2 now starts.
+    assert last_screen["state"] == "complete"
+    assert last_screen["participant_page_token"] == person["page_token"]
+    one, two_ = their_page()
+    assert one["state"] == "done" and (two_["state"], two_["start"]) == ("ready", second["token"])
 
     # 9. The roster: session 1 complete with its text; session 2 no longer held.
     sessions = _ok(admin.get("/api/admin/study/TRAINING/participants"))["participants"][0][
@@ -215,7 +235,7 @@ def test_the_runbooks_practice_run_needs_only_an_admin_account():
     # page warns about the length; the server takes it), and the session
     # log is filled in.
     two = TestClient(app)
-    _ok(two.post(f"/api/study/{second['token']}"))
+    _ok(two.post(f"/api/study/{two_['start']}"))
     _ok(two.post("/api/study/session/begin-tutorial"))
     on_task = _ok(two.post("/api/study/session/begin-task"))
     clock_url = f"/api/admin/study/sessions/{on_task['id']}/clock"
@@ -451,9 +471,9 @@ def test_the_runbooks_practice_run_needs_only_an_admin_account():
     assert {"drift_probe", "model_check"} <= purposes
 
     # 17. Consent: upload the practice form from the documentation; the
-    # people enrolled before it show as not asked; a new person has a
-    # consent link at once; their session link refuses until the form is
-    # in; the staff read the form and make the researcher's statement.
+    # people enrolled before it show as not given; a new person's page
+    # has the form on it and no way to start a session until it is in;
+    # the staff read the form and make the researcher's statement.
     consent_url = "/api/admin/study/TRAINING/consent"
     assert _ok(admin.get(consent_url))["form"] is None
     practice_form = os.path.join(
@@ -473,23 +493,30 @@ def test_the_runbooks_practice_run_needs_only_an_admin_account():
     )
     assert newcomer["consent"]["state"] == "requested"
     visitor = TestClient(app)
+    newcomer_link = f"/api/participant/{newcomer['page_token']}"
+    opened_page = _ok(visitor.get(newcomer_link))
+    page = opened_page["consent"]
+    assert page["state"] == "open"
+    assert [s["state"] for s in opened_page["sessions"]] == ["needs_consent", "needs_consent"]
+    # (The session's own link, tried anyway, is held with a message.)
     held = visitor.post(f"/api/study/{newcomer['sessions'][0]['token']}")
     assert held.status_code == 409 and held.json()["detail"]["status"] == "consent_required"
-    page = _ok(visitor.get(f"/api/consent/{newcomer['consent']['token']}"))
-    assert page["state"] == "open"
     shown = [st for section in page["form"]["sections"] for st in section["statements"]]
     answers = {st["key"]: st["required"] or st["key"] == "open_publication" for st in shown}
     unsigned = visitor.post(
-        f"/api/consent/{newcomer['consent']['token']}", json={"answers": answers, "typed_name": ""}
+        f"{newcomer_link}/consent", json={"answers": answers, "typed_name": ""}
     )
     assert unsigned.status_code == 422
-    copy = _ok(
+    after = _ok(
         visitor.post(
-            f"/api/consent/{newcomer['consent']['token']}",
-            json={"answers": answers, "typed_name": "Consent Person"},
+            f"{newcomer_link}/consent", json={"answers": answers, "typed_name": "Consent Person"}
         )
     )
+    copy = after["consent"]
     assert copy["state"] == "given" and copy["typed_name"] == "Consent Person"
+    assert after["sessions"][0]["state"] == "ready"
+    todo = _ok(admin.get("/api/admin/study/TRAINING/participants"))["todo"]
+    assert any("researcher's statement" in t["text"] and t["who"] == "you" for t in todo)
 
     record_url = f"/api/admin/study/TRAINING/participants/{newcomer['id']}/consent"
     read = _ok(admin.get(record_url))
@@ -508,4 +535,188 @@ def test_the_runbooks_practice_run_needs_only_an_admin_account():
     )
     assert line["state"] == "given" and line["choices"]["open_publication"] is True
     assert line["researcher"]["name"] == "Practice Admin"
-    _ok(visitor.post(f"/api/study/{newcomer['sessions'][0]['token']}"))
+    _ok(visitor.post(f"/api/study/{after['sessions'][0]['start']}"))
+
+    # 18. The judges' consent form: uploaded with the same button; the
+    # practice judge's queue asks for it before showing a pair again, and
+    # opens when it is in. Nothing is sent to anyone.
+    judges_form = os.path.join(
+        os.path.dirname(__file__), "..", "docs", "judge-consent-form-example.json"
+    )
+    with open(judges_form, encoding="utf-8") as f:
+        info = _ok(admin.post(f"{consent_url}/form", json={"content": f.read()}))
+    assert info["judge_form"]["version"] == "practice-judges-1"
+    assert info["form"]["version"] == "practice-1"  # the participants' form is untouched
+    held_queue = _ok(judge.get("/api/judge/pairs"))
+    assert held_queue["pairs"] == [] and held_queue["consent_outstanding"] == 1
+    progress = _ok(admin.get("/api/admin/study/TRAINING/texts"))["judges"][0]
+    assert progress["consent"]["state"] == "missing"
+    todo = _ok(admin.get("/api/admin/study/TRAINING/participants"))["todo"]
+    assert any(t["who"] == "judge" and "judges' consent form" in t["text"] for t in todo)
+    (asked,) = _ok(judge.get("/api/judge/consent"))["outstanding"]
+    judge_answers = {
+        st["key"]: st["required"]
+        for section in asked["form"]["sections"]
+        for st in section["statements"]
+    }
+    done = _ok(
+        judge.post(
+            f"/api/judge/consent/{asked['form_id']}",
+            json={"answers": judge_answers, "typed_name": "Practice Judge"},
+        )
+    )
+    assert done["outstanding"] == [] and done["given"][0]["typed_name"] == "Practice Judge"
+    assert len(_ok(judge.get("/api/judge/pairs"))["pairs"]) == 1
+    progress = _ok(admin.get("/api/admin/study/TRAINING/texts"))["judges"][0]
+    assert progress["consent"]["state"] == "given"
+    assert progress["consent"]["choices"] == {"named_acknowledgement": False}
+
+    # 19. A withdrawal: someone stops part-way, with their data kept —
+    # their session closes and their page says so — and then (an admin)
+    # their data is erased: the name goes, the log says what was removed,
+    # and the archive from step 13, which held their data, is off the server.
+    leaver = _ok(
+        admin.post("/api/admin/study/TRAINING/participants", json={"display_name": "Leaver"})
+    )
+    leaver_link = f"/api/participant/{leaver['page_token']}"
+    leaving = TestClient(app)
+    ready = _ok(
+        leaving.post(
+            f"{leaver_link}/consent", json={"answers": answers, "typed_name": "Leaver Person"}
+        )
+    )
+    _ok(leaving.post(f"/api/study/{ready['sessions'][0]['start']}"))
+    _ok(leaving.post("/api/study/session/begin-tutorial"))
+    withdraw_url = f"/api/admin/study/TRAINING/participants/{leaver['id']}/withdraw"
+    kept = _ok(admin.post(withdraw_url, json={"data": "kept"}))["participant"]
+    assert kept["withdrawn"]["data"] == "kept"
+    assert kept["sessions"][0]["session_state"] == "interrupted"
+    assert _ok(leaving.get(leaver_link))["withdrawn"] == {"data": "kept"}
+    assert _ok(admin.get("/api/admin/study/TRAINING/exports"))["exports"]  # step 13's archive
+    unconfirmed = admin.post(withdraw_url, json={"data": "erased", "confirm": "Leaver"})
+    assert unconfirmed.status_code == 422
+    erased = _ok(
+        admin.post(withdraw_url, json={"data": "erased", "confirm": leaver["participant_code"]})
+    )
+    assert erased["participant"]["display_name"] == ""
+    assert erased["participant"]["withdrawn"]["erased"]["session_databases"] >= 1
+    assert _ok(admin.get("/api/admin/study/TRAINING/exports"))["exports"] == []
+    assert erased["export_downloads"] and erased["backups_keep_the_promise"] is True
+    log = _ok(admin.get("/api/admin/study/TRAINING/withdrawals"))["withdrawals"]
+    assert [(w["participant_code"], w["data"]) for w in log] == [
+        (leaver["participant_code"], "kept"),
+        (leaver["participant_code"], "erased"),
+    ]
+    assert _ok(leaving.get(leaver_link))["withdrawn"] == {"data": "erased"}
+
+    # 20. The coverage checklist, uploaded late on purpose: the practice
+    # judge's two rated texts lack it, the roster's to-do list names the
+    # judge, and reopening the pair shows each text's own points.
+    practice_checklist = os.path.join(
+        os.path.dirname(__file__), "..", "docs", "coverage-checklist-example.json"
+    )
+    with open(practice_checklist, encoding="utf-8") as f:
+        uploaded = _ok(
+            admin.post("/api/admin/study/TRAINING/checklist", json={"content": f.read()})
+        )
+    assert uploaded["checklist"]["points"] == {"A": 3, "B": 3}
+    progress = _ok(admin.get("/api/admin/study/TRAINING/texts"))["judges"][0]
+    assert (progress["checklists"], progress["texts_rated"]) == (0, 2)
+    todo = _ok(admin.get("/api/admin/study/TRAINING/participants"))["todo"]
+    assert any("without the current coverage checklist" in t["text"] for t in todo)
+    reopened_pair = _ok(judge.get(f"/api/judge/pairs/{pair['pair_id']}"))
+    for label in ("A", "B"):
+        shown = reopened_pair["texts"][label]
+        assert len(shown["checklist"]["points"]) == 3 and shown["checklist"]["answers"] is None
+        without = judge.post(
+            f"/api/judge/pairs/{pair['pair_id']}/rate",
+            json={"label": label, **shown["rating"]},
+        )
+        assert without.status_code == 400
+        _ok(
+            judge.post(
+                f"/api/judge/pairs/{pair['pair_id']}/rate",
+                json={
+                    "label": label,
+                    **shown["rating"],
+                    "checklist": {pt["key"]: 1 for pt in shown["checklist"]["points"]},
+                },
+            )
+        )
+    progress = _ok(admin.get("/api/admin/study/TRAINING/texts"))["judges"][0]
+    assert (progress["checklists"], progress["texts_rated"]) == (2, 2)
+
+    # 21. The participant's review and the open release. "Consent Person"
+    # ticked open publication in step 17 and had started session 1: both
+    # sessions are finished from their link, the review opens by itself,
+    # they strike out a sentence and withhold a transcript on their own
+    # page, and the admin's release holds exactly what they left.
+    _ok(visitor.post("/api/study/session/begin-tutorial"))
+    _ok(visitor.post("/api/study/session/begin-task"))
+    _ok(
+        visitor.post(
+            "/api/study/session/finish",
+            json={"content": "A first sentence to take out. And one to leave in."},
+        )
+    )
+    for state in ("surveyed", "complete"):
+        last_of_one = _ok(visitor.post("/api/study/session/advance", json={"to_state": state}))
+    assert last_of_one["material_review"] is False  # a session is still to come
+    second_link = _ok(visitor.get(newcomer_link))["sessions"][1]["start"]
+    _ok(visitor.post(f"/api/study/{second_link}"))
+    _ok(visitor.post("/api/study/session/begin-tutorial"))
+    _ok(visitor.post("/api/study/session/begin-task"))
+    draft = "Clouds are water. They form when air cools. They come in layers and heaps."
+    _ok(visitor.put("/api/study/session/text", json={"content": draft}))
+    _ok(visitor.post("/api/study/session/positum"))
+    _ok(visitor.post("/api/study/session/finish", json={"content": draft}))
+    for state in ("surveyed", "complete"):
+        last_of_two = _ok(visitor.post("/api/study/session/advance", json={"to_state": state}))
+    assert last_of_two["material_review"] is True  # the last screen says where it is
+    assert _ok(visitor.get(newcomer_link))["material"]["state"] == "open"
+    mine = _ok(visitor.get(f"{newcomer_link}/material"))
+    keys = [item["key"] for item in mine["items"]]
+    assert "s1.text" in keys and "s2.text" in keys and "s2.transcript" in keys
+    saved = _ok(
+        visitor.post(
+            f"{newcomer_link}/material",
+            json={"withheld": ["s2.transcript"], "removed": {"s1.text": [0]}},
+        )
+    )
+    assert (saved["items_withheld"], saved["passages_removed"]) == (1, 1)
+    row = next(
+        p
+        for p in _ok(admin.get("/api/admin/study/TRAINING/participants"))["participants"]
+        if p["id"] == newcomer["id"]
+    )
+    assert row["release"]["state"] == "open"
+    assert (row["release"]["items_withheld"], row["release"]["passages_removed"]) == (1, 1)
+    before = _ok(admin.get("/api/admin/study/TRAINING/release"))
+    assert before["material_released"] == []
+    assert [p["participant_code"] for p in before["material_in_review"]] == [
+        newcomer["participant_code"]
+    ]
+    _ok(
+        visitor.post(
+            f"{newcomer_link}/material",
+            json={"withheld": ["s2.transcript"], "removed": {"s1.text": [0]}, "finished": True},
+        )
+    )
+    release = _ok(admin.post("/api/admin/study/TRAINING/release"))
+    assert release["material_released"] == [newcomer["participant_code"]]
+    assert (release["items_withheld"], release["passages_removed"]) == (1, 1)
+    got = admin.get(f"/api/admin/study/TRAINING/releases/{release['name']}")
+    assert got.status_code == 200
+    with tarfile.open(fileobj=io.BytesIO(got.content)) as tar:
+        members = {m.name.split("/", 1)[1]: m for m in tar.getmembers() if m.isfile()}
+        folder = f"material/{newcomer['participant_code']}"
+        text_one = tar.extractfile(members[f"{folder}/session-1/text.txt"]).read().decode()
+        everything = b"".join(tar.extractfile(m).read() for m in members.values()).decode()
+    assert text_one == "[removed at the participant's request] And one to leave in."
+    assert f"{folder}/session-2/text.txt" in members
+    assert f"{folder}/session-2/transcript.json" not in members
+    assert [m for m in members if m.startswith("material/")] and all(
+        m.startswith(folder) for m in members if m.startswith("material/")
+    )
+    for name in ("Consent Person", "Practice Person", "Practice Admin", "Practice Judge"):
+        assert name not in everything, name

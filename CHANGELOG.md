@@ -5,6 +5,101 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Added
+
+- **The participant's review of their own material** (`material_review.py`,
+  platform migration `0037`). "Before anything of yours is released, we
+  send you your own material. You then have 14 days to ask us to remove
+  passages or to withhold any item entirely." The review **opens by
+  itself when a participant's last session ends** — for someone who
+  agreed to open publication and has not withdrawn — and is done on their
+  own page: each text, each session's exchanges with the model and the
+  record of claims and tensions, in passages; any item can be withheld
+  and any passage struck out by clicking it, as often as they like until
+  the 14 days are over. The roster shows where each review stands and how
+  much is affected, never which or what. Nothing for the administrator to
+  send or collect.
+- **The open release** (`open_release.py`; admin only). One archive of
+  what may be published: for every participant the panel's ratings and
+  their questionnaire answers under a code; and, only for those who
+  agreed and whose review is over, their texts, transcripts and records —
+  less what they withheld, with removed passages marked. A release built
+  while reviews are running is marked partial and says whose. In the
+  audit log; removed from the server by an erasure, like the exports.
+- **The judges' coverage checklist** (`coverage_checklist.py`, platform
+  migration `0036`). A study's checklist — points per topic, drawn from
+  published documentation, in a JSON file the study team uploads on the
+  Judging tab — is completed by each judge **with each text's ratings**:
+  under the four dimensions, the points of that text's topic, each with
+  an answer (by default *not covered* / *covered*; the file can name two
+  to five options). A text is not rated without it. Every submission is
+  kept, stamped with the checklist's version and SHA-256. *Panel
+  progress* counts it, and a checklist uploaded or replaced after judges
+  have started puts each of them on the To do list. In the export's
+  `text_judging.json`: `coverage_checklists` and, per assignment,
+  `checklists`.
+
+- **Withdrawal** (`withdrawal.py`, platform migration `0035`). The
+  roster's **withdraw…** records that a participant has stopped with
+  their data **kept** — a session under way is closed, their links stop
+  offering sessions, nothing more is scheduled or chased — or, for an
+  administrator with the code typed out, **erases** it: the per-session
+  databases, the content of their texts, questionnaire answers, session
+  records, the interview text, and their name and screening answers. The
+  code and allocated cell, the consent record, session tombstones, cost
+  rows, the log and **the panel's ratings of their texts** stay (each
+  text keeps its row without its content; no judge is shown it again). Judges are withdrawn
+  from *Panel progress* the same two ways. Every withdrawal is logged
+  (the *Withdrawals* box; `withdrawals.json` and `participants.json` →
+  `withdrawn` in the export); an erasure is logged before it starts, and
+  one that did not finish says so and completes when run again. The box
+  names earlier export downloads and checks the backup retention against
+  the 30 days promised.
+
+- **One link per participant** (`participant_page.py`, platform migration
+  `0033`). Each participant has a page of their own behind one personal
+  link — *Copy their link* on their row — which is the only thing the
+  administrator sends, once. The page has the consent form (and
+  afterwards the participant's copy), and each of their two sessions with
+  a **Start** or **Continue** button when it is open and otherwise the
+  reason it is not: not scheduled yet, the consent form first, session 1
+  first, or the time from which it opens. It shows a session's number and
+  nothing else about it, and nothing about the participant that they did
+  not type there. A finished session's last screen leads back to it.
+  Session links and consent links already sent go on working; someone
+  enrolled before this release has *Make their link*.
+- Consent asked again, or a form uploaded after someone was enrolled,
+  appears on the same page: there is nothing new to send.
+- **The judges' consent form** (`judge_consent.py`, platform migration
+  `0034`). A study can have a consent form for its expert judges beside
+  the participants' — the same file format with `"audience": "judge"`,
+  uploaded with the same button. Each judge completes it **in their own
+  queue, signed in, before their first pair**: nothing is sent and
+  nothing is collected, and until it is in that study's pairs cannot be
+  listed, opened, rated, ranked or guessed at. *Panel progress* shows
+  each judge's consent, the completed form and *ask again*; the To do
+  list names a judge whose form is not in. The export's
+  `text_judging.json` gains `judges` (that consent was given, under which
+  version, when).
+
+- The study export is format `10`: `participants.json` → `withdrawn`,
+  `withdrawals.json`, and in `text_judging.json` `judges`,
+  `coverage_checklists` and `assignments[].checklists`.
+- `docs/data-access.md` policy version 10 covers all of the above.
+
+### Changed
+
+- **Less for the session administrator to do.** A block's probe run and
+  the check of the designated model are now made by the platform itself
+  when a participant is scheduled for session 1 (or enrolled, in a study
+  without a seed); the manual buttons remain for when that could not be
+  done.
+- **Run the baseline** makes all the planned baseline runs from one press.
+- Scheduling session 1 offers to make the **researcher's statement** on the
+  participant's consent form in the same step.
+- The roster has a **To do** list above the participants: what is waiting,
+  and whether it is waiting on you, on the platform or on a participant.
+
 ## [0.20.0] — 2026-12-11
 
 ### Added

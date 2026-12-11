@@ -509,6 +509,7 @@ class TestExportLinkage:
                 "enrolled_by": "R-001",
                 # A study with no consent form: nothing was asked.
                 "consent": {"given": False},
+                "withdrawn": None,
             }
         ]
         config = json.load(

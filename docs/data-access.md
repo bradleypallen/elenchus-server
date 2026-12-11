@@ -4,7 +4,7 @@ This page says what Elenchus records about your work, who can see it, and
 under what conditions. It applies to every instance run from this code;
 the people running an instance may add to it, never take away from it.
 
-*Policy version 9 — in force from release 0.20.0: a study participant's consent form is completed and held on the platform. (Version 8, from 0.18.0, spelled out what the study team logs about a session — breaks, time given back, the spoken confirmation of consent, and what a participant said; version 7, from 0.17.0, added the interview transcript, read by administrators only, whose audio is never held; version 6, from 0.16.0, added the audit log of sign-ins, exports, views of the key from codes to names, and uploads; version 5, from 0.13.0, added the notice every account holder reads, the research-use choice, and the owner's view of when an administrator looked at a dialectic; version 4, from 0.12.0, added the administrator's deletion; version 3, from 0.11.0, the development study; version 2, from 0.10.0, the administrator's view; version 1, from 0.9.5, had none.)*
+*Policy version 10 — in force from release 0.21.0: a study participant has one personal link, to a page of their own — their consent form, each of their sessions, and, once their last session has ended, their own material to look over before anything of theirs is released; an expert judge's consent form and coverage-checklist answers are held on the platform; withdrawal — a participant's or a judge's data is kept or erased through the application, and each withdrawal is logged; and the open release is built from what each participant allowed. (Version 9, from 0.20.0, put a study participant's consent form on the platform; version 8, from 0.18.0, spelled out what the study team logs about a session — breaks, time given back, the spoken confirmation of consent, and what a participant said; version 7, from 0.17.0, added the interview transcript, read by administrators only, whose audio is never held; version 6, from 0.16.0, added the audit log of sign-ins, exports, views of the key from codes to names, and uploads; version 5, from 0.13.0, added the notice every account holder reads, the research-use choice, and the owner's view of when an administrator looked at a dialectic; version 4, from 0.12.0, added the administrator's deletion; version 3, from 0.11.0, the development study; version 2, from 0.10.0, the administrator's view; version 1, from 0.9.5, had none.)*
 
 ## The short version
 
@@ -57,9 +57,24 @@ If you take part in a study that asks for consent on the platform: your
 your answer to each statement, the name you typed in place of a
 signature, and the time — and, once made, the researcher's statement with
 the name of the person who made it. The link you were sent keeps showing
-you what you agreed to. If the study team asks you again (because the
+you what you agreed to. **That link is personal and works like a key**:
+it opens your own study page — the consent form, your copy of it once
+completed, and a button to start each of your sessions when it is open —
+without a password, for whoever holds it. The page shows nothing else
+about you: not the name the study team has for you, not your code, and
+nothing about what a session will be. Keep the link to yourself; the
+study team will send it again if you lose it, and it does not change. If the study team asks you again (because the
 form changed, or you want to change an answer), what you gave before is
 kept beside the new form.
+
+If you are an **expert judge** in a study that asks for consent on the
+platform: your consent form as you completed it — the version of the
+form, your answer to each statement, the name you typed in place of a
+signature, and the time — and, with your ratings, your answers to the
+coverage checklist for each text. You complete the form signed in, before
+your first pair; your queue keeps your copy. The study team can read it; an export
+carries, under your code, only that consent was given, under which
+version and when.
 
 If the study interviews you: the **transcript** of the interview, as text,
 uploaded by the person who interviewed you. The **audio is never put on
@@ -82,7 +97,7 @@ resets.
 | Running the platform | administrators | accounts; the names of dialectics and who owns them; how much AI use each has cost; whether the system is healthy | the dashboard — **no content** |
 | Helping you with a problem | administrators | one dialectic at a time, read-only: the view, a PDF, the raw records | only with a stated reason, recorded each time |
 | Research | the study team | what study sessions produced, under participant codes rather than names | an export, never the live interface |
-| Research: consent | the study team (researchers and administrators) | a participant's completed consent form, name included | on the study's participant list; **in no export** — an export carries, under the participant's code, only that consent was given, when and under which version, and the two choices about open publication and quotation |
+| Research: consent | the study team (researchers and administrators) | a participant's — or a judge's — completed consent form, name included | on the study's participant list; **in no export** — an export carries, under the participant's code, only that consent was given, when and under which version, and the two choices about open publication and quotation |
 | Research: interviews | administrators only | the transcript of a participant's interview | one transcript at a time, each download entered in the audit log; **in no export** |
 
 Two rules sit above the table.
@@ -218,9 +233,83 @@ dialectics is their own business.
 
 You can delete any of your own dialectics; its file is removed from the
 server at once. Copies in backups remain until those backups are
-replaced. If you took part in a study and want your data withdrawn, ask
-the study team: study records are kept or removed according to the
-study's consent terms, not through the application.
+replaced.
+
+**If you took part in a study** you may stop at any time, and you may ask
+for your data to be deleted at any time before the study's data are
+published openly: write to the responsible researcher named in your
+information letter. There are two different things, and the study team
+records which one you chose:
+
+- **You stop, and what you contributed is kept.** A session under way is
+  closed, your links stop working and nothing more is asked of you.
+- **Your data is deleted.** An administrator removes from the server
+  everything your sessions produced — your dialogues with the AI, your
+  drafts and texts, your questionnaire answers, the notes the study team
+  made about your sessions, and the text of your interview — together
+  with the name you were enrolled under and your screening answers. This
+  cannot be undone.
+
+What stays after a deletion, and why: your **participant code and the
+order you were allocated** (the study registered its randomization, and
+has to be able to show it was followed); your **consent form** (the
+record that what was collected, was collected with your agreement);
+**that a session took place and when**, with nothing in it; **what the
+sessions cost** in AI usage (figures only); **the expert panel's ratings
+of your texts** — the judges' scores, the sentence each gave for a score,
+their ranking and their guess, which are the judges' own work and are
+reported under your code, with a note of which text each belongs to (its
+topic and length) but not the text itself, which no judge is shown
+again; and **a log entry**: your
+code, the day you asked, who carried it out, and how many records of each
+kind were removed — never what was in them. Copies in backups go as the
+backups are replaced, and the export files held on the server are removed
+at the same time; anyone on the team who downloaded an export earlier is
+told to delete their copy. Your personal link then shows that you have
+withdrawn, and nothing else.
+
+**If you are a judge** it is the same: you may stop — your queue closes —
+and you may ask for your ratings, justifications, rankings and guesses to
+be deleted at any time before they are published openly.
+
+Once data have been published openly they cannot be recalled.
+
+## What is published, and your review of it
+
+The study's data are meant to be published openly, under codes. Two
+kinds of thing are treated differently:
+
+- **For every participant**: the expert panel's ratings of your texts,
+  and your questionnaire answers, under your code — the study's results
+  cannot be checked without them. Your code, the order you were
+  allocated and whether you withdrew go with them. Never your name, your
+  screening answers, or when your sessions were.
+- **Only if you ticked the consent form's statement about open
+  publication**: your finished texts, the transcripts of your exchanges
+  with the language model, and the record of claims and tensions from
+  your structured session.
+
+**Before any of that second kind is released, it is yours to look
+over.** When your last session ends, your personal link shows *Your
+material*: every item, exactly as it would be released. For 14 days you
+can **withhold any item entirely** and **remove passages** — you click a
+sentence, a message's sentence, a claim or a tension to strike it out,
+and what you strike out is replaced by "[removed at the participant's
+request]". You can change your mind as often as you like until the 14
+days are over; every save is kept and the last one counts. Nothing of
+yours is released while the 14 days are running, unless you say on the
+page that you have finished.
+
+The study team sees *that* you are reviewing, until when, and how many
+items and passages you took out — not which ones, and not their content.
+If you withdraw, none of your texts, transcripts or record is released.
+If something still has to come out after the 14 days, write to the
+responsible researcher at once: it can be taken out of what has not yet
+been published.
+
+The release itself is built by an administrator, from what each
+participant allowed at that moment, and its making and every download of
+it are in the audit log.
 
 An **interview transcript** is the exception among a study's material:
 an administrator can remove one — because the wrong file was uploaded,

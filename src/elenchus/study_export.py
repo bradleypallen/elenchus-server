@@ -66,9 +66,11 @@ import tarfile
 from . import (
     audit_log,
     consent,
+    coverage_checklist,
     designated_model,
     drift_probe,
     duckdb_dump,
+    judge_consent,
     questionnaires,
     session_clock,
     session_log,
@@ -76,6 +78,7 @@ from . import (
     study_text,
     text_judging,
     turn_log,
+    withdrawal,
 )
 from .db import get_registry
 from .db import platform as pdb
@@ -99,7 +102,7 @@ logger = logging.getLogger(__name__)
 # not, under which form version and when, and the choices that govern
 # release; `consent_forms.json` has the forms as uploaded. The consent
 # records themselves (the typed name, the link) are in no export.
-EXPORT_FORMAT_VERSION = "7"
+EXPORT_FORMAT_VERSION = "10"
 
 
 def _versions(con) -> dict:
@@ -192,8 +195,16 @@ def _build_pseudonyms(con, study_id: str) -> dict[int, str]:
         staff_ids.add(probe_set["uploaded_by"])
     for form in consent.list_forms(con, study_id):
         staff_ids.add(form["uploaded_by"])
+    for checklist in coverage_checklist.list_all(con, study_id):
+        staff_ids.add(checklist["uploaded_by"])
     for run in drift_probe.list_runs(con, study_id):
         staff_ids.add(run["started_by"])
+    # Withdrawals: whoever recorded one, and a judge whose ratings were
+    # erased (who has no assignment left to be found by).
+    for row in withdrawal.list_for_study(con, study_id):
+        staff_ids.add(row["recorded_by"])
+        if row["judge_actor_id"] is not None:
+            judge_ids.add(row["judge_actor_id"])
     staff_ids.discard(None)
 
     for i, actor_id in enumerate(sorted(judge_ids - set(pseudonyms)), 1):
@@ -223,6 +234,7 @@ def _pseudonymize(value, pseudonyms: dict[int, str]):
         "uploaded_by",  # probes.json: who uploaded the probe set
         "set_by",  # allocation.json: who set the seed
         "revealed_by",  # who scheduled session 1
+        "recorded_by",  # withdrawals.json: who recorded the withdrawal
     }
     if isinstance(value, dict):
         out = {}
@@ -271,7 +283,18 @@ def export_study(
     os.makedirs(staging)
 
     pseudonyms = _build_pseudonyms(con, study_id)
-    sessions = pdb.list_sessions_for_study(con, study_id)
+    # A participant whose data was erased has session rows left as
+    # tombstones and nothing behind them: they are not sessions to export.
+    erased_tokens = {
+        t["token"]
+        for t in pdb.list_participant_tokens(con, study_id=study_id)
+        if withdrawal.is_erased(con, t.get("participant_id"))
+    }
+    sessions = [
+        s
+        for s in pdb.list_sessions_for_study(con, study_id)
+        if s.get("study_token") not in erased_tokens
+    ]
 
     exported: list[dict] = []
     failed: list[dict] = []
@@ -352,6 +375,10 @@ def export_study(
                             "status": a["status"],
                             "completed_at": a["completed_at"],
                             "ratings": pdb.list_text_ratings(con, a["id"]),
+                            # Every coverage checklist the judge submitted
+                            # for this text; the last counts, if it answers
+                            # the checklist in force.
+                            "checklists": coverage_checklist.export_responses(con, a["id"]),
                         }
                         for a in text_assignments
                         if a["text_id"] == text["id"]
@@ -388,9 +415,23 @@ def export_study(
             _pseudonymize(
                 {
                     "rubric": text_judging.rubric(),
+                    # The coverage checklist(s) the judges completed: every
+                    # version the study has had, the last being in force.
+                    "coverage_checklists": coverage_checklist.list_all(
+                        con, study_id, with_spec=True
+                    ),
                     "texts": text_judging_rows,
                     "pairs": pairs_out,
                     "condition_guesses": guesses_out,
+                    # Each judge's consent: that it was given, under
+                    # which version of the judges' form, and when.
+                    "judges": [
+                        {
+                            "judge_actor_id": judge_id,
+                            "consent": judge_consent.export_view(con, study_id, judge_id),
+                        }
+                        for judge_id in sorted({p["judge_actor_id"] for p in pairs_out})
+                    ],
                 },
                 pseudonyms,
             ),
@@ -439,9 +480,26 @@ def export_study(
                     # that decide what of theirs may be released. The record
                     # itself — the name typed — stays on the server.
                     "consent": consent.release_choices(con, p),
+                    # None, or that they withdrew: with their data kept,
+                    # or erased (then nothing else of theirs is here).
+                    "withdrawn": (
+                        {
+                            "data": gone["data"],
+                            "asked_on": gone["asked_on"],
+                            "recorded_at_utc": gone["recorded_at_utc"],
+                        }
+                        if (gone := withdrawal.participant_state(con, p["id"]))
+                        else None
+                    ),
                 }
                 for p in participants
             ],
+        )
+        # The flow of people through the study: every withdrawal, under
+        # the code (a judge under their pseudonym), kept or erased.
+        _write_json(
+            os.path.join(staging, "withdrawals.json"),
+            _pseudonymize(withdrawal.export_view(con, study_id), pseudonyms),
         )
         config = pdb.find_study_config(con, study_id)
         seed = (config or {}).get("allocation_seed") or ""

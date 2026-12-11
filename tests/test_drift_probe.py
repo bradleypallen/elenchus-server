@@ -488,6 +488,38 @@ class TestTheBaselineAndTheFlag:
         # The run still counts as the block's pre-block run, flag and all.
         assert _panel(staff)["blocks"]["1"]["flagged"] is True
 
+    def test_the_whole_baseline_from_one_press(self, llm):
+        staff, _ = _as("researcher")
+        _ready(staff)
+        r = staff.post("/api/admin/study/PRB/probe/runs", json={"purpose": "baseline", "count": 3})
+        assert r.status_code == 200 and r.json()["series"] == 3
+        panel = _panel(staff)
+        assert [r["status"] for r in panel["runs"]] == ["completed"] * 3
+        assert panel["baseline"]["runs"] == 3 and panel["baseline"]["ready"] is True
+        assert panel["busy"] is False
+
+    def test_a_series_stops_at_the_first_run_that_does_not_complete(self, llm):
+        staff, _ = _as("researcher")
+        _ready(staff)
+        llm.fail_on = ("GAMMA",)
+        staff.post("/api/admin/study/PRB/probe/runs", json={"purpose": "baseline", "count": 3})
+        assert [r["status"] for r in _panel(staff)["runs"]] == ["incomplete"]
+        assert len(llm.requests) == len(ITEMS)  # the provider was not asked twice more
+
+    def test_only_a_baseline_is_a_series(self, llm):
+        staff, _ = _as("researcher")
+        _ready(staff)
+        for body in (
+            {"purpose": "block", "block": 1, "count": 2},
+            {"purpose": "extra", "count": 2},
+            {"purpose": "baseline", "count": 0},
+            {"purpose": "baseline", "count": 51},
+        ):
+            assert staff.post("/api/admin/study/PRB/probe/runs", json=body).status_code == 422, (
+                body
+            )
+        assert _panel(staff)["runs"] == []
+
     def test_the_arithmetic(self):
         base = {
             "runs": 10,
@@ -525,38 +557,98 @@ class TestTheBaselineAndTheFlag:
 
 
 class TestBlocks:
-    def test_the_roster_says_whether_a_participants_block_has_had_its_run(self, llm):
-        staff, _ = _as("researcher")
+    """A block's probe run is the platform's to remember: it starts one
+    itself when the block's first participant is enrolled (without a
+    seed) or scheduled (with one). The button is for when that could not
+    be done."""
+
+    def _blocks(self, staff):
+        body = staff.get("/api/admin/study/PRB/participants").json()
+        return [
+            (p["block"], (p["block_probe"] or {}).get("done"))
+            for p in body["participants"]
+            if not p.get("concealed")
+        ]
+
+    def test_the_platform_runs_a_blocks_probe_when_its_first_participant_is_enrolled(
+        self, llm, caplog
+    ):
+        staff, staff_id = _as("researcher")
         _ready(staff)
-        for n in range(5):  # four in block 1, the fifth opens block 2
-            r = staff.post(
-                "/api/admin/study/PRB/participants", json={"display_name": f"Person {n}"}
-            )
-            assert r.status_code == 200
-
-        def blocks():
-            body = staff.get("/api/admin/study/PRB/participants").json()
-            return [
-                (p["block"], (p["block_probe"] or {}).get("done")) for p in body["participants"]
-            ]
-
-        assert blocks() == [(1, False)] * 4 + [(2, False)]
-        _run(staff, "block", 1)
-        assert blocks() == [(1, True)] * 4 + [(2, False)]
-        _run(staff, "block", 2)
+        with caplog.at_level(logging.INFO, logger="elenchus.server"):
+            for n in range(5):  # four in block 1, the fifth opens block 2
+                r = staff.post(
+                    "/api/admin/study/PRB/participants", json={"display_name": f"Person {n}"}
+                )
+                assert r.status_code == 200
+        assert self._blocks(staff) == [(1, True)] * 4 + [(2, True)]
+        runs = _panel(staff)["runs"]
+        # One run per block — not one per participant.
+        assert [(r["purpose"], r["block"], r["status"]) for r in reversed(runs)] == [
+            ("block", 1, "completed"),
+            ("block", 2, "completed"),
+        ]
+        assert "started by the platform for block 1 of PRB" in caplog.text
+        assert len(llm.requests) == 2 * len(ITEMS)
+        assert drift_probe.list_runs(_con(), "PRB")[0]["started_by"] == staff_id
         body = staff.get("/api/admin/study/PRB/participants").json()
         last = body["participants"][4]["block_probe"]
         assert last["done"] is True and last["finished_at_utc"].endswith("Z") and last["run_id"]
-        assert set(_panel(staff)["blocks"]) == {"1", "2"}
+
+    def test_with_a_seed_it_waits_until_session_1_is_scheduled(self, llm):
+        staff, _ = _as("researcher")
+        _ready(staff)
+        r = staff.post("/api/admin/study/PRB/allocation-seed", json={"seed": "s", "planned_n": 8})
+        assert r.status_code == 200, r.text
+        row = staff.post("/api/admin/study/PRB/participants", json={"display_name": "A"}).json()
+        assert row["concealed"] is True and _panel(staff)["runs"] == []
+        r = staff.post(f"/api/admin/study/PRB/participants/{row['id']}/schedule")
+        assert r.status_code == 200, r.text
+        (run,) = _panel(staff)["runs"]
+        assert (run["purpose"], run["block"], run["status"]) == ("block", 1, "completed")
+        assert self._blocks(staff) == [(1, True)]
+
+    def test_a_run_that_did_not_complete_is_tried_again_at_the_next_enrolment(self, llm):
+        staff, _ = _as("researcher")
+        _ready(staff)
+        llm.fail_on = ("GAMMA",)
+        staff.post("/api/admin/study/PRB/participants", json={"display_name": "A"})
+        assert self._blocks(staff) == [(1, False)]
+        assert _panel(staff)["runs"][0]["status"] == "incomplete"
+        llm.fail_on = ()
+        staff.post("/api/admin/study/PRB/participants", json={"display_name": "B"})
+        assert self._blocks(staff) == [(1, True), (1, True)]
+        assert [r["status"] for r in _panel(staff)["runs"]] == ["completed", "incomplete"]
+
+    def test_nothing_is_started_while_the_application_is_set_to_another_model(
+        self, llm, monkeypatch
+    ):
+        staff, _ = _as("researcher")
+        _ready(staff)
+        monkeypatch.setattr(srv.opponent, "model", "claude-other-9")
+        r = staff.post("/api/admin/study/PRB/participants", json={"display_name": "A"})
+        assert r.status_code == 200  # the enrolment itself is never held up
+        assert _panel(staff)["runs"] == [] and llm.requests == []
+        assert self._blocks(staff) == [(1, False)]
+
+    def test_a_fault_in_the_upkeep_never_costs_an_enrolment(self, llm, monkeypatch):
+        staff, _ = _as("researcher")
+        _ready(staff)
+
+        def boom(*a, **k):
+            raise RuntimeError("the probe is broken")
+
+        monkeypatch.setattr(drift_probe, "start_run", boom)
+        r = staff.post("/api/admin/study/PRB/participants", json={"display_name": "A"})
+        assert r.status_code == 200 and r.json()["participant_code"] == "P01"
 
     def test_a_baseline_run_is_not_a_blocks_run(self, llm):
         staff, _ = _as("researcher")
         _ready(staff)
-        staff.post("/api/admin/study/PRB/participants", json={"display_name": "Person"})
         _run(staff)
         _run(staff, "extra")
-        body = staff.get("/api/admin/study/PRB/participants").json()
-        assert body["participants"][0]["block_probe"]["done"] is False
+        assert _panel(staff)["blocks"] == {}
+        assert drift_probe.block_runs(_con(), "PRB") == {}
 
     def test_a_study_without_a_probe_set_says_nothing_of_probes(self, llm):
         staff, _ = _as("researcher")

@@ -191,6 +191,15 @@ alert and shows on the run and on the block; it calls for documentation
 and review and changes nothing else. Replacing the probe set starts the
 baseline again — runs keep the set they were made with.
 
+**The platform makes a block's run itself**: when a participant is
+scheduled for session 1 (or, without a seed, enrolled) and their block
+has had no completed run, the run starts in the background — and if no
+run is needed but the designated model has not been verified since
+something changed, the provider is asked which model answers. Nothing is
+started while the application is set to another model. **Run the
+baseline** makes all the planned baseline runs from one press, stopping
+if one does not complete.
+
 The roster shows, for every participant whose order has been revealed,
 their **block** (participants 1–4 are block 1, 5–8 block 2, …; someone
 placed by hand is in none) and whether that block has had its run. The
@@ -252,12 +261,14 @@ with every consent given under it. Uploading a new version does not touch
 consents already given; anyone who completes the form afterwards gets the
 new one.
 
-Each participant has a **personal consent link**, made when they are
-enrolled (*Copy consent link* on their row). It opens a page that needs no
+The participant completes it on **their own page** — the one personal
+link they are sent (see "The participant's link" below), which needs no
 account and sets no session: the form, a tick per statement, and the
 **typed name that stands for a signature**. What is stored: the form's
-version, each answer, the name, and the time. Opened again, the link
-shows what was agreed — the participant's copy, which they can print.
+version, each answer, the name, and the time. Afterwards the page shows
+what was agreed — the participant's copy, which they can print. (A
+separate consent link, `/?consent=<token>`, is still made with each
+request and still works; nobody needs to send it.)
 
 On the roster, a participant's *consent* line says whether the form is in,
 under which version, and what they chose. **Read the form** shows it
@@ -275,6 +286,72 @@ choices that govern release (`open_publication`, `interview_quotations`).
 
 A study with no consent form is not gated, and neither is a hand-issued
 test link, which has no participant behind it.
+
+### The coverage checklist
+
+"For each text, you complete a short checklist of points drawn from
+published documentation on the topic" (the judges' letter). The checklist
+is a file the study team prepares — a practice example is
+[`coverage-checklist-example.json`](coverage-checklist-example.json):
+
+```json
+{
+  "version": "1",
+  "name": "Coverage checklist",
+  "instructions": "For each point, say how far the text covers it.",
+  "options": ["not covered", "partly covered", "covered"],
+  "topics": {
+    "A": {"points": [{"key": "cause", "text": "…"}]},
+    "B": {"points": [{"key": "formation", "text": "…"}]}
+  }
+}
+```
+
+`topics` has exactly the keys `A` and `B` — the study's two topics as
+lettered in its setup — each with at least one point (a `key` of
+lower-case letters, digits or underscores, unique within the topic, and
+the point's `text`). `options` is the list of answers, from least to most
+covered: two to five labels, *not covered* / *covered* if left out.
+`instructions` is shown to the judge above the points.
+
+It is uploaded on the **Judging** tab (*upload the checklist*; in the
+audit log). **Upload it before assigning pairs.** From then on a judge's
+form has, under each text's four ratings, the points of that text's topic
+— which topic a text is on is read from the participant's allocation,
+not from the title — and a text is not rated until every point has an
+answer: the checklist travels in the same submission as the ratings
+(`POST /api/judge/pairs/{id}/rate`, `checklist`: point key → the index of
+the option). Every submission is kept and stamped with the checklist's
+version and SHA-256; the newest counts.
+
+Replacing the checklist keeps the answers already given but they no
+longer count: *Panel progress* shows `checklists 0 / n` for those texts
+and the To do list names each judge who must reopen their pairs.
+
+In the export, `text_judging.json` carries `coverage_checklists` (every
+version, with its points) and, under each assignment, `checklists` (every
+submission: version, SHA-256, topic, answers).
+
+### The judges' consent form
+
+Expert judges have their own information letter and consent form. The
+form is a file of the same format with one more line —
+`"audience": "judge"` — uploaded with the same control; a study has one
+form per audience, and each is replaced only by a file for the same
+audience. A choice on the judges' form can carry the `use`
+`named_acknowledgement` (to be thanked by name). A practice example is
+[`judge-consent-form-example.json`](judge-consent-form-example.json).
+
+**A judge completes it in the application, signed in, before the first
+pair**: in a study with a judges' form, that study's pairs are not in a
+judge's queue — and cannot be opened, rated, ranked or guessed at — until
+the judge's form is in. Nothing is sent. *Panel progress* on the Judging
+tab shows each judge's consent, the completed form (*read*) and *ask
+again*. What is stored is what is stored for a participant: the form's
+version, each answer, the typed name, the time. The export's
+`text_judging.json` lists, for each judge's pseudonym, that consent was
+given, under which version, and when — not the name, and not the choice
+about being thanked by name.
 
 ### Counterbalancing
 
@@ -306,20 +383,133 @@ into the cell of the person they replace ("Place by hand"). Hand-placed
 participants sit outside the blocks, so they don't disturb the balance of
 the randomized sequence.
 
-### The two links
+### The participant's link
 
-Each link is **passwordless — the link is the credential**. The first
-click opens the session. Clicking it again *while that session is still
-live* drops the participant back where they were, so they can **resume
-from another device or after closing the browser**. Once a session is
-finished the link stops working.
+Each participant has **one personal link**, made when they are enrolled
+(*Copy their link* on their row): `/?p=<token>`. It is the only thing the
+administrator sends, and it is sent once. It opens **a page of the
+participant's own**, with no account and no sign-in:
 
-The **second link stays shut** until the first session has ended *and* the
-study's minimum gap has passed; opened early, it tells the participant
-when it will work. (Resuming a second session already under way is never
-blocked.) If a participant abandons their first session, close it from
-the roster ("Close as interrupted") — everything captured so far is kept —
-and their second link can then open.
+- the **consent form**, in a study that has one, whenever their consent
+  is not in — and their copy of it afterwards;
+- **each of their two sessions, by number**, with a button to start it
+  when it is open, to continue it when it is under way, and otherwise the
+  reason it is not open: not scheduled yet, the consent form first,
+  session 1 first, or the time from which it opens.
+
+The page never shows a session's topic or condition — the participant
+learns those when the session starts — nor the name they were enrolled
+under or their code. The link never changes: asking for consent again
+puts the form back on the same page. A participant enrolled before
+release 0.21.0 has *Make their link* on their row instead.
+
+### The session links
+
+Behind each *Start* button is that session's own link, as before. Each is
+**passwordless — the link is the credential**. The first click opens the
+session. Clicking it again *while that session is still live* drops the
+participant back where they were, so they can **resume from another
+device or after closing the browser** — which is what *Continue* on their
+page does. Once a session is finished the link stops working.
+
+The **second session stays shut** until the first has ended *and* the
+study's minimum gap has passed; the participant's page says from when.
+(Resuming a second session already under way is never blocked.) If a
+participant abandons their first session, close it from the roster
+("Close as interrupted") — everything captured so far is kept — and their
+second session can then open.
+
+### The participant's review, and the open release
+
+"Before anything of yours is released, we send you your own material. You
+then have 14 days to ask us to remove passages or to withhold any item
+entirely" (the information letter).
+
+**The review opens by itself when a participant's last session ends** —
+completed, or closed as interrupted — if they ticked the consent form's
+`open_publication` statement and have not withdrawn; it also opens when
+such a consent arrives after their sessions. It closes 14 days later, and
+that date never moves. Nobody on the team does anything: session 2's last
+screen says so, and the participant's own page (their one link) has
+*Your material* from then on — each finished text, each session's
+exchanges with the model, and the record of claims and tensions from the
+structured session, cut into passages by the server (sentences and lines;
+one passage per claim or tension). They can withhold any item whole and
+strike out any passage by clicking it; each save is a new row
+(`material_review_choices`), the newest counts, and saving stops when the
+window closes. *I have finished* makes their material releasable without
+waiting.
+
+The roster's *release* line shows where each review stands — *in their
+review until …*, *they have finished*, *review over* — and how many items
+and passages are affected; never which, never content. Someone who
+finished before reviews existed shows *has not opened* with **Open their
+review**, and is on the To do list.
+
+**The open release** (admin only — *Open release* on the Study tab, or
+`POST /api/admin/study/{id}/release`) writes
+`release-{study}-{time}.tar.gz` beside the exports. It is **not** the
+study export, which is the team's own analysis set and is never
+published. It holds:
+
+| File | What |
+|---|---|
+| `manifest.json` | What the archive holds and what it does not: whose material is in it, whose review is still open and until when (`complete: false` — a release built early is partial and says so), how many did not agree or withdrew, how many items were withheld and passages removed |
+| `participants.json` | Code, allocated sequence, whether they withdrew, whether their material is included. No name, no screening answers, no dates |
+| `ratings.json` | **For every participant**: per text, each judge's latest ratings, justifications, coverage-checklist answers and guess; per pair, the ranking. Judges as `J-…` |
+| `questionnaires.json` | **For every participant**: their questionnaire answers |
+| `material/{code}/session-{n}/` | `text.txt`, `transcript.json`, `record.json` — **only** for participants who agreed to open publication, have not withdrawn, and whose review is over; less what they withheld, with removed passages replaced by `[removed at the participant's request]` |
+
+An item whose passages no longer match what the participant marked is
+left out whole and listed in the manifest (`items_left_out_for_mismatch`)
+— a mismatch never releases more than was agreed. Building a release and
+every download of one are in the audit log; an erasure removes the
+releases held on the server, like the exports.
+
+### Withdrawal
+
+Anyone may stop at any time, and may ask for their data to be deleted at
+any time before open publication. The roster's **withdraw…** records one
+of two things (`POST …/participants/{id}/withdraw`, body `data`,
+`asked_on`, `note`, and for an erasure `confirm`):
+
+- **`kept`** (researcher or admin) — the participant is leaving and what
+  was collected stays. A live session is closed as `interrupted`,
+  unopened session links are voided, nothing more can be scheduled, and
+  the to-do list stops asking for anything of theirs.
+- **`erased`** (admin only, with the participant's code typed out) —
+  all of that, and then everything their sessions produced is removed:
+  the per-session databases (dialogue, drafts, capture logs), the content
+  of the submitted texts, questionnaire answers, session-log entries,
+  deviations and clock records, the interview transcript's text, and the
+  enrolment name and screening answers. **Kept:** the participant row
+  with its code and allocated cell (the randomization record), the
+  consent record, session and link rows as tombstones, the cost rows, the
+  log — and **the panel's ratings, justifications, rankings and guesses
+  about their texts**, which are the judges' work: each text keeps its
+  row (condition, topic, length) without its content, a pair no judge had
+  begun is taken out of the queues, and no judge is shown the pair again. The study's export archives
+  held on the server are deleted with it — they were made before.
+
+A judge is withdrawn from *Panel progress* in the same two ways
+(`POST …/judges/{id}/withdraw`; an erasure removes their ratings,
+justifications, rankings, guesses and assignments in the study, typed
+confirmation: their display name).
+
+Every withdrawal is a row in the study's log (`GET …/withdrawals`, the
+*Withdrawals* box): who by code, kept or erased, the day they asked, who
+recorded it, and — for an erasure — how many records of each kind went
+and how many days after the request. An erasure is logged **before** it
+starts; one that did not finish shows as such, raises an urgent to-do
+item, and completes when run again. The box also says what the
+application cannot reach: who downloaded an export earlier (from the
+audit log), and whether the backup retention keeps the 30-day promise.
+
+In the export: `participants.json` → `withdrawn` (`data`, `asked_on`,
+`recorded_at_utc`, or null), `withdrawals.json` (the flow, with the
+counts; the note stays on the server), and no session directory for an
+erased participant — while `text_judging.json` still carries the panel's
+ratings of their texts under their code.
 
 ## 3. The participant's session
 
@@ -591,14 +781,20 @@ Researcher routes (admin or researcher):
 | `GET /api/admin/study/configs` | Studies that have been set up |
 | `PUT` / `GET /api/admin/study/{study_id}/config` | Set / read a study's topics and gap |
 | `POST /api/admin/study/{study_id}/participants` | Enroll a person: allocate, issue both links |
-| `GET /api/admin/study/{study_id}/participants` | Roster, session status, cell balance |
+| `GET /api/admin/study/{study_id}/participants` | Roster, session status, cell balance, and `todo` — what is waiting and on whom |
 | `GET /api/admin/study/{study_id}/consent` · `POST …/consent/form` | The consent form and how many have given consent / upload the form (`content`: the file's text) |
 | `GET /api/admin/study/{study_id}/participants/{id}/consent` · `POST …/consent/link` · `POST …/consent/researcher-statement` | A participant's completed form / make their consent link, or ask again (`reason`) / make the researcher's statement |
+| `GET` / `POST /api/admin/study/{study_id}/checklist` | The study's coverage checklist (version, points per topic) / upload it (`content`: the file's text) |
+| `GET /api/admin/study/{study_id}/judges/{judge_id}/consent` · `POST …/consent/ask-again` | A judge's completed consent form in the study, with every earlier time they consented / set it aside (`reason`) so their queue asks again |
+| `GET` / `POST /api/admin/study/{study_id}/release` · `GET …/releases/{name}` | *(admin)* What an open release built now would hold, and those already built / build one / download one |
+| `POST /api/admin/study/{study_id}/participants/{id}/review/open` | Open a participant's review of their own material when the platform could not (they finished before reviews existed) |
+| `POST /api/admin/study/{study_id}/participants/{id}/withdraw` · `POST …/judges/{judge_id}/withdraw` · `GET …/withdrawals` | Record a withdrawal — `data` = `kept`, or `erased` (admin, with `confirm`) / the same for a judge / the study's withdrawal log, with earlier export downloads and the backup retention |
+| `POST /api/admin/study/{study_id}/participants/{id}/page` | Make the personal link of a participant who has none (enrolled before 0.21.0); asked again it changes nothing |
 | `GET`/`PUT /api/admin/study/{study_id}/model` | The designated model and whether it is active / designate one (`model`, and a `reason` to change it) |
 | `POST /api/admin/study/{study_id}/model/check` | Ask the provider which model answers (one minimal call) |
 | `GET /api/admin/study/{study_id}/probe` | The probe set, its baseline, its runs, which blocks have had theirs |
 | `POST /api/admin/study/{study_id}/probe/set` | Upload the probe set (`content`: the file's text) |
-| `POST /api/admin/study/{study_id}/probe/runs` · `GET …/{run_id}` | Start a run (`purpose` = `baseline` / `block` / `extra`, `block`) / one run with every item's result |
+| `POST /api/admin/study/{study_id}/probe/runs` · `GET …/{run_id}` | Start a run (`purpose` = `baseline` / `block` / `extra`, `block`; `count` for a baseline series) / one run with every item's result |
 | `POST /api/admin/study/sessions/{session_id}/interrupt` | Close an abandoned session |
 | `POST` / `GET` / `DELETE /api/admin/study/tokens[/{token}]` | Issue / list / void a single link (test links, one-offs) |
 | `GET /api/admin/study/judges` | Judge accounts |
@@ -611,7 +807,10 @@ Participant routes:
 
 | Method & path | Purpose |
 |---|---|
-| `GET` / `POST /api/consent/{token}` | The consent form behind a participant's consent link / submit it (`answers`, `typed_name`). No account, no session |
+| `GET` / `POST /api/participant/{token}/material` | A participant's own material for review before release, in passages, with their choices so far / save `withheld` (item keys), `removed` (item key → passage positions) and `finished`. Empty until their review has opened; refused once it has closed |
+| `GET /api/participant/{token}` · `POST …/consent` | A participant's own page behind their one personal link: the consent form or their copy, and each session's state (`not_scheduled` / `needs_consent` / `waiting` / `ready` / `in_progress` / `done` / `unavailable`, with the session's link as `start` when there is something to do) / submit the consent form. No account, no session; never the topic, condition, name or code |
+| `GET /api/judge/consent` · `POST /api/judge/consent/{form_id}` | *(judge)* The judges' consent forms still to complete, one per study the judge has work in, and their copies of those completed / submit one (`answers`, `typed_name`) |
+| `GET` / `POST /api/consent/{token}` | The consent form behind a consent link / submit it (`answers`, `typed_name`). No account, no session |
 | `POST /api/study/{token}` | Open (or resume) a session; `409` if a second link is opened early, or before the consent form is in |
 | `GET /api/study/session` | Current session, topic, clock (time on the task; `paused`) — ends an overdue task |
 | `GET /api/study/session/clock` | Where the clock stands — what the page asks every few seconds during the task; ends nothing |

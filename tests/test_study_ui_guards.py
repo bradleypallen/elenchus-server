@@ -151,10 +151,40 @@ def test_the_consent_page_is_reached_without_an_account_and_says_nothing_it_was_
     # The consent branch comes before the study link and the cookie check.
     assert src.index("if (consentTok) {") < src.index("if (studyToken) {")
     assert "e.detail.status === 'consent_required'" in src
-    page = src[src.index("function ConsentPage(") : src.index("function AuthGate()")]
+    page = src[src.index("function ConsentPage(") : src.index("function ParticipantPage(")]
     assert "`/api/consent/${encodeURIComponent(token)}`" in page
     assert "/api/admin" not in page and "/api/study" not in page and "/api/auth" not in page
-    assert "GIVE MY CONSENT" in page and 'htmlFor="consent-typed-name"' in page
+    # The form itself is one component, shared with the participant's page.
+    body = src[src.index("function ConsentFormBody(") : src.index("function ConsentPage(")]
+    assert "<ConsentFormBody fs={fs} view={view}" in page
+    assert "GIVE MY CONSENT" in body and 'htmlFor="consent-typed-name"' in body
+    assert "/api/" not in body
+
+
+def test_the_participants_page_is_one_link_for_the_whole_study():
+    """`/?p=<token>` is the participant's own page (participant_page.py):
+    reached before any sign-in, it calls only its own public routes, and
+    it starts a session by handing the browser that session's own link.
+    The roster offers that one link to send; a finished session leads
+    back to it."""
+    src = _source()
+    assert "url.searchParams.get('p')" in src
+    assert "if (phase === 'page') {" in src and "<ParticipantPage token={pageToken} />" in src
+    # Before the study link and the cookie check, as the consent link is.
+    assert src.index("if (pageTok) {") < src.index("if (studyToken) {")
+    page = src[src.index("function ParticipantPage(") : src.index("function AuthGate()")]
+    assert "`/api/participant/${encodeURIComponent(token)}`" in page
+    assert "/api/admin" not in page and "/api/study" not in page and "/api/auth" not in page
+    assert "`/?study=${encodeURIComponent(s.start)}`" in page
+    for words in ("START SESSION", "CONTINUE SESSION", "Keep the link", "Your sessions"):
+        assert words in page, words
+    # It never shows what the server never sends: no topic, no condition.
+    assert "topic" not in page and "condition" not in page
+    panel = src[src.index("function AdminEnrolmentPanel(") :]
+    assert "COPY THEIR LINK" in panel and "MAKE THEIR LINK" in panel
+    assert "${window.location.origin}/?p=${encodeURIComponent(token)}" in panel
+    assert "RETURN TO YOUR STUDY PAGE" in src
+    assert "`/?p=${encodeURIComponent(studySession.participant_page_token)}`" in src
 
 
 def test_the_study_tab_carries_consent():
@@ -180,3 +210,96 @@ def test_the_documented_practice_consent_form_is_a_valid_one():
     assert [st["required"] for st in statements] == [True, True, True, False, False, False]
     assert {st["use"] for st in statements if st["use"]} == set(consent.USES)
     assert spec["researcher_statement"] and "practice" in spec["title"].lower()
+
+
+def test_a_judge_is_asked_for_consent_in_their_own_queue():
+    """The judges' consent form is completed where the judge already is:
+    the queue shows it before any pair, using the same form component as
+    the participants', and the staff read it from Panel progress."""
+    src = _source()
+    queue = src[src.index("function JudgeQueue(") :]
+    assert "api('/api/judge/consent')" in queue
+    assert "consent.outstanding.length > 0" in queue and "<ConsentFormBody" in queue
+    assert "`/api/judge/consent/${form.form_id}`" in queue
+    assert queue.index("consent.outstanding.length > 0") < queue.index("<JudgePairQueue")
+    # A judge's screens still call nothing but the judge routes.
+    judge_ui = src[src.index("function JudgeInterface(") :]
+    assert "/api/admin" not in judge_ui and "/api/study" not in judge_ui
+    panel = src[
+        src.index("function AdminTextJudgingPanel(") : src.index("function AdminJudgingTab(")
+    ]
+    assert "<th style={th}>consent</th>" in panel
+    assert "/judges/${jid}/consent`" in panel and "/ask-again`" in panel
+    card = src[src.index("function StudyConsentPanel(") : src.index("function ConsentDetail(")]
+    assert "audience === 'judge'" in card and "info.judge_form" in card
+
+
+def test_withdrawal_is_on_the_roster_and_erasure_needs_the_code_typed():
+    """Stopping is recorded from the participant's row by whoever runs
+    the session; erasing is offered to an administrator only, behind the
+    code typed out; the log is shown with what the application cannot
+    reach; the participant's page says they have withdrawn."""
+    src = _source()
+    panel = src[
+        src.index("function AdminEnrolmentPanel(") : src.index("function AdminTextJudgingPanel(")
+    ]
+    assert "/participants/${pt.id}/withdraw`" in panel and "/withdrawals`" in panel
+    assert "disabled={!isAdmin} checked={wd.data === 'erased'}" in panel
+    assert "wd.confirm.trim() !== pt.participant_code" in panel
+    for words in ("RECORD THE WITHDRAWAL", "ERASE THEIR DATA", "This cannot be undone",
+                  "What the application cannot reach", "WITHDREW — DATA ERASED"):  # fmt: skip
+        assert words in panel, words
+    judging = src[
+        src.index("function AdminTextJudgingPanel(") : src.index("function AdminJudgingTab(")
+    ]
+    assert "/judges/${j.judge_actor_id}/withdraw`" in judging
+    page = src[src.index("function ParticipantPage(") : src.index("function AuthGate()")]
+    assert "view.withdrawn" in page and "You have withdrawn from this study" in page
+
+
+def test_the_judges_form_carries_the_coverage_checklist():
+    """Under each text's ratings, the points of that text's topic; the
+    pair cannot be submitted with a point unanswered; the answers go in
+    the same request as the ratings. Staff upload the file on the
+    Judging tab and see it counted."""
+    src = _source()
+    form = src[src.index("function JudgeRatePair(") : src.index("function JudgeGuesses(")]
+    assert "t.checklist.points.map" in form and "t.checklist.options.map" in form
+    assert "checklistComplete(label)" in form
+    assert "checklist: data.texts[label].checklist ? checks[label] : null" in form
+    assert "/api/admin" not in form
+    panel = src[
+        src.index("function AdminTextJudgingPanel(") : src.index("function AdminJudgingTab(")
+    ]
+    assert "/checklist`" in panel and "COVERAGE CHECKLIST" in panel
+    assert "<th style={th}>checklists</th>" in panel
+
+
+def test_the_participants_review_is_on_their_own_page_and_the_release_is_the_admins():
+    """The material review calls only its own public route, shows the
+    deadline, and lets a passage be struck out by clicking it; the last
+    screen of the last session says where it is. The open release is
+    offered to administrators only, and says when it would be partial."""
+    src = _source()
+    review = src[src.index("function MaterialReview(") : src.index("function ParticipantPage(")]
+    assert "`/api/participant/${encodeURIComponent(token)}/material`" in review
+    for forbidden in ("/api/admin", "/api/study", "/api/auth"):
+        assert forbidden not in review, forbidden
+    for words in (
+        "withhold this item entirely",
+        "SAVE MY CHOICES",
+        "I HAVE FINISHED",
+        "view.closes_at_utc",
+    ):
+        assert words in review, words
+    assert "toggleUnit(item.key, u.i)" in review
+    page = src[src.index("function ParticipantPage(") : src.index("function AuthGate()")]
+    assert "<MaterialReview fs={fs} token={token} />" in page and "LOOK OVER YOUR MATERIAL" in page
+    assert "studySession.material_review" in src
+    panel = src[src.index("function OpenReleasePanel(") : src.index("function ConsentDetail(")]
+    assert "BUILD A PARTIAL RELEASE" in panel and "cannot be recalled" in panel
+    assert "{isAdmin && studyId && (\n        <OpenReleasePanel" in src
+    roster = src[
+        src.index("function AdminEnrolmentPanel(") : src.index("function AdminTextJudgingPanel(")
+    ]
+    assert "OPEN THEIR REVIEW" in roster and "/review/open`" in roster

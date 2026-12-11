@@ -475,6 +475,25 @@ class TestNoConsentNoSession:
         assert r.status_code == 200 and r.json()["concealed"] is False
         assert len(r.json()["sessions"]) == 2
 
+    def test_scheduling_can_make_the_researchers_statement_in_the_same_act(self):
+        staff, staff_id = _as("researcher", "Steve Van Tuyl")
+        _study(staff, seed=True)
+        row = _enrol(staff)
+        _give(row["consent"]["token"])
+        r = staff.post(
+            f"/api/admin/study/CON/participants/{row['id']}/schedule",
+            json={"researcher_statement": True},
+        )
+        assert r.status_code == 200, r.text
+        c = r.json()["consent"]
+        assert c["researcher"]["name"] == "Steve Van Tuyl"
+        assert consent.standing(_con(), row["id"])["researcher_by"] == staff_id
+        # Without the flag, scheduling leaves the statement to be made.
+        other = _enrol(staff, name="Grace Hopper")
+        _give(other["consent"]["token"])
+        r = staff.post(f"/api/admin/study/CON/participants/{other['id']}/schedule")
+        assert r.status_code == 200 and r.json()["consent"]["researcher"] is None
+
     def test_a_study_without_a_form_is_not_gated(self):
         staff, _ = _as("researcher")
         _study(staff, form=False)
@@ -732,7 +751,7 @@ class TestTheExport:
         for leak in (SIGNED, "Somebody Quite Different", yes["consent"]["token"]):
             assert leak not in everything and leak not in key
         assert "UNMAPPED" not in everything
-        assert manifest["versions"]["export_format"] == "7"
+        assert manifest["versions"]["export_format"] == "10"
 
 
 # ─── The module, on its own ──────────────────────────────────────────

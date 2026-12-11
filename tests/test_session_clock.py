@@ -562,6 +562,9 @@ class TestTheArithmetic:
             session_clock.validate_reason("x" * (session_clock.REASON_MAX_CHARS + 1))
 
     def test_nothing_in_the_package_deletes_a_clock_row(self):
+        """…but for the one sanctioned exception: the erasure of a
+        participant's data on withdrawal (withdrawal.py), which the
+        approved procedure requires and which is logged in its own table."""
         import pathlib
         import re
 
@@ -569,6 +572,8 @@ class TestTheArithmetic:
 
         root = pathlib.Path(elenchus.__file__).parent
         for path in root.rglob("*.py"):
+            if path.name == "withdrawal.py":
+                continue
             text = path.read_text()
             assert not re.search(r"DELETE\s+FROM\s+session_clock_adjustments", text, re.I), path
             assert not re.search(r"DELETE\s+FROM\s+session_log_entries", text, re.I), path
@@ -612,7 +617,7 @@ class TestTheExport:
         assert runner_id not in (pause["started_by"], lost["started_by"])
         assert "UNMAPPED" not in json.dumps(clock) + json.dumps(deviations)
         assert deviations[0]["minutes"] == 3
-        assert manifest["versions"]["export_format"] == "7"
+        assert manifest["versions"]["export_format"] == "10"
         assert manifest["versions"]["questionnaires"]["order"] == [
             "nasa_tlx",
             "eeq",

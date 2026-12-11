@@ -34,6 +34,11 @@ import pytest  # noqa: E402
 # designation left behind by one file would silently gate or flag another
 # file's sessions. They are emptied after every test, whichever file it is in.
 _STUDY_KEYED_TABLES = (
+    "material_review_choices",
+    "material_reviews",
+    "withdrawals",
+    "judge_consent_records",
+    "participant_pages",
     "consent_records",
     "consent_forms",
     "probe_results",
@@ -41,6 +46,15 @@ _STUDY_KEYED_TABLES = (
     "probe_sets",
     "model_checks",
     "study_model_designations",
+    # The panel's work is keyed by study too: an assignment left behind
+    # by one file gave the next file's export an extra staff pseudonym.
+    "text_checklist_responses",
+    "coverage_checklists",
+    "text_condition_guesses",
+    "text_pair_rankings",
+    "text_ratings",
+    "text_assignments",
+    "text_pair_assignments",
 )
 
 

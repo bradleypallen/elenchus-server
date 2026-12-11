@@ -1142,29 +1142,121 @@ function AccessNotes({ fs, notes, onClose }) {
   );
 }
 
-// The consent form, as a participant completes it (consent.py). Reached
-// by a personal link; no account, no session. The wording is the study's
-// own form, sent by the server. Once completed, the same link shows what
-// was agreed — the participant's copy.
-function ConsentPage({ token }) {
-  const fs = afs;
-  const [view, setView] = useState(null);
+// The consent form, as a participant completes it (consent.py): the
+// study's own wording, sent by the server, a tick per statement and the
+// typed name that stands for a signature — or, once completed, what was
+// agreed, which is the participant's copy. `view` is the server's
+// (state 'open' or 'given'); `onGive(answers, typedName)` submits.
+function ConsentFormBody({ fs, view, onGive, copyNote }) {
   const [answers, setAnswers] = useState({});
   const [name, setName] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(null);
-  const url = `/api/consent/${encodeURIComponent(token)}`;
+  const form = view.form;
   useEffect(() => {
-    api(url).then(v => {
-      setView(v);
-      if (v.state === 'open') {
-        const blank = {};
-        v.form.sections.forEach(sec => sec.statements.forEach(st => { blank[st.key] = false; }));
-        setAnswers(blank);
-      }
-    }).catch(() => setView({ state: 'unknown' }));
-  }, [token]);
+    if (view.state !== 'open') return;
+    const blank = {};
+    form.sections.forEach(sec => sec.statements.forEach(st => { blank[st.key] = false; }));
+    setAnswers(blank);
+  }, [view.state, form.version]);
 
+  const text = { color: 'var(--text-dim)', fontFamily: 'var(--sans)', fontSize: fs(13), lineHeight: 1.7 };
+  const all = form.sections.flatMap(sec => sec.statements);
+  const required = all.filter(st => st.required);
+  const given = view.state === 'given';
+  const agreed = (st) => (given ? !!view.answers[st.key] : !!answers[st.key]);
+  const ready = required.every(st => answers[st.key]) && name.trim().length >= (view.typed_name_min || 2);
+  const formDate = new Date(form.date + 'T00:00:00').toLocaleDateString([], { day: 'numeric', month: 'long', year: 'numeric' });
+  const submit = async () => {
+    if (busy || !ready) return;
+    setBusy(true); setError(null);
+    try { await onGive(answers, name); window.scrollTo(0, 0); }
+    catch (e) { setError(e.message); }
+    setBusy(false);
+  };
+  return (
+    <div style={text}>
+      <p style={{ color: 'var(--text)', fontWeight: 600, marginBottom: 4 }}>{form.title}</p>
+      <p style={{ color: 'var(--text-muted)', fontSize: fs(11), marginBottom: 14 }}>Version {form.version}, {formDate}</p>
+      {given && (
+        <p role="status" style={{ marginBottom: 14, padding: '10px 12px', borderRadius: 6, color: 'var(--text)',
+                                  background: 'var(--commit-bg)', border: '1px solid var(--commit-border)' }}>
+          Thank you. Your consent form was recorded on {new Date(view.given_at_utc).toLocaleString([], { dateStyle: 'long', timeStyle: 'short' })}.
+          {copyNote || 'This is your copy: you can print it, and your link will keep showing it.'}
+        </p>
+      )}
+      {!given && form.introduction && <p style={{ marginBottom: 14 }}>{form.introduction}</p>}
+      {form.sections.map((sec, i) => (
+        <div key={i} style={{ marginBottom: 16 }}>
+          {sec.heading && <p style={{ color: 'var(--text)', fontWeight: 600, marginBottom: 6 }}>{sec.heading}</p>}
+          {sec.text && <p style={{ marginBottom: 8 }}>{sec.text}</p>}
+          {sec.statements.map(st => (
+            <label key={st.key} style={{ display: 'flex', gap: 10, alignItems: 'flex-start', marginBottom: 8,
+                                         cursor: given ? 'default' : 'pointer' }}>
+              {given
+                ? <span aria-hidden="true" style={{ minWidth: 18, color: agreed(st) ? 'var(--commit)' : 'var(--text-muted)' }}>{agreed(st) ? '✓' : '—'}</span>
+                : <input type="checkbox" checked={!!answers[st.key]} style={{ marginTop: 5 }}
+                         onChange={e => setAnswers(a => ({ ...a, [st.key]: e.target.checked }))} />}
+              <span style={{ color: agreed(st) || !given ? 'var(--text)' : 'var(--text-muted)' }}>
+                {st.number}. {st.text}
+                {given && !agreed(st) && <span style={{ fontStyle: 'italic' }}> — not agreed</span>}
+              </span>
+            </label>
+          ))}
+          {sec.note && <p style={{ marginTop: 6 }}>{sec.note}</p>}
+        </div>
+      ))}
+      {given ? (
+        <div style={{ borderTop: '1px solid var(--border)', paddingTop: 12 }}>
+          <p>Name typed in place of a signature: <b style={{ color: 'var(--text)' }}>{view.typed_name}</b></p>
+          {view.researcher && (
+            <p style={{ marginTop: 10 }}>
+              <span style={{ color: 'var(--text-muted)' }}>Researcher's statement. </span>{view.researcher.statement}
+              {' — '}<b style={{ color: 'var(--text)' }}>{view.researcher.name}</b>, {new Date(view.researcher.at_utc).toLocaleDateString([], { dateStyle: 'long' })}
+            </p>
+          )}
+          <button onClick={() => window.print()} style={{ ...authLinkStyle, fontSize: fs(11), marginTop: 12 }}>print this page</button>
+        </div>
+      ) : (
+        <div style={{ borderTop: '1px solid var(--border)', paddingTop: 12 }}>
+          <label htmlFor="consent-typed-name" style={{ display: 'block', marginBottom: 6, color: 'var(--text)' }}>
+            Your full name — typing it here stands for your signature
+          </label>
+          <input id="consent-typed-name" value={name} onChange={e => setName(e.target.value)} maxLength={view.typed_name_max || 200}
+                 autoComplete="name"
+                 style={{ width: '100%', boxSizing: 'border-box', padding: '10px 12px', background: 'var(--surface)',
+                          border: '1px solid var(--border)', borderRadius: 6, color: 'var(--text)',
+                          fontSize: fs(14), fontFamily: 'var(--sans)', outline: 'none' }} />
+          <p style={{ color: 'var(--text-muted)', fontSize: fs(11), margin: '6px 0 12px' }}>
+            Date: {new Date().toLocaleDateString([], { day: 'numeric', month: 'long', year: 'numeric' })}
+          </p>
+          {!required.every(st => answers[st.key]) && (
+            <p style={{ color: 'var(--text-muted)', fontSize: fs(11), marginBottom: 10 }}>
+              The statements marked as required must each be ticked before you can take part.
+              If there is one you do not agree with, you cannot take part — please ask the study team anything you are unsure of.
+            </p>
+          )}
+          <button onClick={submit} disabled={busy || !ready} style={{
+            width: '100%', padding: '12px 16px', background: 'var(--accent)', border: 'none', borderRadius: 6,
+            color: '#111', fontSize: fs(12), letterSpacing: 1, fontWeight: 500,
+            cursor: busy || !ready ? 'default' : 'pointer', opacity: busy || !ready ? 0.5 : 1,
+          }}>{busy ? '…' : 'GIVE MY CONSENT'}</button>
+          {error && <StudyError fs={fs} message={error} />}
+        </div>
+      )}
+      {form.contact && <p style={{ marginTop: 16, color: 'var(--text-muted)', fontSize: fs(11) }}>{form.contact}</p>}
+    </div>
+  );
+}
+
+// A consent link on its own (`/?consent=<token>`): the form and nothing
+// else. Kept for links already sent; what is sent now is the
+// participant's page, below.
+function ConsentPage({ token }) {
+  const fs = afs;
+  const [view, setView] = useState(null);
+  const url = `/api/consent/${encodeURIComponent(token)}`;
+  useEffect(() => { api(url).then(setView).catch(() => setView({ state: 'unknown' })); }, [token]);
   const text = { color: 'var(--text-dim)', fontFamily: 'var(--sans)', fontSize: fs(13), lineHeight: 1.7 };
   if (!view) return <StudyShell fs={fs} title="Consent form"><p style={text}>…</p></StudyShell>;
   if (view.state !== 'open' && view.state !== 'given') {
@@ -1180,94 +1272,268 @@ function ConsentPage({ token }) {
       </StudyShell>
     );
   }
-  const form = view.form;
-  const all = form.sections.flatMap(sec => sec.statements);
-  const required = all.filter(st => st.required);
-  const given = view.state === 'given';
-  const agreed = (st) => (given ? !!view.answers[st.key] : !!answers[st.key]);
-  const ready = required.every(st => answers[st.key]) && name.trim().length >= (view.typed_name_min || 2);
-  const formDate = new Date(form.date + 'T00:00:00').toLocaleDateString([], { day: 'numeric', month: 'long', year: 'numeric' });
-  const submit = async () => {
-    if (busy || !ready) return;
-    setBusy(true); setError(null);
+  return (
+    <StudyShell fs={fs} title="Consent form">
+      <ConsentFormBody fs={fs} view={view} onGive={async (answers, typed_name) => {
+        setView(await api(url, { method: 'POST', body: JSON.stringify({ answers, typed_name }) }));
+      }} />
+    </StudyShell>
+  );
+}
+
+// A participant's review of their own material before anything of
+// theirs is released (material_review.py): each item — a text, a
+// session's exchanges with the model, the record of claims and tensions —
+// can be withheld whole, and any passage of it marked for removal by
+// clicking it. Saved as often as they like until the 14 days are over.
+function MaterialReview({ fs, token }) {
+  const [view, setView] = useState(null);
+  const [withheld, setWithheld] = useState([]);
+  const [removed, setRemoved] = useState({});
+  const [dirty, setDirty] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [note, setNote] = useState(null);
+  const [error, setError] = useState(null);
+  const url = `/api/participant/${encodeURIComponent(token)}/material`;
+  const take = (v) => { setView(v); setWithheld(v.withheld || []); setRemoved(v.removed || {}); setDirty(false); };
+  useEffect(() => { api(url).then(take).catch(e => setError(e.message)); }, [token]);
+  const text = { color: 'var(--text-dim)', fontFamily: 'var(--sans)', fontSize: fs(13), lineHeight: 1.7 };
+  if (error && !view) return <StudyError fs={fs} message={error} />;
+  if (!view) return <p style={text}>…</p>;
+  const open = view.state === 'open';
+  const day = (v) => new Date(v).toLocaleDateString([], { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
+  const isRemoved = (key, i) => (removed[key] || []).includes(i);
+  const toggleUnit = (key, i) => {
+    if (!open || withheld.includes(key)) return;
+    setRemoved(r => {
+      const cur = r[key] || [];
+      return { ...r, [key]: cur.includes(i) ? cur.filter(x => x !== i) : [...cur, i] };
+    });
+    setDirty(true); setNote(null);
+  };
+  const toggleItem = (key) => {
+    if (!open) return;
+    setWithheld(w => (w.includes(key) ? w.filter(k => k !== key) : [...w, key]));
+    setDirty(true); setNote(null);
+  };
+  const save = async (finished) => {
+    if (busy) return;
+    setBusy(true); setError(null); setNote(null);
     try {
-      setView(await api(url, { method: 'POST', body: JSON.stringify({ answers, typed_name: name }) }));
-      window.scrollTo(0, 0);
+      take(await api(url, { method: 'POST', body: JSON.stringify({ withheld, removed, finished }) }));
+      setNote(finished ? 'Saved. Thank you — your material will be released as shown here.' : 'Saved. You can come back and change this until the date above.');
     } catch (e) { setError(e.message); }
     setBusy(false);
   };
+  const btn = (primary) => ({ padding: '9px 16px', borderRadius: 6, fontSize: fs(11), letterSpacing: 1, fontWeight: 500, cursor: busy ? 'default' : 'pointer',
+                              background: primary ? 'var(--accent)' : 'none', color: primary ? '#111' : 'var(--text-dim)',
+                              border: primary ? 'none' : '1px solid var(--border)', opacity: busy ? 0.5 : 1 });
   return (
-    <StudyShell fs={fs} title="Consent form">
-      <div style={text}>
-        <p style={{ color: 'var(--text)', fontWeight: 600, marginBottom: 4 }}>{form.title}</p>
-        <p style={{ color: 'var(--text-muted)', fontSize: fs(11), marginBottom: 14 }}>Version {form.version}, {formDate}</p>
-        {given && (
-          <p role="status" style={{ marginBottom: 14, padding: '10px 12px', borderRadius: 6, color: 'var(--text)',
-                                    background: 'var(--commit-bg)', border: '1px solid var(--commit-border)' }}>
-            Thank you. Your consent form was recorded on {new Date(view.given_at_utc).toLocaleString([], { dateStyle: 'long', timeStyle: 'short' })}.
-            This page is your copy: you can print it, and this link will keep showing it.
-          </p>
-        )}
-        {!given && form.introduction && <p style={{ marginBottom: 14 }}>{form.introduction}</p>}
-        {form.sections.map((sec, i) => (
-          <div key={i} style={{ marginBottom: 16 }}>
-            {sec.heading && <p style={{ color: 'var(--text)', fontWeight: 600, marginBottom: 6 }}>{sec.heading}</p>}
-            {sec.text && <p style={{ marginBottom: 8 }}>{sec.text}</p>}
-            {sec.statements.map(st => (
-              <label key={st.key} style={{ display: 'flex', gap: 10, alignItems: 'flex-start', marginBottom: 8,
-                                           cursor: given ? 'default' : 'pointer' }}>
-                {given
-                  ? <span aria-hidden="true" style={{ minWidth: 18, color: agreed(st) ? 'var(--commit)' : 'var(--text-muted)' }}>{agreed(st) ? '✓' : '—'}</span>
-                  : <input type="checkbox" checked={!!answers[st.key]} style={{ marginTop: 5 }}
-                           onChange={e => setAnswers(a => ({ ...a, [st.key]: e.target.checked }))} />}
-                <span style={{ color: agreed(st) || !given ? 'var(--text)' : 'var(--text-muted)' }}>
-                  {st.number}. {st.text}
-                  {given && !agreed(st) && <span style={{ fontStyle: 'italic' }}> — not agreed</span>}
-                </span>
+    <div style={text}>
+      <p style={{ marginBottom: 8 }}>
+        You agreed on the consent form that your texts, your exchanges with the language model and the record of your claims
+        and tensions may be published openly, under a code and never with your name. <b style={{ color: 'var(--text)' }}>Before
+        anything is released, it is yours to look over.</b>
+      </p>
+      {open ? (
+        <p style={{ marginBottom: 12 }}>
+          Until <b style={{ color: 'var(--text)' }}>{day(view.closes_at_utc)}</b> you can <b style={{ color: 'var(--text)' }}>withhold
+          any item entirely</b> (tick its box) or <b style={{ color: 'var(--text)' }}>remove passages</b> (click a sentence to
+          strike it out; click again to put it back). What you strike out is replaced by “{view.removed_mark}”. Nothing is
+          released before that date unless you tell us you have finished.
+        </p>
+      ) : (
+        <p style={{ marginBottom: 12 }}>
+          The {view.window_days} days for changes ended on {day(view.closes_at_utc)}. This is what may be released. If something
+          still has to come out, write to the study team as soon as you can: once data are published they cannot be recalled.
+        </p>
+      )}
+      {view.items.map(item => {
+        const out = withheld.includes(item.key);
+        const groups = [];
+        item.units.forEach((u, i) => {
+          if (!groups.length || groups[groups.length - 1].name !== u.group) groups.push({ name: u.group, units: [] });
+          groups[groups.length - 1].units.push({ ...u, i });
+        });
+        return (
+          <div key={item.key} style={{ marginBottom: 18, borderTop: '1px solid var(--border)', paddingTop: 12 }}>
+            <div style={{ display: 'flex', gap: 12, alignItems: 'baseline', flexWrap: 'wrap', marginBottom: 8 }}>
+              <span style={{ color: 'var(--text)', fontWeight: 600 }}>{item.title}</span>
+              <label style={{ display: 'flex', gap: 6, alignItems: 'center', cursor: open ? 'pointer' : 'default', fontSize: fs(12) }}>
+                <input type="checkbox" checked={out} disabled={!open} onChange={() => toggleItem(item.key)} />
+                withhold this item entirely
               </label>
-            ))}
-            {sec.note && <p style={{ marginTop: 6 }}>{sec.note}</p>}
+            </div>
+            {out ? (
+              <p style={{ color: 'var(--text-muted)', fontStyle: 'italic' }}>Withheld: none of this item will be released.</p>
+            ) : (
+              <div style={{ padding: '12px 14px', borderRadius: 6, background: 'var(--surface)', border: '1px solid var(--border)' }}>
+                {groups.map((g, gi) => (
+                  <div key={gi} style={{ marginBottom: g.name ? 10 : 0 }}>
+                    {g.name && <div style={{ fontSize: fs(10), letterSpacing: 1, color: 'var(--text-muted)', textTransform: 'uppercase', marginBottom: 2 }}>{g.name}</div>}
+                    <div style={{ whiteSpace: 'pre-wrap', color: 'var(--text)' }}>
+                      {g.units.map(u => (
+                        <span key={u.i} role="button" aria-pressed={isRemoved(item.key, u.i)}
+                              title={open ? (isRemoved(item.key, u.i) ? 'Removed — click to put it back' : 'Click to remove this passage') : undefined}
+                              onClick={() => toggleUnit(item.key, u.i)}
+                              style={{ cursor: open ? 'pointer' : 'default', borderRadius: 3,
+                                       display: item.kind === 'record' ? 'block' : 'inline',
+                                       ...(isRemoved(item.key, u.i)
+                                         ? { textDecoration: 'line-through', color: 'var(--deny)', background: '#ef444418' } : {}) }}>
+                          {u.text}
+                        </span>
+                      ))}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        );
+      })}
+      {view.items.length === 0 && <p>There is nothing here to review.</p>}
+      {open && view.items.length > 0 && (
+        <div style={{ position: 'sticky', bottom: 0, background: 'var(--bg)', padding: '12px 0', borderTop: '1px solid var(--border)',
+                      display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap' }}>
+          <button onClick={() => save(false)} disabled={busy || !dirty} style={{ ...btn(true), opacity: busy || !dirty ? 0.5 : 1 }}>SAVE MY CHOICES</button>
+          <button onClick={() => { if (confirm('Tell the study team you have finished?\n\nYour material may then be released as it is shown here, without waiting for the 14 days. You can still change this until they are over.')) save(true); }}
+                  disabled={busy} style={btn(false)}>{view.finished && !dirty ? 'FINISHED ✓' : 'I HAVE FINISHED — RELEASE AS SHOWN'}</button>
+          <span style={{ fontSize: fs(11), color: 'var(--text-muted)' }}>
+            {withheld.length} item{withheld.length === 1 ? '' : 's'} withheld · {Object.entries(removed).filter(([k]) => !withheld.includes(k)).reduce((n, [, v]) => n + v.length, 0)} passages removed
+            {dirty ? ' · not saved yet' : view.saved_at_utc ? ' · saved' : ''}
+          </span>
+        </div>
+      )}
+      {note && <p role="status" style={{ color: 'var(--commit)', marginTop: 6 }}>{note}</p>}
+      {error && <StudyError fs={fs} message={error} />}
+    </div>
+  );
+}
+
+// A participant's own page (participant_page.py), behind the one link
+// they are sent: the consent form (or their copy of it), then each
+// session — by number only, never its topic — with a button when it is
+// open and the reason when it is not. No account, no session.
+function ParticipantPage({ token }) {
+  const fs = afs;
+  const [view, setView] = useState(null);
+  const [showCopy, setShowCopy] = useState(false);
+  const [showMaterial, setShowMaterial] = useState(false);
+  const url = `/api/participant/${encodeURIComponent(token)}`;
+  const load = () => api(url).then(setView).catch(() => setView({ state: 'unknown' }));
+  useEffect(() => {
+    load();
+    // Coming back to the tab after a session: show where things stand now.
+    window.addEventListener('focus', load);
+    return () => window.removeEventListener('focus', load);
+  }, [token]);
+  const text = { color: 'var(--text-dim)', fontFamily: 'var(--sans)', fontSize: fs(13), lineHeight: 1.7 };
+  if (!view) return <StudyShell fs={fs} title="Your study page"><p style={text}>…</p></StudyShell>;
+  if (view.state === 'unknown') {
+    return (
+      <StudyShell fs={fs} title="Your study page">
+        <p style={text}>This link isn't valid. Please check that you copied all of it, or contact the study team.</p>
+      </StudyShell>
+    );
+  }
+  if (view.withdrawn) {
+    return (
+      <StudyShell fs={fs} title="Your study page">
+        <p style={text}>
+          You have withdrawn from this study. Thank you for the time you gave it.{' '}
+          {view.withdrawn.data === 'erased'
+            ? 'As you asked, what you contributed has been deleted from the study’s server.'
+            : 'What you had contributed so far has been kept, as agreed. If you would like it deleted, write to the study team: you can ask at any time before the study’s data are published.'}
+        </p>
+        <p style={{ ...text, marginTop: 10 }}>If this is not right, please write to the study team.</p>
+      </StudyShell>
+    );
+  }
+  const c = view.consent;
+  const start = (s) => { window.location.href = `/?study=${encodeURIComponent(s.start)}`; };
+  const opensAt = (s) => new Date(s.opens_at).toLocaleString([], {
+    weekday: 'long', day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit', timeZoneName: 'short' });
+  const why = (s) => ({
+    not_scheduled: 'Not scheduled yet — the study team will arrange a time with you.',
+    needs_consent: 'Opens once you have completed the consent form above.',
+    done: 'Completed ✓',
+    unavailable: 'Not available — please contact the study team.',
+    waiting: s.reason === 'too_soon' ? `Opens ${opensAt(s)} — the two sessions are kept apart.`
+      : s.reason === 'first_still_open' ? 'Opens once session 1 is finished.'
+      : 'Opens after session 1.',
+  }[s.state]);
+  const bigBtn = { padding: '10px 18px', background: 'var(--accent)', border: 'none', borderRadius: 6, color: '#111',
+                   fontSize: fs(12), letterSpacing: 1, fontWeight: 500, cursor: 'pointer' };
+  const sectionHead = { color: 'var(--text)', fontWeight: 600, margin: '18px 0 8px', fontSize: fs(14) };
+  return (
+    <StudyShell fs={fs} title="Your study page">
+      <div style={text}>
+        <p style={{ marginBottom: 4 }}>
+          This page is yours for the whole study. <b style={{ color: 'var(--text)' }}>Keep the link</b>: everything you
+          need to do is here, and it always shows where things stand.
+        </p>
+
+        {c.state !== 'not_required' && <p style={sectionHead}>Consent form</p>}
+        {c.state === 'unavailable' && <p>The consent form is not available at the moment. Please contact the study team.</p>}
+        {c.state === 'open' && (
+          <ConsentFormBody fs={fs} view={c} onGive={async (answers, typed_name) => {
+            setView(await api(`${url}/consent`, { method: 'POST', body: JSON.stringify({ answers, typed_name }) }));
+          }} />
+        )}
+        {c.state === 'given' && (
+          <div>
+            <p>
+              <span style={{ color: 'var(--commit)' }}>Completed ✓</span>{' '}
+              on {new Date(c.given_at_utc).toLocaleDateString([], { dateStyle: 'long' })}.{' '}
+              <button onClick={() => setShowCopy(v => !v)} style={{ ...authLinkStyle, fontSize: fs(12) }}>
+                {showCopy ? 'hide your copy' : 'show your copy'}
+              </button>
+            </p>
+            {showCopy && <div style={{ marginTop: 10 }}><ConsentFormBody fs={fs} view={c} onGive={async () => {}} /></div>}
+          </div>
+        )}
+
+        <p style={sectionHead}>Your sessions</p>
+        {view.sessions.map(s => (
+          <div key={s.period} style={{ display: 'flex', gap: 14, alignItems: 'center', padding: '10px 0',
+                                       borderTop: '1px solid var(--border)' }}>
+            <span style={{ color: 'var(--text)', minWidth: 86 }}>Session {s.period}</span>
+            {s.state === 'ready' && <button onClick={() => start(s)} style={bigBtn}>START SESSION {s.period}</button>}
+            {s.state === 'in_progress' && <button onClick={() => start(s)} style={bigBtn}>CONTINUE SESSION {s.period}</button>}
+            {s.state !== 'ready' && s.state !== 'in_progress' && (
+              <span style={{ color: s.state === 'done' ? 'var(--commit)' : 'var(--text-dim)' }}>{why(s)}</span>
+            )}
           </div>
         ))}
-        {given ? (
-          <div style={{ borderTop: '1px solid var(--border)', paddingTop: 12 }}>
-            <p>Name typed in place of a signature: <b style={{ color: 'var(--text)' }}>{view.typed_name}</b></p>
-            {view.researcher && (
-              <p style={{ marginTop: 10 }}>
-                <span style={{ color: 'var(--text-muted)' }}>Researcher's statement. </span>{view.researcher.statement}
-                {' — '}<b style={{ color: 'var(--text)' }}>{view.researcher.name}</b>, {new Date(view.researcher.at_utc).toLocaleDateString([], { dateStyle: 'long' })}
-              </p>
+        {view.sessions.some(s => s.state === 'ready') && (
+          <p style={{ marginTop: 10, color: 'var(--text-muted)', fontSize: fs(11) }}>
+            Start a session at the time you agreed with the study team, when they are on the call with you.
+            If you close the window during a session, this page brings you back to where you were.
+          </p>
+        )}
+        {view.all_done && (
+          <p style={{ marginTop: 14, color: 'var(--text)' }}>Thank you — both of your sessions are complete.</p>
+        )}
+        {view.material && (view.material.state === 'open' || view.material.state === 'closed') && (
+          <div>
+            <p style={sectionHead}>Your material, before anything is released</p>
+            {!showMaterial ? (
+              <div>
+                <p style={{ marginBottom: 10 }}>
+                  {view.material.state === 'open'
+                    ? <span>Your texts and your exchanges with the language model are here for you to look over. You have until{' '}
+                        <b style={{ color: 'var(--text)' }}>{new Date(view.material.closes_at_utc).toLocaleDateString([], { day: 'numeric', month: 'long', year: 'numeric' })}</b>{' '}
+                        to withhold any of it or remove passages; nothing is released before then unless you say you have finished.</span>
+                    : 'The time for changes has ended. You can still read what may be released.'}
+                  {view.material.saved_at_utc && ` So far: ${view.material.items_withheld} item${view.material.items_withheld === 1 ? '' : 's'} withheld, ${view.material.passages_removed} passages removed${view.material.finished ? ' — and you have said you are finished' : ''}.`}
+                </p>
+                <button onClick={() => setShowMaterial(true)} style={bigBtn}>LOOK OVER YOUR MATERIAL</button>
+              </div>
+            ) : (
+              <MaterialReview fs={fs} token={token} />
             )}
-            <button onClick={() => window.print()} style={{ ...authLinkStyle, fontSize: fs(11), marginTop: 12 }}>print this page</button>
-          </div>
-        ) : (
-          <div style={{ borderTop: '1px solid var(--border)', paddingTop: 12 }}>
-            <label htmlFor="consent-typed-name" style={{ display: 'block', marginBottom: 6, color: 'var(--text)' }}>
-              Your full name — typing it here stands for your signature
-            </label>
-            <input id="consent-typed-name" value={name} onChange={e => setName(e.target.value)} maxLength={view.typed_name_max || 200}
-                   autoComplete="name"
-                   style={{ width: '100%', boxSizing: 'border-box', padding: '10px 12px', background: 'var(--surface)',
-                            border: '1px solid var(--border)', borderRadius: 6, color: 'var(--text)',
-                            fontSize: fs(14), fontFamily: 'var(--sans)', outline: 'none' }} />
-            <p style={{ color: 'var(--text-muted)', fontSize: fs(11), margin: '6px 0 12px' }}>
-              Date: {new Date().toLocaleDateString([], { day: 'numeric', month: 'long', year: 'numeric' })}
-            </p>
-            {!required.every(st => answers[st.key]) && (
-              <p style={{ color: 'var(--text-muted)', fontSize: fs(11), marginBottom: 10 }}>
-                The statements marked as required must each be ticked before you can take part.
-                If there is one you do not agree with, you cannot take part — please ask the study team anything you are unsure of.
-              </p>
-            )}
-            <button onClick={submit} disabled={busy || !ready} style={{
-              width: '100%', padding: '12px 16px', background: 'var(--accent)', border: 'none', borderRadius: 6,
-              color: '#111', fontSize: fs(12), letterSpacing: 1, fontWeight: 500,
-              cursor: busy || !ready ? 'default' : 'pointer', opacity: busy || !ready ? 0.5 : 1,
-            }}>{busy ? '…' : 'GIVE MY CONSENT'}</button>
-            {error && <StudyError fs={fs} message={error} />}
           </div>
         )}
-        {form.contact && <p style={{ marginTop: 16, color: 'var(--text-muted)', fontSize: fs(11) }}>{form.contact}</p>}
       </div>
     </StudyShell>
   );
@@ -1282,6 +1548,7 @@ function AuthGate() {
   const [studyError, setStudyError] = useState(null);
   const [resetToken, setResetToken] = useState(null);
   const [consentToken, setConsentToken] = useState(null);
+  const [pageToken, setPageToken] = useState(null);
 
   // On mount: check the URL for a study token (?study=) or invite
   // token (?token=), then fall back to an existing session.
@@ -1299,6 +1566,15 @@ function AuthGate() {
       if (consentTok) {
         setConsentToken(consentTok);
         setPhase('consent');
+        return;
+      }
+      // A participant's own page (participant_page.py): the one link they
+      // are sent. Like the consent link it needs no account and stays in
+      // the address bar; whatever cookie this browser holds is ignored.
+      const pageTok = url.searchParams.get('p');
+      if (pageTok) {
+        setPageToken(pageTok);
+        setPhase('page');
         return;
       }
       // A password-reset link always shows the reset form (even if a
@@ -1433,6 +1709,9 @@ function AuthGate() {
   }
   if (phase === 'consent') {
     return <ConsentPage token={consentToken} />;
+  }
+  if (phase === 'page') {
+    return <ParticipantPage token={pageToken} />;
   }
   if (phase === 'study-error') {
     return (
@@ -2270,9 +2549,10 @@ function App() {
       return (
         <StudyShell fs={fs} title="No active session" footer={<StudySignOut fs={fs} logout={logout} />}>
           <p style={{ color: 'var(--text-dim)', fontFamily: 'var(--sans)', fontSize: fs(13), lineHeight: 1.8, marginBottom: 12 }}>
-            You don't have an active study session. If you arrived here from a
-            study link, the session may have ended — please contact the
-            researcher who sent you the link.
+            You don't have an active study session. If the study team sent you
+            a personal link, open it again: your study page shows where things
+            stand and what comes next. Otherwise the session may have ended —
+            please contact the researcher who sent you the link.
           </p>
           <p style={{ color: 'var(--text-muted)', fontFamily: 'var(--sans)', fontSize: fs(12), lineHeight: 1.8 }}>
             If you have an Elenchus account and opened a study link in this
@@ -2356,9 +2636,20 @@ function App() {
                     footer={<StudySignOut fs={fs} logout={logout} />}>
           <p style={{ color: 'var(--text-dim)', fontFamily: 'var(--sans)', fontSize: fs(13), lineHeight: 1.8 }}>
             {sState === 'complete'
-              ? 'Your session is complete and everything has been recorded. You can close this window, or sign out below.'
+              ? (studySession.participant_page_token
+                  ? (studySession.material_review
+                      ? 'Your session is complete and everything has been recorded. Your study page now has your own material — your texts and your exchanges with the language model — for you to look over before anything is released: you have 14 days to withhold any of it or remove passages.'
+                      : 'Your session is complete and everything has been recorded. Your study page shows what comes next; you can also simply close this window.')
+                  : 'Your session is complete and everything has been recorded. You can close this window, or sign out below.')
               : 'This session has ended. Please contact the researcher if you have questions.'}
           </p>
+          {studySession.participant_page_token && (
+            <button onClick={() => { window.location.href = `/?p=${encodeURIComponent(studySession.participant_page_token)}`; }} style={{
+              width: '100%', padding: '12px 16px', marginTop: 14,
+              background: 'var(--accent)', border: 'none', borderRadius: 6,
+              color: '#111', fontSize: fs(12), letterSpacing: 1, fontWeight: 500, cursor: 'pointer',
+            }}>RETURN TO YOUR STUDY PAGE</button>
+          )}
         </StudyShell>
       );
     }
@@ -3675,12 +3966,20 @@ function StudyConsentPanel({ fs, studyId, card, heading, smallBtn, version, onCh
   const upload = async () => {
     if (busy) return;
     if (!file) { setError('Choose the consent form: a JSON file.'); return; }
-    if (info.form
-        ? !confirm('Replace this study’s consent form?\n\nPeople who have already consented keep the version they agreed to. Anyone who completes the form from now on gets the new one.')
-        : !confirm('Upload this consent form?\n\nFrom now on this study will not schedule or open a participant’s first session until they have completed it.')) return;
+    // The file says whose form it is: the participants' unless it has
+    // "audience": "judge".
+    const content = await file.text();
+    let forJudges = false;
+    try { forJudges = JSON.parse(content).audience === 'judge'; } catch (e) { /* the server says what is wrong */ }
+    if (forJudges
+        ? (info.judge_form
+            ? !confirm('Replace this study’s consent form for JUDGES?\n\nJudges who have already consented keep the version they agreed to. A judge who completes the form from now on gets the new one.')
+            : !confirm('Upload this consent form for JUDGES?\n\nFrom now on a judge’s pairs in this study stay shut until they have completed it. It is the first thing in their queue: there is nothing to send.'))
+        : (info.form
+            ? !confirm('Replace this study’s consent form?\n\nPeople who have already consented keep the version they agreed to. Anyone who completes the form from now on gets the new one.')
+            : !confirm('Upload this consent form?\n\nFrom now on this study will not schedule or open a participant’s first session until they have completed it.'))) return;
     setBusy(true); setError(null);
     try {
-      const content = await file.text();
       setInfo(await api(`${base}/form`, { method: 'POST', body: JSON.stringify({ content }) }));
       setFile(null);
       onChanged && onChanged();
@@ -3689,6 +3988,7 @@ function StudyConsentPanel({ fs, studyId, card, heading, smallBtn, version, onCh
   };
   if (!info) return null;
   const f = info.form;
+  const jf = info.judge_form;
   const when = (v) => (v ? new Date(v).toLocaleString([], { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) : '');
   return (
     <div style={card}>
@@ -3716,6 +4016,85 @@ function StudyConsentPanel({ fs, studyId, card, heading, smallBtn, version, onCh
           {f ? 'REPLACE THE CONSENT FORM' : 'UPLOAD THE CONSENT FORM'}
         </button>
       </div>
+      <div style={{ marginTop: 8, fontFamily: 'var(--sans)', fontSize: fs(11), color: 'var(--text-dim)' }}>
+        <span style={{ fontFamily: 'var(--mono)', fontSize: fs(9), letterSpacing: 1, color: 'var(--text-muted)', marginRight: 8 }}>JUDGES</span>
+        {jf ? (
+          <span>
+            Version <b style={{ color: 'var(--text)' }}>{jf.version}</b> of {jf.date} · {jf.statements} statements, {jf.required} of them required
+            · <span style={{ fontFamily: 'var(--mono)' }} title={jf.sha256}>{jf.sha256.slice(0, 12)}…</span>
+            · uploaded by {jf.uploaded_by}, {when(jf.uploaded_at_utc)}
+            {' · '}<b style={{ color: jf.given === jf.judges ? 'var(--commit)' : 'var(--tension)' }}>{jf.given} of {jf.judges}</b> judges with pairs have given consent
+            {' — '}each judge completes it in their own queue, before their first pair
+          </span>
+        ) : (
+          <span style={{ color: 'var(--text-muted)' }}>
+            No consent form for judges: judging is not gated on consent. It is uploaded with the same button —
+            its file says <span style={{ fontFamily: 'var(--mono)' }}>"audience": "judge"</span>.
+          </span>
+        )}
+      </div>
+      {error && <div style={{ color: 'var(--deny)', fontSize: fs(11), fontFamily: 'var(--sans)', marginTop: 8 }}>{error}</div>}
+    </div>
+  );
+}
+
+// The open release (open_release.py): what of a study may be published.
+// Administrators only. It says what a release built now would hold —
+// whose material is ready, whose review is still open — before it is
+// built, so an early one is never mistaken for a complete one.
+function OpenReleasePanel({ fs, studyId, card, heading, smallBtn, version }) {
+  const [info, setInfo] = useState(null);
+  const [busy, setBusy] = useState(false);
+  const [note, setNote] = useState(null);
+  const [error, setError] = useState(null);
+  const base = `/api/admin/study/${encodeURIComponent(studyId)}`;
+  const load = async () => { try { setInfo(await api(`${base}/release`)); } catch (e) { setError(e.message); } };
+  useEffect(() => { setInfo(null); setNote(null); setError(null); load(); }, [studyId]);
+  useEffect(() => { if (info) load(); }, [version]);   // the roster was read again: so is this
+  if (!info || info.participants === 0) return null;
+  const waiting = info.material_in_review.length + info.sessions_not_finished;
+  const build = async () => {
+    if (busy) return;
+    if (!confirm(
+      `Build the open release of ${studyId}?\n\n` +
+      `It will hold the panel's ratings and the questionnaire answers of all ${info.participants} participants under their codes, ` +
+      `and the texts, transcripts and records of ${info.material_released.length} of them — less what each withheld or removed.\n\n` +
+      (waiting > 0 ? `It will be PARTIAL: ${info.material_in_review.length} still have their 14 days running and ${info.sessions_not_finished} have not finished.\n\n` : '') +
+      'Building it publishes nothing: it makes the file you would deposit. Once data are published they cannot be recalled.')) return;
+    setBusy(true); setError(null); setNote(null);
+    try {
+      const r = await api(`${base}/release`, { method: 'POST' });
+      setNote(`Built ${r.name}: the material of ${r.material_released.length} participant${r.material_released.length === 1 ? '' : 's'}, ` +
+              `${r.items_withheld} item${r.items_withheld === 1 ? '' : 's'} withheld, ${r.passages_removed} passages removed` +
+              (r.items_left_out_for_mismatch.length ? ` — ${r.items_left_out_for_mismatch.length} item(s) LEFT OUT because they no longer match what was marked: tell the study lead` : '') + '.');
+      await load();
+    } catch (e) { setError(e.message); }
+    setBusy(false);
+  };
+  return (
+    <div style={{ ...card, padding: '12px 16px' }}>
+      <div style={heading}>OPEN RELEASE — what may be published</div>
+      <div style={{ fontFamily: 'var(--sans)', fontSize: fs(11), color: 'var(--text-dim)', lineHeight: 1.6 }}>
+        Ratings and questionnaire answers go in for all {info.participants} participants, under a code. Texts, transcripts and
+        records go in only for those who agreed and whose 14-day review is over:{' '}
+        <b style={{ color: 'var(--text)' }}>{info.material_released.length} ready</b>
+        {info.material_in_review.length > 0 && (
+          <span> · <b style={{ color: 'var(--tension)' }}>{info.material_in_review.length} still in review</b> (until{' '}
+            {new Date(info.material_in_review.map(p => p.until_utc).sort().slice(-1)[0]).toLocaleDateString([], { day: 'numeric', month: 'short' })})</span>
+        )}
+        {info.sessions_not_finished > 0 && <span> · {info.sessions_not_finished} not finished</span>}
+        {' '}· {info.did_not_agree} did not agree · {info.withdrew} withdrew.
+      </div>
+      <div style={{ display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap', marginTop: 8 }}>
+        <button onClick={build} disabled={busy} style={{ ...smallBtn, color: 'var(--accent)', opacity: busy ? 0.5 : 1 }}>
+          {busy ? 'BUILDING…' : waiting > 0 ? 'BUILD A PARTIAL RELEASE' : 'BUILD THE OPEN RELEASE'}
+        </button>
+        {info.releases.map(f => (
+          <a key={f.name} href={`${base}/releases/${encodeURIComponent(f.name)}`} download
+             style={{ color: 'var(--accent)', fontFamily: 'var(--mono)', fontSize: fs(10) }}>{f.name}</a>
+        ))}
+      </div>
+      {note && <div style={{ color: 'var(--commit)', fontSize: fs(11), fontFamily: 'var(--sans)', marginTop: 8 }}>{note}</div>}
       {error && <div style={{ color: 'var(--deny)', fontSize: fs(11), fontFamily: 'var(--sans)', marginTop: 8 }}>{error}</div>}
     </div>
   );
@@ -3784,7 +4163,7 @@ function ConsentDetail({ fs, detail, onStatement, onClose, busy, smallBtn }) {
 // drift_probe.py). What the session protocol has the administrator check
 // before a participant's first session: that the designated model is
 // active, and that the block's probe run was completed.
-function StudyModelPanel({ fs, studyId, card, heading, input, smallBtn, suggestedBlock, onProbe }) {
+function StudyModelPanel({ fs, studyId, card, heading, input, smallBtn, suggestedBlock, version, onProbe }) {
   const [model, setModel] = useState(null);
   const [probe, setProbe] = useState(null);
   const [draft, setDraft] = useState('');
@@ -3804,6 +4183,9 @@ function StudyModelPanel({ fs, studyId, card, heading, input, smallBtn, suggeste
   };
   useEffect(() => { setModel(null); setProbe(null); setDraft(''); setReason(''); setError(null); setOpenRun(null); load(); }, [studyId]);
   useEffect(() => { setBlock(String(suggestedBlock || 1)); }, [suggestedBlock, studyId]);
+  // The platform starts a block's probe run itself when a participant is
+  // scheduled or enrolled: read again whenever the roster has been.
+  useEffect(() => { if (model) load(); }, [version]);
   // While a run is under way, read it again every few seconds.
   const running = !!(probe && (probe.busy || probe.runs.some(r => r.status === 'running')));
   useEffect(() => {
@@ -3835,9 +4217,10 @@ function StudyModelPanel({ fs, studyId, card, heading, input, smallBtn, suggeste
     setFile(null);
     onProbe && onProbe();   // the roster now says which blocks are waiting for a run
   });
-  const run = (purpose) => act(async () => {
+  const run = (purpose, count) => act(async () => {
     const n = parseInt(block, 10);
-    await api(`${base}/probe/runs`, { method: 'POST', body: JSON.stringify({ purpose, block: purpose === 'block' ? (Number.isNaN(n) ? null : n) : null }) });
+    await api(`${base}/probe/runs`, { method: 'POST', body: JSON.stringify({
+      purpose, block: purpose === 'block' ? (Number.isNaN(n) ? null : n) : null, count: count || 1 }) });
   });
   const showRun = async (id) => {
     if (openRun && openRun.run.id === id) { setOpenRun(null); return; }
@@ -3934,10 +4317,18 @@ function StudyModelPanel({ fs, studyId, card, heading, input, smallBtn, suggeste
       )}
       {set && (
         <div style={line}>
+{bl && !bl.ready && (
+            <button onClick={() => run('baseline', bl.planned - bl.runs)} disabled={busy || running}
+                    title="Makes the remaining baseline runs one after another. It stops if a run does not complete."
+                    style={{ ...smallBtn, color: 'var(--accent)', opacity: busy || running ? 0.5 : 1 }}>
+              RUN THE BASELINE ({bl.planned - bl.runs} RUN{bl.planned - bl.runs === 1 ? '' : 'S'})
+            </button>
+          )}
           <button onClick={() => run('baseline')} disabled={busy || running} style={{ ...smallBtn, opacity: busy || running ? 0.5 : 1 }}>RUN A BASELINE RUN</button>
           <span>·</span>
           <button onClick={() => run('block')} disabled={busy || running}
-                  style={{ ...smallBtn, color: 'var(--accent)', opacity: busy || running ? 0.5 : 1 }}>RUN BEFORE BLOCK</button>
+                  title="The platform makes a block's run itself when the block's first participant is scheduled or enrolled. This is for when that could not be done."
+                  style={{ ...smallBtn, opacity: busy || running ? 0.5 : 1 }}>RUN BEFORE BLOCK</button>
           <input value={block} onChange={e => setBlock(e.target.value.replace(/[^0-9]/g, ''))} inputMode="numeric"
                  title="The allocation block the run is for: participants 1–4 are block 1, 5–8 block 2, and so on"
                  style={{ ...input, width: 48 }} />
@@ -4046,6 +4437,34 @@ function AdminEnrolmentPanel({ fs, onChanged }) {
   const isAdmin = !!(me && me.kind === 'admin');
   const localToday = () => new Date().toLocaleDateString('en-CA');   // YYYY-MM-DD, the interviewer's own date
   const [interviews, setInterviews] = useState(null);
+  // Withdrawals (withdrawal.py): someone stops — their data kept — or
+  // asks for it to be erased, which only an administrator does.
+  const [wdFor, setWdFor] = useState(null);
+  const [wd, setWd] = useState({ data: 'kept', asked_on: '', note: '', confirm: '' });
+  const [wdLog, setWdLog] = useState(null);
+  const loadWithdrawals = async (sid) => {
+    if (!sid) { setWdLog(null); return; }
+    try { setWdLog(await api(`/api/admin/study/${encodeURIComponent(sid)}/withdrawals`)); }
+    catch (e) { setWdLog(null); }
+  };
+  useEffect(() => { loadWithdrawals(studyId); }, [studyId]);
+  const openWithdraw = (pt) => {
+    setWd({ data: pt.withdrawn ? 'erased' : 'kept', asked_on: localToday(), note: '', confirm: '' });
+    setWdFor(wdFor === pt.id ? null : pt.id);
+  };
+  const withdraw = async (pt) => {
+    if (busy) return;
+    setBusy(true); setError(null);
+    try {
+      await api(`/api/admin/study/${encodeURIComponent(studyId)}/participants/${pt.id}/withdraw`, {
+        method: 'POST', body: JSON.stringify(wd),
+      });
+      setWdFor(null);
+      await loadRoster(studyId); await loadWithdrawals(studyId);
+      onChanged && onChanged();
+    } catch (e) { setError(e.message); }
+    setBusy(false);
+  };
   const [upFor, setUpFor] = useState(null);
   const [up, setUp] = useState({ date: localToday(), file: null, deleted: false });
   const [confirmFor, setConfirmFor] = useState(null);
@@ -4181,9 +4600,22 @@ function AdminEnrolmentPanel({ fs, onChanged }) {
 
   const schedule = async (participantId) => {
     if (busy) return;
+    // If their consent form is waiting for the researcher's statement,
+    // scheduling offers to make it in the same act: one step, not two.
+    const pt = roster && roster.participants.find(x => x.id === participantId);
+    const c = pt && pt.consent;
+    let statement = false;
+    if (c && c.state === 'given' && c.researcher_statement_expected && !c.researcher) {
+      statement = confirm(
+        `Schedule session 1 for ${pt.participant_code} and make the researcher\u2019s statement on their consent form, under your name?\n\n` +
+        `\u201c${c.researcher_statement}\u201d\n\n` +
+        'OK — schedule, and make the statement.\nCancel — schedule only; the statement can be made later from their consent line.');
+    }
     setBusy(true); setError(null);
     try {
-      await api(`/api/admin/study/${encodeURIComponent(studyId)}/participants/${participantId}/schedule`, { method: 'POST' });
+      await api(`/api/admin/study/${encodeURIComponent(studyId)}/participants/${participantId}/schedule`, {
+        method: 'POST', body: JSON.stringify({ researcher_statement: statement }),
+      });
       await loadRoster(studyId);
     } catch (e) { setError(e.message); }
     setBusy(false);
@@ -4261,6 +4693,31 @@ function AdminEnrolmentPanel({ fs, onChanged }) {
     } catch (e) { setError(e.message); }
   };
 
+  // The participant's one personal link (participant_page.py): consent,
+  // then each session, from a page of their own. It is what gets sent.
+  const pageLinkFor = (token) => `${window.location.origin}/?p=${encodeURIComponent(token)}`;
+  const copyPage = async (token) => {
+    try { await navigator.clipboard.writeText(pageLinkFor(token)); setCopied(token); setTimeout(() => setCopied(null), 1500); }
+    catch (e) { window.prompt('Copy this link:', pageLinkFor(token)); }
+  };
+  const openReview = async (pid) => {
+    if (busy) return;
+    setBusy(true); setError(null);
+    try {
+      await api(`/api/admin/study/${encodeURIComponent(studyId)}/participants/${pid}/review/open`, { method: 'POST' });
+      await loadRoster(studyId);
+    } catch (e) { setError(e.message); }
+    setBusy(false);
+  };
+  const makePage = async (pid) => {
+    if (busy) return;
+    setBusy(true); setError(null);
+    try {
+      await api(`/api/admin/study/${encodeURIComponent(studyId)}/participants/${pid}/page`, { method: 'POST' });
+      await loadRoster(studyId);
+    } catch (e) { setError(e.message); }
+    setBusy(false);
+  };
   const consentUrl = (pid) => `/api/admin/study/${encodeURIComponent(studyId)}/participants/${pid}/consent`;
   const consentLinkFor = (token) => `${window.location.origin}/?consent=${encodeURIComponent(token)}`;
   const copyConsent = async (token) => {
@@ -4455,13 +4912,13 @@ function AdminEnrolmentPanel({ fs, onChanged }) {
       )}
       {studyId && (
         <StudyModelPanel fs={fs} studyId={studyId} card={card} heading={heading} input={input} smallBtn={smallBtn}
-          suggestedBlock={suggestedBlock} onProbe={() => loadRoster(studyId)} />
+          suggestedBlock={suggestedBlock} version={rosterAt} onProbe={() => loadRoster(studyId)} />
       )}
 
       {/* Enroll */}
       {studyId && (
         <div style={card}>
-          <div style={heading}>ENROLL PARTICIPANT — issues both session links</div>
+          <div style={heading}>ENROLL PARTICIPANT — makes the one link you send them</div>
           <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
             <input value={name} onChange={e => setName(e.target.value)}
               onKeyDown={e => { if (e.key === 'Enter') enroll(); }}
@@ -4505,6 +4962,65 @@ function AdminEnrolmentPanel({ fs, onChanged }) {
 
       {error && <div style={{ color: 'var(--deny)', fontSize: fs(11), fontFamily: 'var(--sans)', marginBottom: 12 }}>{error}</div>}
 
+      {isAdmin && studyId && (
+        <OpenReleasePanel fs={fs} studyId={studyId} card={card} heading={heading} smallBtn={smallBtn} version={rosterAt} />
+      )}
+
+      {/* Withdrawals: the log the approved procedure asks for, and what
+          an erasure leaves for people to do. */}
+      {wdLog && wdLog.withdrawals.length > 0 && (
+        <div style={{ ...card, padding: '12px 16px' }}>
+          <div style={heading}>WITHDRAWALS ({wdLog.withdrawals.length})</div>
+          {wdLog.withdrawals.map(w => (
+            <div key={w.id} style={{ fontFamily: 'var(--sans)', fontSize: fs(11), color: 'var(--text-dim)', padding: '2px 0' }}>
+              <span style={{ fontFamily: 'var(--mono)', color: 'var(--text)' }}>{w.participant_code || `judge ${w.judge_name}`}</span>
+              {' · '}{w.data === 'erased' ? (w.complete ? <b style={{ color: 'var(--deny)' }}>data erased</b> : <b style={{ color: 'var(--tension)' }}>erasure not finished</b>) : 'data kept'}
+              {' · asked '}{w.asked_on}{' · recorded by '}{w.recorded_by_name}
+              {w.erased && ` · removed: ${Object.entries(w.erased).filter(([k, n]) => n > 0 && k !== 'sessions_closed' && k !== 'links_voided')
+                .map(([k, n]) => `${n} ${k.replace(/_/g, ' ')}`).join(', ') || 'nothing was held'}`}
+              {w.days_to_erase !== null && w.days_to_erase > wdLog.promised_days &&
+                <b style={{ color: 'var(--deny)' }}> · {w.days_to_erase} days after they asked — the promise is {wdLog.promised_days}</b>}
+              {w.note && <span style={{ color: 'var(--text-muted)' }}> · {w.note}</span>}
+            </div>
+          ))}
+          {wdLog.withdrawals.some(w => w.data === 'erased') && (
+            <div style={{ marginTop: 8, fontFamily: 'var(--sans)', fontSize: fs(11), color: 'var(--text-muted)', lineHeight: 1.6 }}>
+              <b style={{ color: 'var(--text-dim)' }}>What the application cannot reach.</b>{' '}
+              {wdLog.backups_keep_the_promise
+                ? `Backups are kept ${wdLog.backup_retention_days} days, so the last copy holding erased data is gone within that time.`
+                : <b style={{ color: 'var(--deny)' }}>
+                    {wdLog.backup_retention_days === 0 ? 'Backups are kept for ever' : `Backups are kept ${wdLog.backup_retention_days} days`}
+                    : erased data would outlive the {wdLog.promised_days} days promised. Whoever maintains the server must shorten the retention.
+                  </b>}
+              {' '}The export archives held on the server were removed with each erasure — make a new one when you need it.
+              {wdLog.export_downloads.length > 0 && (
+                <span>
+                  {' '}Copies downloaded earlier are outside the server — ask each holder to delete theirs if it predates an erasure:{' '}
+                  {wdLog.export_downloads.map(d => `${d.by}, ${new Date(d.at_utc).toLocaleDateString([], { day: 'numeric', month: 'short' })}`).join('; ')}.
+                </span>
+              )}
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* What is waiting, and on whom — so nobody has to read every row. */}
+      {roster && roster.todo && roster.todo.length > 0 && (
+        <div style={{ ...card, padding: '12px 16px' }}>
+          <div style={heading}>TO DO ({roster.todo.filter(t => t.who === 'you').length})</div>
+          {roster.todo.map((t, i) => (
+            <div key={i} style={{ display: 'flex', gap: 10, padding: '2px 0', fontFamily: 'var(--sans)', fontSize: fs(11),
+                                  color: t.who === 'you' ? 'var(--text)' : 'var(--text-muted)' }}>
+              <span style={{ fontFamily: 'var(--mono)', fontSize: fs(9), letterSpacing: 1, minWidth: 108,
+                             color: t.urgent ? 'var(--deny)' : t.who === 'you' ? 'var(--accent)' : 'var(--text-muted)' }}>
+                {t.who === 'you' ? (t.urgent ? 'NOW' : 'YOURS') : t.who === 'platform' ? 'UNDER WAY' : 'WAITING ON THEM'}
+              </span>
+              <span>{t.text}</span>
+            </div>
+          ))}
+        </div>
+      )}
+
       {/* Roster */}
       {roster && roster.participants.length > 0 && (
         <div style={{ marginBottom: 24 }}>
@@ -4514,6 +5030,15 @@ function AdminEnrolmentPanel({ fs, onChanged }) {
               <div style={{ display: 'flex', gap: 10, alignItems: 'baseline', marginBottom: 6 }}>
                 <span style={{ fontFamily: 'var(--mono)', fontSize: fs(12) }}>{pt.participant_code}</span>
                 <span style={{ fontFamily: 'var(--sans)', fontSize: fs(12) }}>{pt.display_name}</span>
+                {pt.page_token ? (
+                  <button onClick={() => copyPage(pt.page_token)}
+                          title="The one link this participant needs, for the whole study: their consent form, then each session when it is open. Send it once."
+                          style={{ ...smallBtn, color: 'var(--accent)' }}>{copied === pt.page_token ? 'COPIED' : 'COPY THEIR LINK'}</button>
+                ) : (
+                  <button onClick={() => makePage(pt.id)} disabled={busy}
+                          title="Enrolled before participants had a page of their own. This makes their one personal link; the session links they already have go on working."
+                          style={smallBtn}>MAKE THEIR LINK</button>
+                )}
                 {pt.concealed ? (
                   <span style={{ fontSize: fs(10), color: 'var(--tension)', fontFamily: 'var(--sans)' }}>
                     allocated — sequence hidden until session 1 is scheduled
@@ -4557,7 +5082,64 @@ function AdminEnrolmentPanel({ fs, onChanged }) {
                     {pt.window.max_gap_days}-day window closed {new Date(pt.window.closes_at).toLocaleDateString([], { day: 'numeric', month: 'short' })}
                   </span>
                 )}
+                {pt.withdrawn && (
+                  <span style={{ fontSize: fs(10), fontFamily: 'var(--sans)', fontWeight: 600,
+                                 color: pt.withdrawn.complete ? 'var(--deny)' : 'var(--tension)' }}>
+                    {pt.withdrawn.data === 'erased'
+                      ? (pt.withdrawn.complete ? 'WITHDREW — DATA ERASED' : 'ERASURE NOT FINISHED')
+                      : 'WITHDREW — data kept'}
+                    {' '}{new Date(pt.withdrawn.recorded_at_utc).toLocaleDateString([], { day: 'numeric', month: 'short' })}
+                  </span>
+                )}
+                {(!pt.withdrawn || !pt.withdrawn.complete || (pt.withdrawn.data === 'kept' && isAdmin)) && (
+                  <button onClick={() => openWithdraw(pt)}
+                          title="They are stopping, or have asked for their data to be deleted."
+                          style={{ ...authLinkStyle, fontSize: fs(10), marginLeft: 'auto' }}>
+                    {wdFor === pt.id ? 'cancel' : pt.withdrawn ? (pt.withdrawn.complete ? 'erase their data…' : 'finish the erasure…') : 'withdraw…'}
+                  </button>
+                )}
               </div>
+              {wdFor === pt.id && (
+                <div style={{ margin: '4px 0 10px 14px', padding: 12, borderRadius: 6, background: 'var(--surface)',
+                              border: '1px solid var(--border)', fontFamily: 'var(--sans)', fontSize: fs(11), color: 'var(--text-dim)', lineHeight: 1.6 }}>
+                  <div style={{ color: 'var(--text)', marginBottom: 6 }}>{pt.participant_code} is withdrawing</div>
+                  {!pt.withdrawn && (
+                    <label style={{ display: 'flex', gap: 8, alignItems: 'flex-start', marginBottom: 4, cursor: 'pointer' }}>
+                      <input type="radio" checked={wd.data === 'kept'} onChange={() => setWd({ ...wd, data: 'kept' })} style={{ marginTop: 4 }} />
+                      <span>
+                        <b style={{ color: 'var(--text)' }}>They are stopping, and what has been collected may be kept.</b>{' '}
+                        A session under way is closed, their session links stop working, and nothing more is scheduled. Ask them first whether their data may be kept.
+                      </span>
+                    </label>
+                  )}
+                  <label style={{ display: 'flex', gap: 8, alignItems: 'flex-start', marginBottom: 6,
+                                  cursor: isAdmin ? 'pointer' : 'default', opacity: isAdmin ? 1 : 0.55 }}>
+                    <input type="radio" disabled={!isAdmin} checked={wd.data === 'erased'} onChange={() => setWd({ ...wd, data: 'erased' })} style={{ marginTop: 4 }} />
+                    <span>
+                      <b style={{ color: 'var(--deny)' }}>They asked for their data to be deleted.</b>{' '}
+                      Their dialogues, drafts, texts, questionnaire answers, session records and interview text are
+                      removed from the server, with their name and screening answers. Their code, their place in the randomization, their consent form,
+                      the panel's ratings of their texts and this log entry stay. <b>This cannot be undone.</b>
+                      {!isAdmin && ' Only an administrator can do this — tell them.'}
+                    </span>
+                  </label>
+                  <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
+                    <label>they asked on <input type="date" value={wd.asked_on} max={localToday()} onChange={e => setWd({ ...wd, asked_on: e.target.value })} style={{ ...input, padding: '4px 6px' }} /></label>
+                    <input value={wd.note} onChange={e => setWd({ ...wd, note: e.target.value })} maxLength={500}
+                           placeholder="a note for the log, if needed (not their words)" style={{ ...input, padding: '4px 8px', flex: '1 1 240px' }} />
+                    {wd.data === 'erased' && (
+                      <input value={wd.confirm} onChange={e => setWd({ ...wd, confirm: e.target.value })}
+                             placeholder={`type ${pt.participant_code} to erase`} style={{ ...input, padding: '4px 8px', width: 150 }} />
+                    )}
+                    <button onClick={() => withdraw(pt)}
+                            disabled={busy || (wd.data === 'erased' && wd.confirm.trim() !== pt.participant_code)}
+                            style={{ ...smallBtn, color: wd.data === 'erased' ? 'var(--deny)' : 'var(--accent)',
+                                     opacity: busy || (wd.data === 'erased' && wd.confirm.trim() !== pt.participant_code) ? 0.5 : 1 }}>
+                      {wd.data === 'erased' ? 'ERASE THEIR DATA' : 'RECORD THE WITHDRAWAL'}
+                    </button>
+                  </div>
+                </div>
+              )}
               {pt.sessions.map(se => {
                 const live = se.session_state && LIVE.includes(se.session_state);
                 const status = se.session_state || se.token_status;
@@ -4565,6 +5147,9 @@ function AdminEnrolmentPanel({ fs, onChanged }) {
                 const pauses = (se.adjustments || []).filter(a => a.kind === 'pause');
                 const givenBack = (se.adjustments || []).filter(a => a.kind === 'time_lost');
                 const ended = se.session_state && !['briefing', 'tutorial', 'active'].includes(se.session_state);
+                // Their data was erased at their request: the row is a
+                // tombstone, and nothing more is recorded on it.
+                const erased = !!(pt.withdrawn && pt.withdrawn.data === 'erased');
                 return (
                   <React.Fragment key={se.period}>
                   <div style={{ display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap',
@@ -4573,7 +5158,7 @@ function AdminEnrolmentPanel({ fs, onChanged }) {
                     <span>{se.condition}</span>
                     <span style={{ color: 'var(--text-muted)' }}>{se.topic_title}</span>
                     <span style={{ color: status === 'complete' ? 'var(--commit)' : live ? 'var(--tension)' : 'var(--text-muted)' }}>{status}</span>
-                    {se.text_submitted && <span style={{ color: 'var(--commit)' }}>text ✓</span>}
+                    {se.text_submitted && !erased && <span style={{ color: 'var(--commit)' }}>text ✓</span>}
                     {se.model && se.model.differs.length > 0 && (
                       <span title={`The provider reported ${se.model.differs.join(', ')} for a call in this session; the study's designated model is ${se.model.designated}. The protocol: end the session before the task starts if possible, and tell the PI the same day.`}
                             style={{ color: 'var(--deny)', fontWeight: 600 }}>
@@ -4585,7 +5170,7 @@ function AdminEnrolmentPanel({ fs, onChanged }) {
                             style={{ color: 'var(--commit)' }}>model ✓</span>
                     )}
                     {se.gate && <span style={{ color: 'var(--text-muted)', fontStyle: 'italic' }}>{gateText(se.gate)}</span>}
-                    {(se.token_status === 'scheduled' || live) && (
+                    {!pt.page_token && (se.token_status === 'scheduled' || live) && (
                       <button onClick={() => copy(se.token)} style={smallBtn}>{copied === se.token ? 'COPIED' : 'COPY LINK'}</button>
                     )}
                     {onTask && <AdminTaskClock fs={fs} clock={se.clock} adjustments={se.adjustments} at={rosterAt} />}
@@ -4620,7 +5205,7 @@ function AdminEnrolmentPanel({ fs, onChanged }) {
                         {se.deviations.map(d => d.kind.replace(/_/g, ' ')).join(', ')}
                       </span>
                     )}
-                    {se.session_id && (
+                    {se.session_id && !erased && (
                       <button onClick={() => setDevFor(devFor === se.session_id ? null : se.session_id)} style={smallBtn}>
                         {devFor === se.session_id ? 'CANCEL' : 'LOG DEVIATION'}
                       </button>
@@ -4643,7 +5228,7 @@ function AdminEnrolmentPanel({ fs, onChanged }) {
                         <button onClick={() => logDeviation(se.session_id)} disabled={busy} style={{ ...smallBtn, color: 'var(--deny)' }}>LOG</button>
                       </span>
                     )}
-                    {se.session_id && (
+                    {se.session_id && !erased && (
                       <button onClick={() => (sheet && sheet.session_id === se.session_id ? setSheet(null) : openSheet(se.session_id))} style={smallBtn}>
                         {sheet && sheet.session_id === se.session_id ? 'CLOSE LOG' : 'SESSION LOG'}
                       </button>
@@ -4654,7 +5239,7 @@ function AdminEnrolmentPanel({ fs, onChanged }) {
                         {se.log.consent_confirmed ? 'log ✓' : 'log: consent not confirmed'}
                       </span>
                     )}
-                    {!se.log && ended && <span style={{ color: 'var(--tension)' }}>log not filled in</span>}
+                    {!se.log && ended && !erased && <span style={{ color: 'var(--tension)' }}>log not filled in</span>}
                   </div>
                   {onTask && backFor === se.session_id && (
                     <div style={{ display: 'flex', gap: 6, alignItems: 'center', flexWrap: 'wrap', padding: '4px 0 6px 28px',
@@ -4683,6 +5268,30 @@ function AdminEnrolmentPanel({ fs, onChanged }) {
                   </React.Fragment>
                 );
               })}
+              {pt.release && !['not_consented', 'not_yet', 'withdrawn'].includes(pt.release.state) && (
+                <div style={{ fontSize: fs(11), fontFamily: 'var(--sans)', color: 'var(--text-dim)', padding: '3px 0 3px 14px',
+                              display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap' }}>
+                  <span style={{ fontFamily: 'var(--mono)', color: 'var(--text-muted)' }}>release</span>
+                  {pt.release.state === 'not_opened' && (
+                    <>
+                      <span style={{ color: 'var(--deny)' }}>their review of their own material has not opened</span>
+                      <button onClick={() => openReview(pt.id)} disabled={busy} style={{ ...smallBtn, color: 'var(--accent)' }}>OPEN THEIR REVIEW</button>
+                    </>
+                  )}
+                  {pt.release.state === 'open' && (
+                    <span title="It opened by itself when their last session ended. They look their material over on their own page: nothing to send.">
+                      in their review until {new Date(pt.release.closes_at_utc).toLocaleDateString([], { day: 'numeric', month: 'short' })}
+                      {pt.release.finished && <span style={{ color: 'var(--commit)' }}> — they have finished</span>}
+                    </span>
+                  )}
+                  {pt.release.state === 'closed' && <span style={{ color: 'var(--commit)' }}>review over — may be released</span>}
+                  {pt.release.saved_at_utc && (
+                    <span style={{ color: 'var(--text-muted)' }}>
+                      {pt.release.items_withheld} item{pt.release.items_withheld === 1 ? '' : 's'} withheld · {pt.release.passages_removed} passages removed
+                    </span>
+                  )}
+                </div>
+              )}
               {pt.consent && pt.consent.state !== 'not_required' && (() => {
                 const c = pt.consent;
                 const row = { display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap' };
@@ -4692,7 +5301,13 @@ function AdminEnrolmentPanel({ fs, onChanged }) {
                   <div style={{ fontSize: fs(11), fontFamily: 'var(--sans)', color: 'var(--text-dim)', padding: '3px 0 3px 14px' }}>
                     <div style={row}>
                       <span style={{ fontFamily: 'var(--mono)', color: 'var(--text-muted)' }}>consent</span>
-                      {c.state === 'none' && (
+                      {c.state === 'none' && pt.page_token && (
+                        <>
+                          <span style={{ color: 'var(--deny)' }}>not given yet</span>
+                          <span style={{ color: 'var(--text-muted)' }}>no session opens until the form is in — it is on their page</span>
+                        </>
+                      )}
+                      {c.state === 'none' && !pt.page_token && (
                         <>
                           <span style={{ color: 'var(--deny)' }}>not asked yet</span>
                           <button onClick={() => issueConsentLink(pt.id)} disabled={busy} style={{ ...smallBtn, color: 'var(--accent)' }}>MAKE THEIR CONSENT LINK</button>
@@ -4701,8 +5316,10 @@ function AdminEnrolmentPanel({ fs, onChanged }) {
                       {c.state === 'requested' && (
                         <>
                           <span style={{ color: 'var(--deny)' }}>not given yet{c.earlier_consents > 0 ? ' — asked again' : ''}</span>
-                          <button onClick={() => copyConsent(c.token)} style={smallBtn}>{copied === c.token ? 'COPIED' : 'COPY CONSENT LINK'}</button>
-                          <span style={{ color: 'var(--text-muted)' }}>no session opens until the form is in</span>
+                          {!pt.page_token && <button onClick={() => copyConsent(c.token)} style={smallBtn}>{copied === c.token ? 'COPIED' : 'COPY CONSENT LINK'}</button>}
+                          <span style={{ color: 'var(--text-muted)' }}>
+                            no session opens until the form is in{pt.page_token ? ' — it is on their page' : ''}
+                          </span>
                         </>
                       )}
                       {c.state === 'given' && (
@@ -4747,7 +5364,7 @@ function AdminEnrolmentPanel({ fs, onChanged }) {
                   </div>
                 );
               })()}
-              {isAdmin && interviews && (() => {
+              {isAdmin && interviews && !(pt.withdrawn && pt.withdrawn.data === 'erased') && (() => {
                 const mine = interviews.transcripts.filter(t => t.participant_id === pt.id);
                 const cur = mine.find(t => !t.removed);
                 const row = { display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap' };
@@ -5085,6 +5702,66 @@ function AdminTextJudgingPanel({ fs }) {
   const [busy, setBusy] = useState(false);
   const [note, setNote] = useState(null);
   const [error, setError] = useState(null);
+  const [judgeForm, setJudgeForm] = useState(null);
+  const [checklistFile, setChecklistFile] = useState(null);
+  const uploadChecklist = async () => {
+    if (busy || !checklistFile || !studyId) return;
+    const has = listing && listing.checklist;
+    if (!confirm(has
+        ? 'Replace this study’s coverage checklist?\n\nTexts already rated keep the answers given to the old one, but they no longer count: each judge is asked to reopen those pairs and complete the new checklist.'
+        : 'Upload this coverage checklist?\n\nFrom now on a judge completes it with each text’s ratings. Upload it before assigning pairs: a text rated earlier has to be reopened.')) return;
+    setBusy(true); setError(null); setNote(null);
+    try {
+      const content = await checklistFile.text();
+      await api(`/api/admin/study/${encodeURIComponent(studyId)}/checklist`, { method: 'POST', body: JSON.stringify({ content }) });
+      setChecklistFile(null); setNote('Coverage checklist uploaded.');
+      await loadListing(studyId);
+    } catch (e) { setError(e.message); }
+    setBusy(false);
+  };
+
+  const judgeConsentUrl = (jid) => `/api/admin/study/${encodeURIComponent(studyId)}/judges/${jid}/consent`;
+  const readJudgeForm = async (jid) => {
+    if (judgeForm && judgeForm.judge_actor_id === jid) { setJudgeForm(null); return; }
+    try { setJudgeForm(await api(judgeConsentUrl(jid))); } catch (e) { setError(e.message); }
+  };
+  const askJudgeAgain = async (j) => {
+    const reason = window.prompt(
+      `Ask ${j.display_name} to complete the judges’ consent form again?\n\n` +
+      'Their consent is set aside (and kept), and their pairs in this study stay shut until the form is back. ' +
+      'It will be the first thing in their queue — there is nothing to send, but tell them.\n\nWhy, in a sentence:');
+    if (reason === null) return;
+    setError(null);
+    try {
+      await api(`${judgeConsentUrl(j.judge_actor_id)}/ask-again`, { method: 'POST', body: JSON.stringify({ reason }) });
+      setJudgeForm(null);
+      await loadListing(studyId);
+    } catch (e) { setError(e.message); }
+  };
+  const { actor: me } = React.useContext(AuthContext) || {};
+  const isAdmin = !!(me && me.kind === 'admin');
+  const withdrawJudge = async (j) => {
+    const kept = !j.withdrawn && confirm(
+      `${j.display_name} is withdrawing from this study.\n\n` +
+      'OK — they are stopping, and what they have rated is kept. Their queue closes and nothing more is assigned.\n' +
+      'Cancel — to erase their ratings instead (an administrator), or to do nothing.');
+    let body = null;
+    if (kept) body = { data: 'kept' };
+    else if (isAdmin) {
+      const typed = window.prompt(
+        `Erase ${j.display_name}’s ratings, justifications, rankings and guesses in this study? This cannot be undone.\n\n` +
+        `Type their name exactly to erase — ${j.display_name} — or cancel to do nothing:`);
+      if (typed === null) return;
+      body = { data: 'erased', confirm: typed };
+    }
+    if (!body) return;
+    setError(null);
+    try {
+      await api(`/api/admin/study/${encodeURIComponent(studyId)}/judges/${j.judge_actor_id}/withdraw`, { method: 'POST', body: JSON.stringify(body) });
+      setNote(body.data === 'erased' ? `${j.display_name}'s ratings were erased. The withdrawal is in the Study tab's log.` : `${j.display_name}'s withdrawal was recorded.`);
+      await loadListing(studyId);
+    } catch (e) { setError(e.message); }
+  };
 
   const loadListing = async (sid) => {
     if (!sid) { setListing(null); return; }
@@ -5150,6 +5827,27 @@ function AdminTextJudgingPanel({ fs }) {
           {listing && ` ${listing.pairs_available} pair${listing.pairs_available === 1 ? '' : 's'} ready.`}
           {judges.length === 0 && ' Judge accounts are created by an admin (Invites tab, kind “judge”).'}
         </div>
+        <div style={{ marginTop: 10, display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap',
+                      fontSize: fs(11), fontFamily: 'var(--sans)', color: 'var(--text-dim)' }}>
+          <span style={{ fontFamily: 'var(--mono)', fontSize: fs(9), letterSpacing: 1, color: 'var(--text-muted)' }}>COVERAGE CHECKLIST</span>
+          {listing && listing.checklist ? (
+            <span>
+              version <b style={{ color: 'var(--text)' }}>{listing.checklist.version}</b> · {listing.checklist.points.A} points for topic A, {listing.checklist.points.B} for topic B
+              · answers: {listing.checklist.options.join(' / ')}
+              · <span style={{ fontFamily: 'var(--mono)' }} title={listing.checklist.sha256}>{listing.checklist.sha256.slice(0, 12)}…</span>
+              · uploaded by {listing.checklist.uploaded_by}
+              {listing.checklist.earlier_versions > 0 && ` · ${listing.checklist.earlier_versions} earlier version${listing.checklist.earlier_versions === 1 ? '' : 's'} kept`}
+            </span>
+          ) : (
+            <span style={{ color: 'var(--text-muted)' }}>none — judges are asked for the four ratings only. It is a JSON file of points per topic; the format is in the Study Guide.</span>
+          )}
+          <input type="file" accept=".json,application/json" onChange={e => setChecklistFile(e.target.files[0] || null)}
+                 style={{ fontSize: fs(10), color: 'var(--text-dim)' }} />
+          <button onClick={uploadChecklist} disabled={busy || !checklistFile || !studyId}
+                  style={{ ...authLinkStyle, fontSize: fs(11), opacity: busy || !checklistFile ? 0.5 : 1 }}>
+            {listing && listing.checklist ? 'replace the checklist' : 'upload the checklist'}
+          </button>
+        </div>
         {note && <div style={{ marginTop: 8, fontSize: fs(11), fontFamily: 'var(--sans)', color: 'var(--commit)' }}>{note}</div>}
         {error && <div style={{ marginTop: 8, fontSize: fs(11), fontFamily: 'var(--sans)', color: 'var(--deny)' }}>{error}</div>}
       </div>
@@ -5161,14 +5859,75 @@ function AdminTextJudgingPanel({ fs }) {
             {listing.judges.length === 0
               ? <div style={{ fontSize: fs(11), fontFamily: 'var(--sans)', color: 'var(--text-muted)' }}>Nothing assigned yet.</div>
               : <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: fs(11) }}>
-                  <thead><tr><th style={th}>judge</th><th style={th}>pairs done</th><th style={th}>guesses</th></tr></thead>
-                  <tbody>{listing.judges.map(j => (
+                  <thead><tr><th style={th}>judge</th><th style={th}>consent</th><th style={th}>pairs done</th>
+                    {listing.checklist && <th style={th}>checklists</th>}<th style={th}>guesses</th></tr></thead>
+                  <tbody>{listing.judges.map(j => {
+                    const c = j.consent || { state: 'not_required' };
+                    return (
                     <tr key={j.judge_actor_id} style={{ borderTop: '1px solid var(--border)' }}>
-                      <td style={td}>{j.display_name}</td>
+                      <td style={td}>
+                        {j.display_name}
+                        {j.withdrawn && <span style={{ color: 'var(--deny)' }}> — withdrew, ratings kept</span>}
+                        {' '}
+                        {(!j.withdrawn || isAdmin) && (
+                          <button onClick={() => withdrawJudge(j)} style={{ ...authLinkStyle, fontSize: fs(10) }}>
+                            {j.withdrawn ? 'erase their ratings…' : 'withdraw…'}
+                          </button>
+                        )}
+                      </td>
+                      <td style={td}>
+                        {c.state === 'not_required' && <span style={{ color: 'var(--text-muted)' }}>—</span>}
+                        {c.state === 'missing' && (
+                          <span title="No consent, no rating: this judge's pairs stay shut until they complete the judges' consent form. It is the first thing in their queue."
+                                style={{ color: 'var(--deny)' }}>not given yet{c.asked_again ? ' — asked again' : ''}</span>
+                        )}
+                        {c.state === 'given' && (
+                          <span>
+                            <span style={{ color: 'var(--commit)' }}>✓ v{c.form_version}</span>
+                            {c.outdated && <span style={{ color: 'var(--tension)' }}> (form now {c.current_version})</span>}
+                            {' '}
+                            <button onClick={() => readJudgeForm(j.judge_actor_id)} style={{ ...authLinkStyle, fontSize: fs(10) }}>
+                              {judgeForm && judgeForm.judge_actor_id === j.judge_actor_id ? 'hide' : 'read'}
+                            </button>
+                            {' · '}
+                            <button onClick={() => askJudgeAgain(j)} style={{ ...authLinkStyle, fontSize: fs(10) }}>ask again</button>
+                          </span>
+                        )}
+                      </td>
                       <td style={{ ...td, color: j.completed === j.assigned ? 'var(--commit)' : 'var(--text-dim)' }}>{j.completed} / {j.assigned}</td>
+                      {listing.checklist && (
+                        <td title="Rated texts with answers to the current coverage checklist"
+                            style={{ ...td, color: j.checklists === j.texts_rated ? 'var(--commit)' : 'var(--deny)' }}>{j.checklists} / {j.texts_rated}</td>
+                      )}
                       <td style={{ ...td, color: j.guesses === j.guesses_required ? 'var(--commit)' : 'var(--text-dim)' }}>{j.guesses} / {j.guesses_required}</td>
-                    </tr>))}</tbody>
+                    </tr>);
+                  })}</tbody>
                 </table>}
+            {judgeForm && judgeForm.statements && (
+              <div style={{ marginTop: 10, padding: 12, borderRadius: 6, background: 'var(--surface)', border: '1px solid var(--border)',
+                            fontSize: fs(11), fontFamily: 'var(--sans)', color: 'var(--text-dim)', lineHeight: 1.6 }}>
+                <div style={{ color: 'var(--text)', marginBottom: 6 }}>
+                  {judgeForm.judge_name} — {judgeForm.title}, version {judgeForm.form_version}
+                </div>
+                {judgeForm.statements.map(st => (
+                  <div key={st.number} style={{ display: 'flex', gap: 8 }}>
+                    <span style={{ minWidth: 14, color: st.agreed ? 'var(--commit)' : 'var(--text-muted)' }}>{st.agreed ? '✓' : '—'}</span>
+                    <span>{st.number}. {st.text}{!st.required && <span style={{ color: 'var(--text-muted)' }}> (their choice)</span>}</span>
+                  </div>
+                ))}
+                <div style={{ marginTop: 6 }}>
+                  Name typed in place of a signature: <b style={{ color: 'var(--text)' }}>{judgeForm.typed_name}</b>
+                  {' · '}{new Date(judgeForm.given_at_utc).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' })}
+                </div>
+                {judgeForm.history.length > 1 && (
+                  <div style={{ marginTop: 6, color: 'var(--text-muted)' }}>
+                    Asked {judgeForm.history.length} times: {judgeForm.history.map(h =>
+                      `v${h.form_version} given ${new Date(h.given_at_utc).toLocaleDateString()}` +
+                      (h.set_aside_at_utc ? ` — set aside by ${h.set_aside_by}: ${h.set_aside_reason}` : '')).join('; ')}
+                  </div>
+                )}
+              </div>
+            )}
           </div>
           <div>
             <div style={heading}>SUBMITTED TEXTS ({listing.texts.length})</div>
@@ -5185,7 +5944,9 @@ function AdminTextJudgingPanel({ fs }) {
                       <td style={td}>{t.period || '—'}</td>
                       <td style={td}>{t.condition}</td>
                       <td style={{ ...td, color: 'var(--text-dim)' }}>{t.topic_title}</td>
-                      <td style={td}>{t.word_count}</td>
+                      <td style={td}>{t.erased
+                        ? <span title="The writer withdrew and the text was deleted. The panel's ratings of it are kept." style={{ color: 'var(--deny)' }}>erased</span>
+                        : t.word_count}</td>
                       <td style={{ ...td, color: t.assigned && t.rated === t.assigned ? 'var(--commit)' : 'var(--text-dim)' }}>{t.rated} / {t.assigned}</td>
                     </tr>))}</tbody>
                 </table>}
@@ -7476,6 +8237,9 @@ function JudgeRatePair({ fs, pairId, onDone }) {
   const [busy, setBusy] = useState(false);
   const [ratings, setRatings] = useState({ A: {}, B: {} });
   const [why, setWhy] = useState({ A: {}, B: {} });
+  // The coverage checklist (coverage_checklist.py): point key → the index
+  // of the option chosen, per text. Empty in a study without one.
+  const [checks, setChecks] = useState({ A: {}, B: {} });
   const [preferred, setPreferred] = useState(null);
   const openedAt = useRef(Date.now());
 
@@ -7484,14 +8248,15 @@ function JudgeRatePair({ fs, pairId, onDone }) {
       try {
         const d = await api(`/api/judge/pairs/${pairId}`);
         setData(d);
-        const r = { A: {}, B: {} }, w = { A: {}, B: {} };
+        const r = { A: {}, B: {} }, w = { A: {}, B: {} }, c = { A: {}, B: {} };
         for (const label of ['A', 'B']) {
           if (d.texts[label].rating) {
             r[label] = d.texts[label].rating.ratings || {};
             w[label] = d.texts[label].rating.justifications || {};
           }
+          if (d.texts[label].checklist && d.texts[label].checklist.answers) c[label] = d.texts[label].checklist.answers;
         }
-        setRatings(r); setWhy(w); setPreferred(d.preferred || null);
+        setRatings(r); setWhy(w); setChecks(c); setPreferred(d.preferred || null);
         openedAt.current = Date.now();
       } catch (e) { setError(e.message); }
     })();
@@ -7503,8 +8268,15 @@ function JudgeRatePair({ fs, pairId, onDone }) {
   const { rubric } = data;
   const scale = [];
   for (let v = rubric.scale.min; v <= rubric.scale.max; v++) scale.push(v);
+  const hasChecklist = !!(data.texts.A.checklist || data.texts.B.checklist);
+  const checklistComplete = (label) => {
+    const cl = data.texts[label].checklist;
+    return !cl || cl.points.every(pt => Number.isInteger(checks[label][pt.key]));
+  };
   const textComplete = (label) => rubric.dimensions.every(d =>
-    Number.isInteger(ratings[label][d.key]) && (why[label][d.key] || '').trim().length > 0);
+    Number.isInteger(ratings[label][d.key]) && (why[label][d.key] || '').trim().length > 0) && checklistComplete(label);
+  const toSubmit = 'all four dimensions and a sentence for each, on both texts'
+    + (hasChecklist ? ', every point of each checklist' : '') + ', and your choice of the better one';
   const complete = textComplete('A') && textComplete('B') && (preferred === 'A' || preferred === 'B');
   const wasDone = data.status === 'completed';
 
@@ -7516,7 +8288,8 @@ function JudgeRatePair({ fs, pairId, onDone }) {
       for (const label of ['A', 'B']) {
         await api(`/api/judge/pairs/${pairId}/rate`, {
           method: 'POST',
-          body: JSON.stringify({ label, ratings: ratings[label], justifications: why[label], seconds_spent: seconds }),
+          body: JSON.stringify({ label, ratings: ratings[label], justifications: why[label],
+                                 checklist: data.texts[label].checklist ? checks[label] : null, seconds_spent: seconds }),
         });
       }
       await api(`/api/judge/pairs/${pairId}/rank`, {
@@ -7568,6 +8341,26 @@ function JudgeRatePair({ fs, pairId, onDone }) {
               placeholder={rubric.justification.help} style={input} />
           </div>
         ))}
+        {t.checklist && (
+          <div style={{ marginTop: 6 }}>
+            <div style={label}>Checklist for text {tag} — points from published documentation on this topic</div>
+            {t.checklist.instructions && (
+              <div style={{ fontFamily: 'var(--sans)', fontSize: fs(11), color: 'var(--text-dim)', lineHeight: 1.6, marginBottom: 10 }}>{t.checklist.instructions}</div>
+            )}
+            {t.checklist.points.map(pt => (
+              <div key={pt.key} style={{ marginBottom: 12 }}>
+                <div style={{ fontFamily: 'var(--sans)', fontSize: fs(12), lineHeight: 1.6, marginBottom: 5 }}>{pt.number}. {pt.text}</div>
+                <div role="radiogroup" aria-label={`Text ${tag}, checklist point ${pt.number}`} style={{ display: 'flex', gap: 5, flexWrap: 'wrap' }}>
+                  {t.checklist.options.map((o, i) => (
+                    <div key={i} role="radio" aria-checked={checks[tag][pt.key] === i} aria-label={`Text ${tag}, point ${pt.number}: ${o}`}
+                         onClick={() => setChecks(c => ({ ...c, [tag]: { ...c[tag], [pt.key]: i } }))}
+                         style={{ ...pill(checks[tag][pt.key] === i), padding: '5px 10px', fontFamily: 'var(--sans)', fontSize: fs(11) }}>{o}</div>
+                  ))}
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
       </div>
     );
   };
@@ -7613,7 +8406,7 @@ function JudgeRatePair({ fs, pairId, onDone }) {
           ))}
         </div>
         <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
-          <button onClick={submit} disabled={busy || !complete} title={complete ? '' : 'All four dimensions and a sentence for each, on both texts, and your choice of the better one'} style={{
+          <button onClick={submit} disabled={busy || !complete} title={complete ? '' : `To submit: ${toSubmit}`} style={{
             padding: '10px 18px', background: 'var(--accent)', border: 'none', borderRadius: 6,
             color: '#111', fontSize: fs(12), letterSpacing: 1, fontWeight: 500,
             cursor: busy || !complete ? 'default' : 'pointer', opacity: busy || !complete ? 0.5 : 1 }}>
@@ -7624,7 +8417,7 @@ function JudgeRatePair({ fs, pairId, onDone }) {
         </div>
         {(error || !complete) && (
           <div style={{ flexBasis: '100%', fontFamily: 'var(--sans)', fontSize: fs(11), color: error ? 'var(--deny)' : 'var(--text-muted)' }}>
-            {error || 'To submit: all four dimensions and a sentence for each, on both texts, and your choice of the better one.'}
+            {error || `To submit: ${toSubmit}.`}
           </div>
         )}
       </div>
@@ -7744,20 +8537,57 @@ function JudgeGuesses({ fs, onDone }) {
 function JudgeQueue({ fs, onOpenPair, onGuess }) {
   const [pairs, setPairs] = useState(null);
   const [guessing, setGuessing] = useState(null);
+  const [consent, setConsent] = useState(null);
+  const [showCopy, setShowCopy] = useState(false);
   const [error, setError] = useState(null);
 
-  useEffect(() => {
-    (async () => {
-      try {
-        const t = await api('/api/judge/pairs');
-        setPairs(t.pairs || []); setGuessing(t.guessing || null);
-      } catch (e) { setError(e.message); }
-    })();
-  }, []);
+  const load = async () => {
+    try {
+      const [t, c] = await Promise.all([api('/api/judge/pairs'), api('/api/judge/consent')]);
+      setPairs(t.pairs || []); setGuessing(t.guessing || null); setConsent(c);
+    } catch (e) { setError(e.message); }
+  };
+  useEffect(() => { load(); }, []);
 
   if (error) return <div style={{ padding: 32 }}><StudyError fs={fs} message={error} /></div>;
-  if (!pairs) return <div style={{ padding: 32, color: 'var(--text-muted)', fontSize: fs(12) }}>Loading…</div>;
-  return <JudgePairQueue fs={fs} pairs={pairs} guessing={guessing} onOpenPair={onOpenPair} onGuess={onGuess} />;
+  if (!pairs || !consent) return <div style={{ padding: 32, color: 'var(--text-muted)', fontSize: fs(12) }}>Loading…</div>;
+  // No consent, no rating (judge_consent.py): a study's consent form for
+  // judges comes before its pairs. One at a time, here, signed in —
+  // nobody has to send or collect anything.
+  const copyNote = 'This is your copy: you can print it. It stays at the foot of your queue.';
+  if (consent.outstanding.length > 0) {
+    const form = consent.outstanding[0];
+    return (
+      <div style={{ maxWidth: 720, margin: '0 auto', padding: '28px 32px' }}>
+        <div style={{ fontSize: fs(15), color: 'var(--text)', marginBottom: 6 }}>Before you start: the consent form</div>
+        <div style={{ fontSize: fs(12), fontFamily: 'var(--sans)', color: 'var(--text-dim)', lineHeight: 1.7, marginBottom: 16 }}>
+          The texts you have been asked to rate open once this form is completed.
+          {pairs.length > 0 && ' (The pairs already in your queue from other work are not affected; they are back as soon as you are done here.)'}
+        </div>
+        <ConsentFormBody key={form.form_id} fs={fs} view={form} copyNote={copyNote} onGive={async (answers, typed_name) => {
+          setConsent(await api(`/api/judge/consent/${form.form_id}`, { method: 'POST', body: JSON.stringify({ answers, typed_name }) }));
+          await load();
+        }} />
+      </div>
+    );
+  }
+  return (
+    <div>
+      <JudgePairQueue fs={fs} pairs={pairs} guessing={guessing} onOpenPair={onOpenPair} onGuess={onGuess} />
+      {consent.given.length > 0 && (
+        <div style={{ maxWidth: 720, margin: '0 auto', padding: '0 32px 28px', fontSize: fs(11), fontFamily: 'var(--sans)', color: 'var(--text-muted)' }}>
+          <button onClick={() => setShowCopy(v => !v)} style={{ ...authLinkStyle, fontSize: fs(11) }}>
+            {showCopy ? 'hide your consent form' : 'your consent form'}
+          </button>
+          {showCopy && consent.given.map(g => (
+            <div key={g.form_id} style={{ marginTop: 12 }}>
+              <ConsentFormBody fs={fs} view={g} copyNote={copyNote} onGive={async () => {}} />
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
+  );
 }
 
 ReactDOM.createRoot(document.getElementById('root')).render(<AuthGate />);

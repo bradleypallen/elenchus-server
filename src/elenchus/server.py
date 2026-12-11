@@ -35,11 +35,16 @@ from . import (
     backup_schedule,
     consent,
     content_access,
+    coverage_checklist,
     designated_model,
     drift_probe,
     interview_transcripts,
     invites,
+    judge_consent,
+    material_review,
     notice,
+    open_release,
+    participant_page,
     prompts,
     research_export,
     secretbox,
@@ -48,6 +53,7 @@ from . import (
     study_enrolment,
     study_text,
     text_judging,
+    withdrawal,
 )
 from . import backup as backup_mod
 from . import cost_ledger as cost_ledger_mod
@@ -560,6 +566,9 @@ class PairRatingRequest(BaseModel):
     label: str  # 'A' | 'B'
     ratings: dict  # dimension key → integer score; see text_judging.py
     justifications: dict  # dimension key → one sentence
+    # In a study with a coverage checklist: point key → the index of the
+    # option chosen, for every point of the text's topic.
+    checklist: dict | None = None
     seconds_spent: int | None = None  # how long the form was open
 
 
@@ -1869,8 +1878,12 @@ def _participant_view(con, participant: dict) -> dict:
             "sessions": [],
             "window": None,
             # Consent comes before the sequence is revealed, so the hidden
-            # row carries it too (it says nothing of the allocation).
+            # row carries it too (it says nothing of the allocation) — and
+            # the participant's one link, which is the first thing sent.
             "consent": consent.roster_view(con, participant),
+            "page_token": participant_page.token_for(con, participant["id"]),
+            "withdrawn": withdrawal.participant_state(con, participant["id"]),
+            "release": material_review.summary(con, participant),
         }
     sessions = []
     rows: dict[int, dict | None] = {1: None, 2: None}
@@ -1917,6 +1930,11 @@ def _participant_view(con, participant: dict) -> dict:
         "sessions": sessions,
         "window": window,
         "consent": consent.roster_view(con, participant),
+        "page_token": participant_page.token_for(con, participant["id"]),
+        "withdrawn": withdrawal.participant_state(con, participant["id"]),
+        # Their review of their own material before open release: where
+        # it stands and how much is affected — never which, never content.
+        "release": material_review.summary(con, participant),
         **_block_view(con, participant),
     }
 
@@ -2008,9 +2026,23 @@ def _issue_participant_links(con, config: dict, participant: dict, cell, issued_
         )
 
 
+class ScheduleRequest(BaseModel):
+    """Optional body for `POST …/participants/{pid}/schedule`. With
+    `researcher_statement`, scheduling also makes the researcher's
+    statement on the participant's consent form, under the name of
+    whoever is scheduling — one act instead of two (the page shows the
+    statement's text before it is confirmed)."""
+
+    researcher_statement: bool = False
+
+
 @app.post("/api/admin/study/{study_id}/participants/{participant_id}/schedule")
 def admin_schedule_participant(
-    study_id: str, participant_id: int, actor: dict = Depends(auth.require_researcher)
+    study_id: str,
+    participant_id: int,
+    background: BackgroundTasks,
+    req: ScheduleRequest | None = None,
+    actor: dict = Depends(auth.require_researcher),
 ):
     """Schedule a participant's first session: reveal their sequence and
     issue both links (Registered Report §2.1 — the sequence is revealed
@@ -2024,6 +2056,15 @@ def admin_schedule_participant(
     if participant["revealed_at"] is not None:
         raise HTTPException(
             409, {"user_message": "This participant's session 1 is already scheduled"}
+        )
+    if withdrawal.is_withdrawn(con, participant_id):
+        raise HTTPException(
+            409,
+            {
+                "status": "withdrawn",
+                "user_message": f"{participant['participant_code']} has withdrawn from the "
+                "study: nothing more is scheduled for them.",
+            },
         )
     # No consent, no session: in a study with a consent form, the
     # sequence is not revealed and no link is issued before the form is in.
@@ -2043,6 +2084,10 @@ def admin_schedule_participant(
                 409, {"user_message": "This participant's session 1 is already scheduled"}
             )
         _issue_participant_links(con, config, revealed, cell, actor["id"])
+        if req is not None and req.researcher_statement:
+            # Already made, or a form without one: nothing to add.
+            with contextlib.suppress(consent.ConsentConflict):
+                consent.researcher_statement(con, participant=revealed, actor=actor)
     logger.info(
         "Session 1 scheduled: study=%s code=%s sequence=%s cell=%s (revealed by %d)",
         study_id,
@@ -2051,6 +2096,9 @@ def admin_schedule_participant(
         cell.key,
         actor["id"],
     )
+    # The block's probe run and the model check are the platform's to
+    # remember, not the administrator's (`_model_upkeep`).
+    _model_upkeep(study_id, revealed, actor, background)
     return _participant_view(con, revealed)
 
 
@@ -2058,6 +2106,7 @@ def admin_schedule_participant(
 def admin_enrol_participant(
     study_id: str,
     req: EnrolParticipantRequest,
+    background: BackgroundTasks,
     actor: dict = Depends(auth.require_researcher),
 ):
     """Enrol one person in the crossover: allocate their cell, and issue
@@ -2131,8 +2180,13 @@ def admin_enrol_participant(
         if not concealed:
             participant = pdb.find_study_participant(con, participant_id)
             _issue_participant_links(con, config, participant, cell, actor["id"])
-        # In a study with a consent form, the participant's consent link
-        # is made with them: it is the first thing they are sent.
+        # Their one personal link (participant_page.py): consent, then
+        # each session, from a page of their own.
+        participant_page.ensure(
+            con, participant=pdb.find_study_participant(con, participant_id), actor_id=actor["id"]
+        )
+        # In a study with a consent form, a consent request is opened with
+        # them too (its own link still works; the page is what is sent).
         if consent.required(con, study_id):
             consent.issue_link(
                 con,
@@ -2147,7 +2201,12 @@ def admin_enrol_participant(
         "sequence hidden until scheduled" if concealed else f"cell={cell.key}",
         actor["id"],
     )
-    return _participant_view(con, pdb.find_study_participant(con, participant_id))
+    enrolled = pdb.find_study_participant(con, participant_id)
+    if not concealed:
+        # With no seed there is no scheduling step, so this is the moment
+        # (a seeded study's comes when session 1 is scheduled).
+        _model_upkeep(study_id, enrolled, actor, background)
+    return _participant_view(con, enrolled)
 
 
 @app.get("/api/admin/study/{study_id}/participants")
@@ -2176,11 +2235,306 @@ def admin_list_study_participants(study_id: str, actor: dict = Depends(auth.requ
         if p["revealed_at"] is None:
             continue  # a hidden sequence must not show in the balance either
         cells[study_enrolment.Cell(p["first_condition"], p["first_topic"]).key] += 1
+    views = [_participant_view(con, p) for p in participants]
     return {
         "study_id": study_id,
-        "participants": [_participant_view(con, p) for p in participants],
+        "participants": views,
         "cell_counts": cells,
+        # What is waiting, and on whom — so nobody has to read every row
+        # to find out what to do next (`_study_todo`).
+        "todo": _study_todo(con, study_id, views),
     }
+
+
+# ── What the platform does for itself, and what it asks of the staff ──
+#
+# The study's design constraint: running a session must not ask more of
+# the administrator than it has to. So the things the protocol has them
+# "check" are done by the platform on events it already sees — a
+# participant scheduled or enrolled — and what is left for a person to do
+# is listed for them, not left to be found.
+
+
+async def _background_model_check(study_id: str, actor_id: int) -> None:
+    """Ask the provider which model answers and record it, on the
+    platform's own initiative. Never raises."""
+    try:
+        requested = opponent.model
+        result = await opponent.async_which_model(actor_id=actor_id)
+        reg = get_registry()
+        with reg.platform_lock:
+            designated_model.record_check(
+                reg.platform_con(),
+                study_id=study_id,
+                actor_id=actor_id,
+                requested=requested,
+                reported=result.response_model,
+                ok=result.ok,
+                error=result.error_message or "",
+                request_id=result.request_id,
+            )
+    except Exception:
+        logger.exception("automatic model check failed for study %s; continuing", study_id)
+
+
+def _model_upkeep(
+    study_id: str, participant: dict, actor: dict, background: BackgroundTasks
+) -> dict:
+    """Called when a participant is scheduled (or, without a seed,
+    enrolled): if their allocation block has had no completed probe run,
+    start it; otherwise, if the designated model has not been verified
+    since something changed, ask the provider. Both run after the
+    response has gone. It starts nothing in a study without a designated
+    model, or while the application is set to another model (the roster
+    says so in red), and it never raises: a fault here must not cost an
+    enrolment."""
+    started = {"probe_run": None, "model_check": False}
+    try:
+        reg = get_registry()
+        con = reg.platform_con()
+        if designated_model.current(con, study_id) is None:
+            return started
+        state = designated_model.status(con, study_id, configured=opponent.model)["state"]
+        if state == designated_model.STATE_NOT_SET:
+            return started
+        block = _block_view(con, participant)["block"]
+        needs_run = (
+            block is not None
+            and drift_probe.current_set(con, study_id) is not None
+            and block not in drift_probe.block_runs(con, study_id)
+        )
+        if needs_run and not drift_probe.busy():
+            with reg.platform_lock:
+                run = drift_probe.start_run(
+                    con,
+                    study_id=study_id,
+                    purpose="block",
+                    block=block,
+                    actor_id=actor["id"],
+                    configured=opponent.model,
+                    temperature=opponent.temperature,
+                    prompt=opponent._prompt_identity("elenchus"),
+                    elenchus_version=elenchus_version,
+                )
+            background.add_task(drift_probe.execute, run["id"], opponent=opponent, reg=reg)
+            started["probe_run"] = run["id"]
+            logger.info(
+                "Probe run %d started by the platform for block %d of %s (on %s being "
+                "scheduled or enrolled)",
+                run["id"],
+                block,
+                study_id,
+                participant["participant_code"],
+            )
+        elif state == designated_model.STATE_UNVERIFIED:
+            background.add_task(_background_model_check, study_id, actor["id"])
+            started["model_check"] = True
+            logger.info("Model check started by the platform for %s", study_id)
+    except Exception:
+        logger.exception("model upkeep failed for study %s; continuing", study_id)
+    return started
+
+
+async def _probe_series(first_run_id: int, study_id: str, more: int, actor_id: int) -> None:
+    """Execute a started baseline run and then `more` further ones, one
+    after another — the whole baseline from one press. Stops at the first
+    run that does not complete: a provider that is failing is not asked
+    another twenty-five questions."""
+    reg = get_registry()
+    run = await drift_probe.execute(first_run_id, opponent=opponent, reg=reg)
+    for _ in range(more):
+        if run is None or run["status"] != "completed":
+            logger.warning("Baseline series for %s stopped: a run did not complete", study_id)
+            return
+        try:
+            with reg.platform_lock:
+                nxt = drift_probe.start_run(
+                    reg.platform_con(),
+                    study_id=study_id,
+                    purpose="baseline",
+                    block=None,
+                    actor_id=actor_id,
+                    configured=opponent.model,
+                    temperature=opponent.temperature,
+                    prompt=opponent._prompt_identity("elenchus"),
+                    elenchus_version=elenchus_version,
+                )
+        except Exception as exc:
+            logger.warning("Baseline series for %s stopped: %s", study_id, exc)
+            return
+        run = await drift_probe.execute(nxt["id"], opponent=opponent, reg=reg)
+
+
+def _study_todo(con, study_id: str, views: list[dict]) -> list[dict]:
+    """What is waiting in a study, in the order to deal with it. Each
+    item says **who** it is waiting on — `you` (the person at the
+    screen), `participant`, or `platform` (it is doing it now) — and what
+    to do, in a sentence. Read from the same rows the roster shows; it
+    writes nothing."""
+    todo: list[dict] = []
+
+    def add(who: str, text: str, *, code: str | None = None, urgent: bool = False) -> None:
+        todo.append({"who": who, "text": text, "participant_code": code, "urgent": urgent})
+
+    model = designated_model.status(con, study_id, configured=opponent.model)
+    if model["state"] in (designated_model.STATE_NOT_SET, designated_model.STATE_DIFFERS):
+        add("you", f"The designated model is not active. {model['message']}", urgent=True)
+    panel_set = drift_probe.current_set(con, study_id, with_spec=True)
+    if panel_set is not None and model["designated"]:
+        base = drift_probe.baseline(
+            con,
+            study_id,
+            set_sha256=panel_set["sha256"],
+            model=model["designated"],
+            planned=panel_set["spec"]["baseline_runs"],
+        )
+        if not base["ready"]:
+            add(
+                "platform" if drift_probe.busy() else "you",
+                f"The probe set's baseline has {base['runs']} of {base['planned']} runs"
+                + (
+                    ": a run is under way."
+                    if drift_probe.busy()
+                    else ": press Run the baseline under Model and probe set."
+                ),
+            )
+    for row in withdrawal.unfinished(con, study_id):
+        who = row["participant_code"] or "a judge"
+        add(
+            "you",
+            f"The erasure of {who}'s data was begun and did not finish: press Withdraw on "
+            "their row again (an administrator), and it will complete.",
+            code=row["participant_code"],
+            urgent=True,
+        )
+    flagged_blocks = set()
+    for view in views:
+        code = view["participant_code"]
+        gone = view.get("withdrawn")
+        if gone and gone["data"] == withdrawal.DATA_ERASED:
+            continue  # nothing of theirs is left to do anything about
+        c = view.get("consent") or {}
+        if gone:
+            c = {}  # stopped, data kept: no consent to chase, nothing to schedule
+            view = {**view, "concealed": False, "sessions": view.get("sessions") or []}
+        over = bool(view.get("sessions")) and all(
+            se["session_state"] in ("complete", "interrupted", "expired")
+            for se in view["sessions"]
+        )
+        if c.get("required") and c.get("state") != "given" and not over:
+            add(
+                "participant",
+                f"{code} has not completed the consent form — send (or re-send) their link.",
+                code=code,
+            )
+            continue
+        if view.get("concealed"):
+            add("you", f"{code}: schedule session 1 when a date is agreed.", code=code)
+            continue
+        if (
+            c.get("state") == "given"
+            and c.get("researcher_statement_expected")
+            and not c.get("researcher")
+        ):
+            add(
+                "you", f"{code}: make the researcher's statement on their consent form.", code=code
+            )
+        probe = view.get("block_probe")
+        sessions = view.get("sessions") or []
+        not_begun = sessions and sessions[0]["session_state"] is None
+        if probe and view.get("block") not in flagged_blocks:
+            if not probe["done"] and not_begun:
+                flagged_blocks.add(view["block"])
+                add(
+                    "platform" if drift_probe.busy() else "you",
+                    f"Block {view['block']} has had no completed probe run"
+                    + (
+                        ": one is under way."
+                        if drift_probe.busy()
+                        else ": press Run before block under Model and probe set, "
+                        "and postpone the session if it cannot be made."
+                    ),
+                    urgent=not drift_probe.busy(),
+                )
+            elif probe["done"] and probe["flagged"]:
+                flagged_blocks.add(view["block"])
+                add(
+                    "you",
+                    f"Block {view['block']}'s probe run flagged drift: tell the study lead.",
+                    urgent=True,
+                )
+        for se in sessions:
+            label = f"{code} session {se['period']}"
+            if se.get("model") and se["model"]["differs"]:
+                add(
+                    "you",
+                    f"{label} was answered by {', '.join(se['model']['differs'])}, not the "
+                    "designated model: tell the study lead today.",
+                    code=code,
+                    urgent=True,
+                )
+            if (se.get("clock") or {}).get("paused"):
+                add(
+                    "you",
+                    f"{label}: the clock is paused — resume it when they are ready.",
+                    code=code,
+                    urgent=True,
+                )
+            ended = se["session_state"] in ("post_session", "surveyed", "complete", "interrupted")
+            if ended and not se.get("log"):
+                add("you", f"{label}: fill in the session log.", code=code)
+        if (view.get("release") or {}).get("state") == material_review.STATE_NOT_OPENED:
+            add(
+                "you",
+                f"{code}: their review of their own material did not open by itself (they "
+                "finished before reviews existed): press Open their review, and tell them it "
+                "is on their page.",
+                code=code,
+            )
+        window = view.get("window") or {}
+        if window.get("closed"):
+            add(
+                "you",
+                f"{code}: the window for session 2 has closed — tell the study lead.",
+                code=code,
+            )
+    if judge_consent.required(con, study_id):
+        judges = {j["id"]: j["display_name"] for j in pdb.list_judges(con)}
+        waiting = sorted(
+            {
+                p["judge_actor_id"]
+                for p in pdb.list_text_pairs_for_study(con, study_id)
+                if judge_consent.standing(con, study_id, p["judge_actor_id"]) is None
+                and not withdrawal.judge_withdrawn(con, study_id, p["judge_actor_id"])
+            }
+        )
+        for judge_id in waiting:
+            add(
+                "judge",
+                f"Judge {judges.get(judge_id) or judge_id} has not completed the judges' consent "
+                "form — it is the first thing in their queue; their pairs open when it is in.",
+            )
+    checklist = coverage_checklist.current(con, study_id)
+    if checklist is not None:
+        judge_names = {j["id"]: j["display_name"] for j in pdb.list_judges(con)}
+        lacking: dict[int, int] = {}
+        for a in pdb.list_text_assignments_for_study(con, study_id):
+            if a["status"] != "completed" or withdrawal.judge_withdrawn(
+                con, study_id, a["judge_actor_id"]
+            ):
+                continue
+            if coverage_checklist.answered(con, a["id"], checklist) is None:
+                lacking[a["judge_actor_id"]] = lacking.get(a["judge_actor_id"], 0) + 1
+        for judge_id, count in sorted(lacking.items()):
+            add(
+                "judge",
+                f"Judge {judge_names.get(judge_id) or judge_id} rated {count} text"
+                f"{'' if count == 1 else 's'} without the current coverage checklist (it was "
+                "uploaded or replaced afterwards): ask them to reopen those pairs and complete it.",
+            )
+    order = {"you": 0, "platform": 1, "participant": 2, "judge": 3}
+    todo.sort(key=lambda item: (not item["urgent"], order[item["who"]]))
+    return todo
 
 
 @app.post("/api/admin/study/sessions/{session_id}/interrupt")
@@ -2219,6 +2573,7 @@ def admin_interrupt_session(session_id: int, actor: dict = Depends(auth.require_
         session["state"],
         actor["id"],
     )
+    _open_review_if_due(_participant_of_session(con, session))
     return {"session_id": session_id, "state": updated["state"], "was_state": session["state"]}
 
 
@@ -2245,6 +2600,7 @@ def admin_log_deviation(
     session = pdb.find_study_session(con, session_id)
     if session is None or not session.get("study_token"):
         raise HTTPException(404, "Study session not found")
+    _refuse_if_erased(con, session_id=session_id)
     try:
         with reg.platform_lock:
             record = pdb.create_session_deviation(
@@ -2425,6 +2781,174 @@ def _consent_participant(study_id: str, participant_id: int) -> dict:
     return participant
 
 
+def _session_material(base_id: str | None) -> dict | None:
+    """What a session's own database holds that its participant reviews
+    before release: the exchanges with the model, and the record of
+    claims and tensions. Read only; None if the database is not there."""
+    reg = get_registry()
+    if not base_id or pdb.find_base(reg.platform_con(), base_id) is None:
+        return None
+    try:
+        with reg.hold(base_id, transient=True) as handle:
+            state = handle.state
+            return {
+                "conversation": state.get_conversation(),
+                "record": {
+                    "commitments": state.C,
+                    "denials": state.D,
+                    "implications": state.I,
+                    "contested": state.contested_tensions,
+                    "open": state.T,
+                },
+            }
+    except Exception:
+        logger.exception("Could not read a session's material: base=%s", base_id)
+        return None
+
+
+def _open_review_if_due(participant_id: int | None, *, actor_id: int | None = None):
+    """Open a participant's review of their own material if it is due
+    (material_review.py) — called where a session ends and where a consent
+    is given. It never raises: a fault here must not cost the end of a
+    session or a consent."""
+    if participant_id is None:
+        return None
+    reg = get_registry()
+    try:
+        with reg.platform_lock:
+            con = reg.platform_con()
+            participant = pdb.find_study_participant(con, participant_id)
+            if participant is None:
+                return None
+            return material_review.ensure_open(con, participant, actor_id=actor_id)
+    except Exception:
+        logger.exception("Could not open the material review: participant_id=%s", participant_id)
+        return None
+
+
+def _participant_of_session(con, session: dict | None) -> int | None:
+    token = pdb.find_participant_token(con, (session or {}).get("study_token") or "") or {}
+    return token.get("participant_id")
+
+
+def _participant_material(token: str) -> tuple[dict, list[dict]]:
+    """The participant behind a page link, and their material in items —
+    only once their review exists; before that there is nothing to show."""
+    con = get_registry().platform_con()
+    try:
+        participant = participant_page.participant_for(con, token)
+    except LookupError as e:
+        raise HTTPException(404, str(e)) from None
+    state = material_review.state_of(con, participant)
+    if state not in (material_review.STATE_OPEN, material_review.STATE_CLOSED):
+        return participant, []
+    return participant, material_review.build_items(con, participant, load_base=_session_material)
+
+
+@app.get("/api/participant/{token}/material")
+def participant_material(token: str):
+    """Public — a participant's own material for review before release:
+    their texts, their exchanges with the model and the record of their
+    claims and tensions, in passages, with what they have asked for so
+    far. Empty until their review has opened."""
+    participant, items = _participant_material(token)
+    return material_review.page_view(get_registry().platform_con(), participant, items)
+
+
+class MaterialChoicesRequest(BaseModel):
+    """Body for a participant's review: items to withhold, passages to
+    remove (item key → positions), and whether they have finished."""
+
+    withheld: list = []
+    removed: dict = {}
+    finished: bool = False
+
+
+@app.post("/api/participant/{token}/material")
+def participant_material_submit(token: str, req: MaterialChoicesRequest):
+    """Public — a participant saves what they want withheld or removed.
+    Every save is kept; the newest counts; changes stop when the 14 days
+    are over."""
+    participant, items = _participant_material(token)
+    reg = get_registry()
+    with reg.platform_lock:
+        try:
+            material_review.submit(
+                reg.platform_con(),
+                participant,
+                items,
+                {"withheld": req.withheld, "removed": req.removed, "finished": req.finished},
+            )
+        except material_review.ReviewError as e:
+            raise HTTPException(422, detail={"user_message": str(e)}) from None
+        except material_review.ReviewConflict as e:
+            raise HTTPException(409, detail={"status": e.code, "user_message": str(e)}) from None
+    return material_review.page_view(reg.platform_con(), participant, items)
+
+
+@app.post("/api/admin/study/{study_id}/participants/{participant_id}/review/open")
+def admin_open_material_review(
+    study_id: str, participant_id: int, actor: dict = Depends(auth.require_researcher)
+):
+    """Open a participant's review of their own material when the
+    platform could not do it by itself at the end of their last session
+    (someone who finished before reviews existed). Nothing happens if it
+    is not due, or is open already."""
+    participant = _consent_participant(study_id, participant_id)
+    _open_review_if_due(participant_id, actor_id=actor["id"])
+    return _participant_view(get_registry().platform_con(), participant)
+
+
+@app.get("/api/participant/{token}")
+def participant_page_view(token: str):
+    """Public — a participant's own page, reached by their one personal
+    link: the consent form or their copy of it, and each of their
+    sessions with whether it is open. No account, no session; never the
+    topic, the condition, their name or their code."""
+    return _consent_call(participant_page.view, token=token)
+
+
+@app.post("/api/participant/{token}/consent")
+def participant_page_consent(token: str, req: ConsentGiveRequest):
+    """Public — a participant submits the consent form on their page."""
+    con = get_registry().platform_con()
+    try:
+        participant = participant_page.participant_for(con, token)
+    except LookupError as e:
+        raise HTTPException(404, str(e)) from None
+    if withdrawal.is_withdrawn(con, participant["id"]):
+        raise HTTPException(
+            409,
+            {
+                "status": "withdrawn",
+                "user_message": "You have withdrawn from this study, so there is nothing to "
+                "complete here. Please write to the study team if that is not right.",
+            },
+        )
+    _consent_call(
+        consent.give_for_participant,
+        participant=participant,
+        answers=req.answers,
+        typed_name=req.typed_name,
+    )
+    _open_review_if_due(participant["id"])  # consent given after their sessions were over
+    return _consent_call(participant_page.view, token=token)
+
+
+@app.post("/api/admin/study/{study_id}/participants/{participant_id}/page")
+def admin_make_participant_page(
+    study_id: str, participant_id: int, actor: dict = Depends(auth.require_researcher)
+):
+    """Make a participant's personal link if they have none (someone
+    enrolled before participants had pages). Asked again, it changes
+    nothing: a page keeps its address."""
+    participant = _consent_participant(study_id, participant_id)
+    reg = get_registry()
+    with reg.platform_lock:
+        participant_page.ensure(reg.platform_con(), participant=participant, actor_id=actor["id"])
+    return _participant_view(reg.platform_con(), participant)
+
+
 @app.get("/api/consent/{token}")
 def consent_page(token: str):
     """Public — reached by a participant's personal consent link. The
@@ -2436,7 +2960,10 @@ def consent_page(token: str):
 @app.post("/api/consent/{token}")
 def consent_give(token: str, req: ConsentGiveRequest):
     """Public — a participant submits their completed consent form."""
-    _consent_call(consent.give, token=token, answers=req.answers, typed_name=req.typed_name)
+    record = _consent_call(
+        consent.give, token=token, answers=req.answers, typed_name=req.typed_name
+    )
+    _open_review_if_due((record or {}).get("participant_id"))
     return _consent_call(consent.public_view, token=token)
 
 
@@ -2447,19 +2974,353 @@ def admin_get_consent(study_id: str, actor: dict = Depends(auth.require_research
     con = get_registry().platform_con()
     if pdb.find_study_config(con, study_id) is None:
         raise HTTPException(404, "Study not found")
-    return consent.summary(con, study_id)
+    return _consent_summary(con, study_id)
+
+
+def _consent_summary(con, study_id: str) -> dict:
+    """The participants' form with its count, and the judges' form (None
+    if the study has none) with its own."""
+    return {**consent.summary(con, study_id), "judge_form": judge_consent.summary(con, study_id)}
 
 
 @app.post("/api/admin/study/{study_id}/consent/form")
 def admin_upload_consent_form(
     study_id: str, req: ConsentFormRequest, actor: dict = Depends(auth.require_researcher)
 ):
-    """Upload the study's consent form (the file's text). In the audit
-    log. From then on the study's sessions are gated on consent."""
+    """Upload a consent form for the study (the file's text) — the
+    participants', or, if the file says `"audience": "judge"`, the
+    judges'. In the audit log. From then on the study's sessions (or its
+    judging) are gated on consent."""
     _consent_call(
         consent.upload_form, study_id=study_id, content=req.content, actor_id=actor["id"]
     )
-    return consent.summary(get_registry().platform_con(), study_id)
+    return _consent_summary(get_registry().platform_con(), study_id)
+
+
+def _refuse_if_erased(con, *, session_id: int | None = None, participant_id: int | None = None):
+    """Nothing new is recorded about someone whose data was erased at
+    their request — a deviation, a session log or a transcript added
+    afterwards would put back what they asked to have removed."""
+    if participant_id is None and session_id is not None:
+        session = pdb.find_study_session(con, session_id) or {}
+        token = pdb.find_participant_token(con, session.get("study_token") or "") or {}
+        participant_id = token.get("participant_id")
+    if withdrawal.is_erased(con, participant_id):
+        raise HTTPException(
+            409,
+            detail={
+                "status": "erased",
+                "user_message": "This participant's data was erased at their request: nothing "
+                "more is recorded about them.",
+            },
+        )
+
+
+class WithdrawalRequest(BaseModel):
+    """Body for recording a withdrawal: whether the data is `kept` or
+    `erased`, the day the person asked (today if left out), an optional
+    note, and — for an erasure — `confirm`: the participant's code (or
+    the judge's name) typed out."""
+
+    data: str
+    asked_on: str | None = None
+    note: str = ""
+    confirm: str = ""
+
+
+def _withdrawal_checked(req: WithdrawalRequest, actor: dict, *, expected: str):
+    """Validate a withdrawal request. An erasure is an administrator's
+    act and needs its target typed out."""
+    try:
+        data, asked_on, note = withdrawal.validate(req.data, req.asked_on, req.note)
+    except withdrawal.WithdrawalError as e:
+        raise HTTPException(422, detail={"user_message": str(e)}) from None
+    if data == withdrawal.DATA_ERASED:
+        if actor.get("kind") != "admin":
+            raise HTTPException(
+                403,
+                detail={
+                    "user_message": "Erasing someone's data is an administrator's act. You "
+                    "can record that they have stopped, with their data kept."
+                },
+            )
+        if req.confirm.strip() != expected:
+            raise HTTPException(
+                422,
+                detail={
+                    "user_message": f"To erase, type {expected!r} exactly: this cannot be undone."
+                },
+            )
+    return data, asked_on, note
+
+
+def _already_withdrawn(state: dict | None, data: str) -> bool:
+    """Nothing left to record: they have withdrawn, and the act asked
+    for would not go further than the one on record."""
+    return (
+        state is not None
+        and state["complete"]
+        and (data == withdrawal.DATA_KEPT or state["data"] == withdrawal.DATA_ERASED)
+    )
+
+
+def _erasure_report(con, study_id: str) -> dict:
+    """What an erasure leaves for people to do: copies of exports already
+    downloaded, and the backups, which the application cannot reach."""
+    retention = backup_mod.policy().retention_days
+    return {
+        "promised_days": withdrawal.PROMISED_DAYS,
+        "backup_retention_days": retention,
+        "backups_keep_the_promise": 0 < retention <= withdrawal.PROMISED_DAYS,
+        "export_downloads": withdrawal.export_downloads(con, study_id),
+    }
+
+
+def _remove_stored_exports(study_id: str) -> int:
+    """Delete the study's export archives held on the server (and their
+    names keys): they were made before an erasure and still hold what
+    was erased. A new export is one press."""
+    removed = 0
+    directory = _exports_dir()
+    for entry in _study_exports(study_id):
+        for name in (entry["name"], entry["pseudonym_file"]):
+            if name and os.path.isfile(os.path.join(directory, name)):
+                os.remove(os.path.join(directory, name))
+        removed += 1
+    # ... and any open release built before: it held their material too.
+    for entry in _study_releases(study_id):
+        os.remove(os.path.join(directory, entry["name"]))
+        removed += 1
+    if removed:
+        logger.warning(
+            "Stored exports removed after an erasure: study=%s archives=%d", study_id, removed
+        )
+    return removed
+
+
+@app.get("/api/admin/study/{study_id}/withdrawals")
+def admin_list_withdrawals(study_id: str, actor: dict = Depends(auth.require_researcher)):
+    """The study's withdrawals — its log — with what an erasure leaves
+    for people to do."""
+    con = get_registry().platform_con()
+    if pdb.find_study_config(con, study_id) is None:
+        raise HTTPException(404, "Study not found")
+    return {"withdrawals": withdrawal.log_view(con, study_id), **_erasure_report(con, study_id)}
+
+
+@app.post("/api/admin/study/{study_id}/participants/{participant_id}/withdraw")
+def admin_withdraw_participant(
+    study_id: str,
+    participant_id: int,
+    req: WithdrawalRequest,
+    actor: dict = Depends(auth.require_researcher),
+):
+    """Record that a participant has withdrawn. `kept`: a session under
+    way is closed, links not yet opened are voided, nothing more can be
+    scheduled; what was collected stays. `erased` (an administrator,
+    with the code typed out): all of that, and then their sessions,
+    texts and records are removed — the one place a study's records are
+    deleted through the application. Logged either way."""
+    participant = _consent_participant(study_id, participant_id)
+    data, asked_on, note = _withdrawal_checked(
+        req, actor, expected=participant["participant_code"]
+    )
+    reg = get_registry()
+    con = reg.platform_con()
+    state = withdrawal.participant_state(con, participant_id)
+    if _already_withdrawn(state, data):
+        raise HTTPException(
+            409,
+            detail={
+                "status": "already_withdrawn",
+                "user_message": f"{participant['participant_code']} has already withdrawn"
+                + (
+                    " and their data has been erased."
+                    if state["data"] == withdrawal.DATA_ERASED
+                    else ", with their data kept. To erase it, choose erase."
+                ),
+            },
+        )
+    resuming = state is not None and not state["complete"]
+    with reg.platform_lock:
+        stopped = withdrawal.stop_participant(con, participant, actor_id=actor["id"])
+        withdrawal_id = (
+            state["id"]
+            if resuming
+            else withdrawal.open_record(
+                con,
+                study_id=study_id,
+                subject=withdrawal.SUBJECT_PARTICIPANT,
+                participant=participant,
+                data=data,
+                asked_on=asked_on,
+                note=note,
+                actor=actor,
+            )
+        )
+    if data == withdrawal.DATA_ERASED or resuming:
+        # The per-session databases: the dialogues, drafts and capture
+        # logs. Then the platform's rows; then the archives made before.
+        databases = 0
+        for owner_id in withdrawal.session_actor_ids(con, participant):
+            for base in pdb.list_bases_for_actor(con, owner_id):
+                databases += bool(_delete_base(base["id"]))
+        with reg.platform_lock:
+            removed = withdrawal.erase_participant_rows(con, participant, actor_id=actor["id"])
+        removed.update(
+            {
+                "session_databases": databases,
+                "stored_exports": _remove_stored_exports(study_id),
+                **stopped,
+            }
+        )
+        with reg.platform_lock:
+            withdrawal.finish(con, withdrawal_id, removed)
+    fresh = pdb.find_study_participant(con, participant_id)
+    return {"participant": _participant_view(con, fresh), **_erasure_report(con, study_id)}
+
+
+@app.post("/api/admin/study/{study_id}/judges/{judge_actor_id}/withdraw")
+def admin_withdraw_judge(
+    study_id: str,
+    judge_actor_id: int,
+    req: WithdrawalRequest,
+    actor: dict = Depends(auth.require_researcher),
+):
+    """Record that a judge has withdrawn from a study. `kept`: their
+    queue in the study closes and nothing more is assigned; what they
+    rated stays. `erased` (an administrator, with the judge's name typed
+    out): their ratings, justifications, rankings and guesses in the
+    study are removed, with their assignments."""
+    reg = get_registry()
+    con = reg.platform_con()
+    judge = pdb.find_actor_by_id(con, judge_actor_id)
+    if judge is None or judge.get("kind") != "judge":
+        raise HTTPException(404, "Judge not found")
+    if pdb.find_study_config(con, study_id) is None:
+        raise HTTPException(404, "Study not found")
+    data, asked_on, note = _withdrawal_checked(
+        req, actor, expected=judge.get("display_name") or str(judge_actor_id)
+    )
+    state = withdrawal.judge_state(con, study_id, judge_actor_id)
+    if _already_withdrawn(state, data):
+        raise HTTPException(
+            409,
+            detail={
+                "status": "already_withdrawn",
+                "user_message": "This judge has already withdrawn from the study"
+                + (
+                    " and their ratings have been erased."
+                    if state["data"] == withdrawal.DATA_ERASED
+                    else ", with their ratings kept. To erase them, choose erase."
+                ),
+            },
+        )
+    resuming = state is not None and not state["complete"]
+    erasing = data == withdrawal.DATA_ERASED or resuming
+    removed: dict = {}
+    with reg.platform_lock:
+        withdrawal_id = (
+            state["id"]
+            if resuming
+            else withdrawal.open_record(
+                con,
+                study_id=study_id,
+                subject=withdrawal.SUBJECT_JUDGE,
+                judge_actor_id=judge_actor_id,
+                data=data,
+                asked_on=asked_on,
+                note=note,
+                actor=actor,
+            )
+        )
+        if erasing:
+            removed = withdrawal.erase_judge_rows(con, study_id, judge_actor_id)
+    if erasing:
+        removed["stored_exports"] = _remove_stored_exports(study_id)
+        with reg.platform_lock:
+            withdrawal.finish(con, withdrawal_id, removed)
+    return {"withdrawals": withdrawal.log_view(con, study_id), **_erasure_report(con, study_id)}
+
+
+class JudgeConsentAgainRequest(BaseModel):
+    """Body for asking a judge to consent again: why."""
+
+    reason: str = ""
+
+
+def _judge_in_study(study_id: str, judge_actor_id: int) -> dict:
+    con = get_registry().platform_con()
+    judge = pdb.find_actor_by_id(con, judge_actor_id)
+    has_work = any(
+        p["judge_actor_id"] == judge_actor_id for p in pdb.list_text_pairs_for_study(con, study_id)
+    )
+    if judge is None or not has_work:
+        raise HTTPException(404, "Judge not found in this study")
+    return judge
+
+
+def _judge_consent_overview(con, judge_actor_id: int) -> dict:
+    """A judge's consent forms — less those of a study they have
+    withdrawn from, where there is nothing left to ask."""
+    studies = {p["study_id"] for p in pdb.list_text_pairs_for_judge(con, judge_actor_id)}
+    gone = {s for s in studies if withdrawal.judge_withdrawn(con, s, judge_actor_id)}
+    return judge_consent.overview(con, judge_actor_id, skip_studies=gone)
+
+
+@app.get("/api/judge/consent")
+def judge_consent_overview(actor: dict = Depends(auth.require_judge)):
+    """The judge's own consent forms: those still to complete — one per
+    study they have work in that asks for one — and their copies of the
+    ones completed."""
+    return _judge_consent_overview(get_registry().platform_con(), actor["id"])
+
+
+@app.post("/api/judge/consent/{form_id}")
+def judge_consent_give(
+    form_id: int, req: ConsentGiveRequest, actor: dict = Depends(auth.require_judge)
+):
+    """A judge submits the judges' consent form. Their pairs in that
+    study open from then on."""
+    _consent_call(
+        judge_consent.give,
+        judge=actor,
+        form_id=form_id,
+        answers=req.answers,
+        typed_name=req.typed_name,
+    )
+    return _judge_consent_overview(get_registry().platform_con(), actor["id"])
+
+
+@app.get("/api/admin/study/{study_id}/judges/{judge_actor_id}/consent")
+def admin_judge_consent(
+    study_id: str, judge_actor_id: int, actor: dict = Depends(auth.require_researcher)
+):
+    """A judge's completed consent form in a study, statement by
+    statement, with every earlier time they consented."""
+    _judge_in_study(study_id, judge_actor_id)
+    return judge_consent.detail(get_registry().platform_con(), study_id, judge_actor_id)
+
+
+@app.post("/api/admin/study/{study_id}/judges/{judge_actor_id}/consent/ask-again")
+def admin_judge_consent_again(
+    study_id: str,
+    judge_actor_id: int,
+    req: JudgeConsentAgainRequest,
+    actor: dict = Depends(auth.require_researcher),
+):
+    """Ask a judge to consent again (with a reason): their consent is set
+    aside — and kept — and their pairs in this study shut until they
+    complete the form again."""
+    _judge_in_study(study_id, judge_actor_id)
+    _consent_call(
+        judge_consent.set_aside,
+        study_id=study_id,
+        judge_actor_id=judge_actor_id,
+        actor_id=actor["id"],
+        reason=req.reason,
+    )
+    return judge_consent.detail(get_registry().platform_con(), study_id, judge_actor_id)
 
 
 @app.post("/api/admin/study/{study_id}/participants/{participant_id}/consent/link")
@@ -2528,6 +3389,8 @@ class ProbeRunRequest(BaseModel):
 
     purpose: str = "block"
     block: int | None = None
+    # For a baseline: how many runs to make, one after another.
+    count: int = 1
 
 
 def _model_call(fn, **kwargs):
@@ -2654,6 +3517,11 @@ async def admin_start_probe_run(
     allocation block, or an extra one. It answers at once with the run as
     `running`; the items are asked after the response has gone, and the
     Study tab reads the run again until it has finished."""
+    if req.count < 1 or req.count > 50 or (req.count > 1 and req.purpose != "baseline"):
+        raise HTTPException(
+            422,
+            detail={"user_message": "Only a baseline is made as a series, of 1 to 50 runs."},
+        )
     run = _model_call(
         drift_probe.start_run,
         study_id=study_id,
@@ -2665,8 +3533,11 @@ async def admin_start_probe_run(
         prompt=opponent._prompt_identity("elenchus"),
         elenchus_version=elenchus_version,
     )
-    background.add_task(drift_probe.execute, run["id"], opponent=opponent, reg=get_registry())
-    return {"run": drift_probe.describe_run(run)}
+    if req.count > 1:
+        background.add_task(_probe_series, run["id"], study_id, req.count - 1, actor["id"])
+    else:
+        background.add_task(drift_probe.execute, run["id"], opponent=opponent, reg=get_registry())
+    return {"run": drift_probe.describe_run(run), "series": req.count}
 
 
 @app.get("/api/admin/study/{study_id}/probe/runs/{run_id}")
@@ -2727,6 +3598,7 @@ def admin_save_session_log(
     """Save the administrator's log for a session: whether consent was
     confirmed aloud, and anything the participant said. Every submission
     is kept; the newest is the session's log."""
+    _refuse_if_erased(get_registry().platform_con(), session_id=session_id)
     _clock_call(
         session_log.record,
         session_id=session_id,
@@ -2802,8 +3674,8 @@ def consume_participant_token(token: str, response: Response):
                 detail={
                     "status": "consent_required",
                     "user_message": "Before this session can start, the study needs your "
-                    "consent form. Please complete it using the consent link the study team "
-                    "sent you — or write to them — and then open this link again.",
+                    "consent form. Please complete it on your study page — the personal link "
+                    "the study team sent you — or write to them, and then open this link again.",
                 },
             )
         gate = pdb.second_session_gate(reg.platform_con(), pending)
@@ -3028,6 +3900,74 @@ def admin_list_study_exports(study_id: str, actor: dict = Depends(auth.require_r
     return {"exports": _study_exports(study_id.strip())}
 
 
+def _study_releases(study_id: str) -> list[dict]:
+    """This study's open-release archives (open_release.py), newest first."""
+    import re
+
+    pattern = re.compile(
+        rf"^{open_release.PREFIX}-{re.escape(study_id)}-(\d{{8}}-\d{{6}})\.tar\.gz$"
+    )
+    directory = _exports_dir()
+    found = []
+    if os.path.isdir(directory):
+        for name in os.listdir(directory):
+            m = pattern.match(name)
+            path = os.path.join(directory, name)
+            if m and os.path.isfile(path):
+                found.append(
+                    {"name": name, "created": m.group(1), "size_bytes": os.path.getsize(path)}
+                )
+    return sorted(found, key=lambda e: e["created"], reverse=True)
+
+
+@app.get("/api/admin/study/{study_id}/release")
+def admin_release_preview(study_id: str, actor: dict = Depends(auth.require_admin)):
+    """What an open release built now would hold — whose material is
+    ready, whose review is still open and until when — and the releases
+    already built. Admin only; counts and codes, no content."""
+    con = get_registry().platform_con()
+    if pdb.find_study_config(con, study_id) is None:
+        raise HTTPException(404, "Study not found")
+    return {**open_release.preview(con, study_id), "releases": _study_releases(study_id)}
+
+
+@app.post("/api/admin/study/{study_id}/release")
+def admin_build_release(study_id: str, actor: dict = Depends(auth.require_admin)):
+    """Build the open release: for every participant the panel's ratings
+    and their questionnaire answers under a code, and — for those who
+    agreed and whose 14-day review is over — their own material, less
+    what they withheld or removed. Admin only; in the audit log."""
+    reg = get_registry()
+    try:
+        built = open_release.build(
+            study_id.strip(),
+            output_dir=_exports_dir(),
+            built_by=actor["id"],
+            reg=reg,
+            load_base=_session_material,
+        )
+    except LookupError as e:
+        raise HTTPException(404, str(e)) from None
+    built.pop("archive", None)
+    return {**built, "releases": _study_releases(study_id.strip())}
+
+
+@app.get("/api/admin/study/{study_id}/releases/{name}")
+def admin_download_release(study_id: str, name: str, actor: dict = Depends(auth.require_admin)):
+    """Download one open-release archive. Admin only; in the audit log."""
+    if name not in {e["name"] for e in _study_releases(study_id.strip())}:
+        raise HTTPException(404, "No such release for this study")
+    _audit_download(
+        audit_log.EXPORT_DOWNLOADED, actor, name, kind="open_release", study_id=study_id.strip()
+    )
+    logger.info(
+        "Open release downloaded: study=%s file=%s by actor=%d", study_id, name, actor["id"]
+    )
+    return FileResponse(
+        os.path.join(_exports_dir(), name), media_type="application/gzip", filename=name
+    )
+
+
 @app.get("/api/admin/study/{study_id}/exports/{name}")
 def admin_download_study_export(
     study_id: str, name: str, actor: dict = Depends(auth.require_researcher)
@@ -3149,6 +4089,7 @@ def admin_upload_transcript(
     participant = pdb.find_study_participant(get_registry().platform_con(), req.participant_id)
     if participant is None or participant["study_id"] != study_id:
         raise HTTPException(404, "No such participant in this study")
+    _refuse_if_erased(get_registry().platform_con(), participant_id=participant["id"])
     return {
         "transcript": _transcript_call(
             interview_transcripts.upload,
@@ -3327,6 +4268,17 @@ def admin_list_judges(actor: dict = Depends(auth.require_researcher)):
     return {"judges": pdb.list_judges(get_registry().platform_con())}
 
 
+def _pairs_ready(con, study_id: str) -> list[dict]:
+    """Participants whose two texts can be given to a judge: both are in,
+    and they have not been erased (an erased text keeps its row — the
+    ratings of it stay — but there is nothing left to read)."""
+    return [
+        e
+        for e in pdb.list_participants_with_both_texts(con, study_id)
+        if not withdrawal.is_erased(con, e["participant"]["id"])
+    ]
+
+
 def _text_label(con, text: dict) -> dict:
     """The researcher's (unblinded) view of a submitted text."""
     session = pdb.find_study_session(con, text["session_id"]) or {}
@@ -3345,6 +4297,9 @@ def _text_label(con, text: dict) -> dict:
         "topic_title": text["topic_title"],
         "word_count": text["word_count"],
         "submitted_at": text["submitted_at"],
+        # The writer withdrew and the text's content was deleted; the
+        # panel's ratings of it are kept.
+        "erased": bool(participant and withdrawal.is_erased(con, participant["id"])),
     }
 
 
@@ -3368,8 +4323,11 @@ def admin_list_study_texts(study_id: str, actor: dict = Depends(auth.require_res
             }
         )
     judges = {j["id"]: j for j in pdb.list_judges(con)}
+    checklist = coverage_checklist.current(con, study_id)
     progress = {}
     for pair in pairs:
+        if pair["status"] != "completed" and withdrawal.is_erased(con, pair["participant_id"]):
+            continue  # cannot be finished: the texts were erased
         row = progress.setdefault(
             pair["judge_actor_id"],
             {
@@ -3380,6 +4338,11 @@ def admin_list_study_texts(study_id: str, actor: dict = Depends(auth.require_res
                 "texts_rated": 0,
                 "guesses": 0,
                 "guesses_required": 0,
+                # Rated texts that have answers to the study's current
+                # coverage checklist (None: the study has no checklist).
+                "checklists": 0 if checklist else None,
+                "consent": judge_consent.panel_view(con, study_id, pair["judge_actor_id"]),
+                "withdrawn": withdrawal.judge_state(con, study_id, pair["judge_actor_id"]),
             },
         )
         row["assigned"] += 1
@@ -3388,16 +4351,58 @@ def admin_list_study_texts(study_id: str, actor: dict = Depends(auth.require_res
         for text_id in (pair["label_a_text_id"], pair["label_b_text_id"]):
             a = pdb.find_text_assignment_for_pair_text(con, pair["id"], text_id)
             row["texts_rated"] += bool(a and a["status"] == "completed")
+            if checklist and a and a["status"] == "completed":
+                row["checklists"] += (
+                    coverage_checklist.answered(con, a["id"], checklist) is not None
+                )
             row["guesses"] += (
                 pdb.latest_condition_guess(con, pair["judge_actor_id"], text_id) is not None
             )
-    ready = pdb.list_participants_with_both_texts(con, study_id)
+    ready = _pairs_ready(con, study_id)
     return {
         "study_id": study_id,
         "texts": out,
         "pairs_available": len(ready),
         "judges": list(progress.values()),
+        "checklist": coverage_checklist.summary(con, study_id)["checklist"],
     }
+
+
+class ChecklistUploadRequest(BaseModel):
+    """Body for uploading the coverage checklist: the file's text."""
+
+    content: str
+
+
+@app.get("/api/admin/study/{study_id}/checklist")
+def admin_get_checklist(study_id: str, actor: dict = Depends(auth.require_researcher)):
+    """The study's coverage checklist: its version and how many points
+    each topic has. A study without one asks no checklist of its judges."""
+    con = get_registry().platform_con()
+    if pdb.find_study_config(con, study_id) is None:
+        raise HTTPException(404, "Study not found")
+    return coverage_checklist.summary(con, study_id)
+
+
+@app.post("/api/admin/study/{study_id}/checklist")
+def admin_upload_checklist(
+    study_id: str, req: ChecklistUploadRequest, actor: dict = Depends(auth.require_researcher)
+):
+    """Upload the study's coverage checklist (the file's text). In the
+    audit log. From then on a judge completes it with each text's ratings."""
+    reg = get_registry()
+    with reg.platform_lock:
+        try:
+            coverage_checklist.upload(
+                reg.platform_con(), study_id=study_id, content=req.content, actor_id=actor["id"]
+            )
+        except coverage_checklist.ChecklistError as e:
+            raise HTTPException(422, detail={"user_message": str(e)}) from None
+        except coverage_checklist.ChecklistConflict as e:
+            raise HTTPException(409, detail={"status": e.code, "user_message": str(e)}) from None
+        except LookupError as e:
+            raise HTTPException(404, str(e)) from None
+    return coverage_checklist.summary(reg.platform_con(), study_id)
 
 
 @app.post("/api/admin/study/{study_id}/text-assignments")
@@ -3419,9 +4424,16 @@ def admin_assign_texts(
     judge = pdb.find_actor_by_id(con, req.judge_actor_id)
     if judge is None or judge.get("kind") != "judge":
         raise HTTPException(404, "Judge not found")
-    ready = {
-        e["participant"]["id"]: e for e in pdb.list_participants_with_both_texts(con, study_id)
-    }
+    if withdrawal.judge_withdrawn(con, study_id, req.judge_actor_id):
+        raise HTTPException(
+            409,
+            {
+                "status": "withdrawn",
+                "user_message": "This judge has withdrawn from the study: nothing more is "
+                "assigned to them.",
+            },
+        )
+    ready = {e["participant"]["id"]: e for e in _pairs_ready(con, study_id)}
     wanted = list(ready) if req.participant_ids is None else req.participant_ids
     unknown = [pid for pid in wanted if pid not in ready]
     if unknown:
@@ -3473,7 +4485,58 @@ def _judge_pair(con, pair_id: int, actor: dict) -> dict:
         raise HTTPException(404, "Pair not found")
     if pair["judge_actor_id"] != actor["id"] and actor.get("kind") != "admin":
         raise HTTPException(403, "Not your pair")
+    if withdrawal.is_erased(con, pair["participant_id"]):
+        raise HTTPException(
+            409,
+            detail={
+                "status": "erased",
+                "user_message": "This pair is no longer available: its writer withdrew from "
+                "the study and their texts were deleted. What you had rated is kept.",
+            },
+        )
+    if pair["judge_actor_id"] == actor["id"] and withdrawal.judge_withdrawn(
+        con, pair["study_id"], actor["id"]
+    ):
+        raise HTTPException(
+            409,
+            detail={
+                "status": "withdrawn",
+                "user_message": "You have withdrawn from this study, so its texts are no "
+                "longer open to you. Please write to the study team if that is not right.",
+            },
+        )
+    # No consent, no rating (judge_consent.py): a judge's pairs in a study
+    # with a judges' consent form stay shut until theirs is in.
+    if pair["judge_actor_id"] == actor["id"] and judge_consent.missing(
+        con, pair["study_id"], actor["id"]
+    ):
+        raise HTTPException(
+            409,
+            detail={
+                "status": "consent_required",
+                "user_message": "Before you rate these texts, the study needs your consent "
+                "form. It is at the top of your queue.",
+            },
+        )
     return pair
+
+
+def _judge_pairs(con, actor_id: int) -> list[dict]:
+    """A judge's queue: their pairs, in their own order — less those of a
+    study whose judges' consent form they have not completed yet."""
+    held: dict[str, bool] = {}
+    out = []
+    for pair in pdb.list_text_pairs_for_judge(con, actor_id):
+        if withdrawal.is_erased(con, pair["participant_id"]):
+            continue  # the texts are gone; what was rated is kept, and not reopened
+        study_id = pair["study_id"]
+        if study_id not in held:
+            held[study_id] = withdrawal.judge_withdrawn(
+                con, study_id, actor_id
+            ) or judge_consent.missing(con, study_id, actor_id)
+        if not held[study_id]:
+            out.append(pair)
+    return out
 
 
 def _pair_text_id(pair: dict, label: str) -> int:
@@ -3499,7 +4562,7 @@ def _judge_pair_status(con, pair: dict) -> dict:
 def _guessing(con, actor_id: int) -> dict:
     """The guessing pass: open once every pair in the judge's queue is
     completed; how many of the texts have a guess."""
-    pairs = pdb.list_text_pairs_for_judge(con, actor_id)
+    pairs = _judge_pairs(con, actor_id)
     completed = [p for p in pairs if p["status"] == "completed"]
     guessed = sum(
         pdb.latest_condition_guess(con, actor_id, tid) is not None
@@ -3520,7 +4583,7 @@ def judge_pair_queue(actor: dict = Depends(auth.require_judge)):
     here says who wrote a text or how."""
     con = get_registry().platform_con()
     queue = []
-    for pair in pdb.list_text_pairs_for_judge(con, actor["id"]):
+    for pair in _judge_pairs(con, actor["id"]):
         topics = {}
         for label in text_judging.LABELS:
             text = pdb.find_study_text(con, _pair_text_id(pair, label)) or {}
@@ -3533,7 +4596,13 @@ def judge_pair_queue(actor: dict = Depends(auth.require_judge)):
                 **_judge_pair_status(con, pair),
             }
         )
-    return {"pairs": queue, "guessing": _guessing(con, actor["id"])}
+    return {
+        "pairs": queue,
+        "guessing": _guessing(con, actor["id"]),
+        # How many consent forms stand between the judge and pairs not
+        # shown here (GET /api/judge/consent has them).
+        "consent_outstanding": len(_judge_consent_overview(con, actor["id"])["outstanding"]),
+    }
 
 
 @app.get("/api/judge/pairs/{pair_id}")
@@ -3561,6 +4630,13 @@ def judge_view_pair(pair_id: int, actor: dict = Depends(auth.require_judge)):
             "content": text["content"],
             "word_count": text["word_count"],
             "rating": ({k: latest[k] for k in ("ratings", "justifications")} if latest else None),
+            # The coverage checklist for this text's topic (None in a
+            # study without one), with the judge's answers so far.
+            "checklist": coverage_checklist.judge_view(
+                con,
+                assignment["id"] if assignment else None,
+                coverage_checklist.for_text(con, pair["study_id"], text),
+            ),
         }
     return {
         "pair_id": pair_id,
@@ -3594,6 +4670,16 @@ def judge_rate_pair_text(
     assignment = pdb.find_text_assignment_for_pair_text(con, pair_id, text_id)
     if assignment is None:
         raise HTTPException(404, "The text for this pair is gone")
+    # In a study with a coverage checklist a text is not rated without it:
+    # the points of the text's topic are answered in the same submission.
+    text = pdb.find_study_text(con, text_id) or {}
+    checklist = coverage_checklist.for_text(con, pair["study_id"], text) if text else None
+    answers = None
+    if checklist is not None:
+        try:
+            answers = coverage_checklist.validate_answers(checklist, req.checklist)
+        except coverage_checklist.ChecklistError as e:
+            raise HTTPException(400, {"user_message": str(e)}) from None
     with reg.platform_lock:
         rating_id = pdb.record_text_rating(
             con,
@@ -3603,14 +4689,20 @@ def judge_rate_pair_text(
             justifications=justifications,
             seconds_spent=req.seconds_spent,
         )
+        if checklist is not None:
+            coverage_checklist.record(
+                con, assignment_id=assignment["id"], checklist=checklist, answers=answers
+            )
         pdb.complete_pair_if_done(con, pair_id)
     logger.info(
-        "Text rated: pair=%d label=%s judge=%d rating_id=%d rubric=v%s seconds_spent=%s",
+        "Text rated: pair=%d label=%s judge=%d rating_id=%d rubric=v%s checklist=%s "
+        "seconds_spent=%s",
         pair_id,
         req.label,
         actor["id"],
         rating_id,
         text_judging.RUBRIC_VERSION,
+        f"v{checklist['version']}" if checklist else "none",
         req.seconds_spent,
     )
     return {"id": rating_id, "pair_id": pair_id, "label": req.label, "status": "submitted"}
@@ -3666,7 +4758,7 @@ def judge_guesses(actor: dict = Depends(auth.require_judge)):
     guessing = _guessing(con, actor["id"])
     items = []
     if guessing["open"]:
-        for pair in pdb.list_text_pairs_for_judge(con, actor["id"]):
+        for pair in _judge_pairs(con, actor["id"]):
             for label in text_judging.LABELS:
                 text_id = _pair_text_id(pair, label)
                 text = pdb.find_study_text(con, text_id) or {}
@@ -3819,6 +4911,19 @@ def _study_session_payload(session: dict) -> dict:
         # Time on the task: less the pauses, less any time given back.
         **_task_clock(session),
         "text_submitted": text is not None,
+        # The way back to the participant's own page, where the next
+        # session (and what follows) is — None for a hand-issued link.
+        "participant_page_token": (
+            participant_page.token_for(con, token["participant_id"])
+            if token.get("participant_id") is not None
+            else None
+        ),
+        # Their review of their own material has opened (it does when
+        # their last session ends): the last screen says where it is.
+        "material_review": (
+            token.get("participant_id") is not None
+            and material_review.find(con, token["participant_id"]) is not None
+        ),
         # The task was ended by the clock (the hard stop), so every screen
         # after it can say so — read from the record, not remembered.
         "timed_out": bool(text and text.get("submitted_by") == "timeout"),
@@ -4310,6 +5415,10 @@ def study_session_advance(
                 ),
             },
         )
+    if updated["state"] in ("complete", "interrupted", "expired"):
+        # Their last session has ended: their own material is now theirs
+        # to look over before anything is released (material_review.py).
+        _open_review_if_due(_participant_of_session(reg.platform_con(), updated))
     return _study_session_payload(updated)
 
 

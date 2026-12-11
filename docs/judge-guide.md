@@ -38,6 +38,15 @@ usable.
 You land on **Pairs to rate**. There is nothing else in the site for you
 to find your way around.
 
+**The first time, the consent form comes first.** If the study has a
+consent form for judges, your queue shows it before anything else: read
+it with the information letter you were sent, tick each statement you
+agree with, type your full name — it stands for your signature — and
+press **Give my consent**. Your pairs open straight away. The form stays
+at the foot of your queue (*your consent form*), where you can read or
+print your copy. If you do not agree with one of the required statements
+you cannot take part: write to the study team before going further.
+
 ## Your queue
 
 The list shows the pairs assigned to you, **TO DO** first and **DONE**
@@ -75,6 +84,14 @@ for.
 The sentences matter: they are read when the ratings are analysed, and
 they are what lets the study team see whether the panel is reacting to
 substance or to style. A sentence per dimension is required.
+
+**The checklist.** If the study has one, under each text's four ratings
+there is a short **checklist of points drawn from published documentation
+on that text's topic** — each text has the points of its own topic. For
+each point, choose the answer that fits what is on the page (for
+instance *not covered*, *partly covered*, *covered*). Judge what the text
+says, not what the writer probably knows; a point made in other words
+still counts. Every point needs an answer.
 
 Then **the pair**, in the bar at the bottom of the page — it stays in
 view while you scroll either text, so you can re-read both before you
