@@ -5,6 +5,8 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.21.1] — 2026-12-11
+
 ### Changed
 
 - **The open release's `participants.json` carries each participant's
