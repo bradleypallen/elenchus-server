@@ -26,7 +26,8 @@ published. What is in it:
   (`questionnaires.json`).
 - **Their own material — only for those who agreed to it, and only once
   their review is over** (`material/{code}/session-{n}/`: `text.txt`,
-  `transcript.json`, `record.json`): the participant ticked open
+  `transcript.json`, and for the structured session `record.json` and
+  `moves.json`, the move log): the participant ticked open
   publication on the consent form, has not withdrawn, and their 14 days
   have passed or they said they had finished
   (`material_review.releasable`). Their choices are applied by
@@ -44,6 +45,11 @@ transcripts, the consent records, or anything of a participant whose data
 was erased beyond their code, their sequence and the panel's ratings —
 their screening answers were erased with the rest, and the dates of their
 sessions are left out with them.
+
+**The archive is what participants allowed, not yet what is deposited.**
+The data management plan publishes *de-identified* transcripts, through a
+de-identification pipeline kept outside this application; this archive is
+that pipeline's input, and the manifest says so (`deposit_ready: false`).
 
 The archive and its audit-log row are one act: no row, no archive.
 Nothing here writes to a session's database. Timestamps are UTC.
@@ -74,7 +80,7 @@ from .study_export import _build_pseudonyms
 
 logger = logging.getLogger(__name__)
 
-RELEASE_FORMAT_VERSION = "2"
+RELEASE_FORMAT_VERSION = "3"
 PREFIX = "release"
 
 
@@ -210,6 +216,11 @@ def _write_material(dest: str, items: list[dict]) -> None:
                     )
                 turns[-1]["text"] += unit["text"]
             _write_json(os.path.join(folder, "transcript.json"), turns)
+        elif item["kind"] == material_review.KIND_MOVES:
+            _write_json(
+                os.path.join(folder, "moves.json"),
+                [{"move": n, "text": unit["text"]} for n, unit in enumerate(item["units"], 1)],
+            )
         else:
             record: dict[str, list[str]] = {}
             for unit in item["units"]:
@@ -367,6 +378,11 @@ def build(study_id: str, *, output_dir: str, built_by: int | None, reg, load_bas
             },
             **counts,
             "complete": not counts["material_in_review"] and not counts["sessions_not_finished"],
+            # The plan publishes de-identified transcripts: this archive is the
+            # input to that step, which happens outside the application.
+            "deposit_ready": False,
+            "before_deposit": "De-identify the transcripts, and add the README and codebook, "
+            "as the data management plan describes.",
             "items_withheld": withheld,
             "passages_removed": removed,
             "removed_mark": material_review.REMOVED_MARK,
@@ -377,7 +393,8 @@ def build(study_id: str, *, output_dir: str, built_by: int | None, reg, load_bas
                 "ratings.json": "For every participant: the panel's ratings of each text, "
                 "with justifications, coverage-checklist answers, rankings and guesses.",
                 "questionnaires.json": "For every participant: their questionnaire answers.",
-                "material/": "Texts, transcripts and records of claims and tensions — only of "
+                "material/": "Texts, transcripts, records of claims and tensions and their move "
+                "logs — only of "
                 "participants who agreed to open publication and whose 14-day review is over, "
                 "less what they withheld or removed.",
             },

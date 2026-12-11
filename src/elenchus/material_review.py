@@ -20,7 +20,10 @@ administrator:
 - **The material is on the participant's own page** (participant_page.py):
   each of their finished **texts**, the **transcript** of each session's
   exchanges with the model, and — for the structured session — the
-  **record of claims and tensions**. These are the *items*.
+  **record of claims and tensions** and its **move log**: every claim,
+  denial, retraction and tension in the order it happened (the data
+  management plan publishes the record "with its move log", so it is
+  theirs to look over too). These are the *items*.
 - **The participant asks by doing**: each item can be withheld entirely,
   and each is shown in *passages* — a sentence of a text or of a message,
   a claim, a tension — any of which can be marked for removal. Passages
@@ -62,6 +65,7 @@ REMOVED_MARK = "[removed at the participant's request]"
 KIND_TEXT = "text"
 KIND_TRANSCRIPT = "transcript"
 KIND_RECORD = "record"
+KIND_MOVES = "moves"
 STRUCTURED_CONDITION = "elenchus"
 _OVER = ("complete", "interrupted", "expired")
 
@@ -120,16 +124,18 @@ def _join(values) -> str:
 
 def record_units(record: dict) -> list[dict]:
     """The record of claims and tensions from the structured session, as
-    passages: each commitment, each denial, each tension."""
+    passages: each commitment, each denial, each tension. `ref` names
+    what a passage is about — the claim's own words, or the tension's
+    number — so the page can strike the same thing out of the move log."""
     units = []
 
-    def add(group: str, text: str) -> None:
-        units.append({"group": group, "text": text})
+    def add(group: str, text: str, ref: str) -> None:
+        units.append({"group": group, "text": text, "ref": ref})
 
     for atom in record.get("commitments") or []:
-        add("What you committed to", str(atom))
+        add("What you committed to", str(atom), str(atom))
     for atom in record.get("denials") or []:
-        add("What you denied", str(atom))
+        add("What you denied", str(atom), str(atom))
     for group, key in (
         ("Tensions you accepted", "implications"),
         ("Tensions you contested", "contested"),
@@ -139,7 +145,60 @@ def record_units(record: dict) -> list[dict]:
             text = f"{_join(t.get('gamma') or [])}  ⟶  {_join(t.get('delta') or [])}"
             if t.get("reason"):
                 text += f"  ({t['reason']})"
-            add(group, text)
+            add(group, text, f"tension:{t.get('id')}" if key != "implications" else "")
+    return units
+
+
+_MOVE_WORDS = {
+    "COMMIT": "Committed to",
+    "DENY": "Denied",
+    "RETRACT": "Took back",
+    "INTRODUCE_BEARER": "Introduced",
+}
+_TENSION_WORDS = {
+    "PROPOSE_TENSION": "A tension was raised",
+    "ACCEPT_TENSION": "Accepted the tension",
+    "CONTEST_TENSION": "Contested the tension",
+}
+_SOURCE_WORDS = {
+    "opponent": "from the exchange",
+    "ui": "by your own click",
+    "text": "from a change to your draft",
+    "direct": "",
+}
+
+
+def move_units(events: list[dict]) -> list[dict]:
+    """The move log of the structured session, as passages: one per move
+    that changed the record, in the order it happened."""
+    units, number = [], 0
+    for event in events or []:
+        if event.get("outcome") != "applied":
+            continue
+        kind, payload = event.get("event_type"), event.get("payload") or {}
+        if kind in _MOVE_WORDS:
+            text, ref = (
+                f"{_MOVE_WORDS[kind]}: {payload.get('proposition', '')}",
+                str(payload.get("proposition", "")),
+            )
+        elif kind in _TENSION_WORDS:
+            ref = f"tension:{payload.get('tension_id')}"
+            text = f"{_TENSION_WORDS[kind]} no. {payload.get('tension_id')}"
+            if payload.get("gamma") or payload.get("delta"):
+                text += f": {_join(payload.get('gamma') or [])}  ⟶  {_join(payload.get('delta') or [])}"
+            if payload.get("reason"):
+                text += f"  ({payload['reason']})"
+        else:
+            text, ref = f"{str(kind).replace('_', ' ').capitalize()}", ""
+        number += 1
+        where = _SOURCE_WORDS.get(event.get("source"), "")
+        units.append(
+            {
+                "group": "",
+                "text": f"{number}. {text}" + (f" — {where}" if where else ""),
+                "ref": ref,
+            }
+        )
     return units
 
 
@@ -206,6 +265,18 @@ def build_items(con, participant: dict, *, load_base) -> list[dict]:
                         "period": period,
                         "title": f"Session {period} — the record of your claims and tensions",
                         "units": claims,
+                    }
+                )
+            moves = move_units(material.get("events") or [])
+            if moves:
+                items.append(
+                    {
+                        "key": f"s{period}.{KIND_MOVES}",
+                        "kind": KIND_MOVES,
+                        "period": period,
+                        "title": f"Session {period} — the order in which you made those claims "
+                        "(the move log)",
+                        "units": moves,
                     }
                 )
     return items
@@ -454,7 +525,12 @@ def page_view(con, participant: dict, items: list[dict]) -> dict:
                 "key": item["key"],
                 "title": item["title"],
                 "kind": item["kind"],
-                "units": [{"group": u["group"], "text": u["text"]} for u in item["units"]],
+                # `ref` lets the page strike a claim out of the move log
+                # when it is struck out of the record, and back again.
+                "units": [
+                    {"group": u["group"], "text": u["text"], "ref": u.get("ref", "")}
+                    for u in item["units"]
+                ],
             }
             for item in items
         ],

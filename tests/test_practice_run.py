@@ -720,3 +720,21 @@ def test_the_runbooks_practice_run_needs_only_an_admin_account():
     )
     for name in ("Consent Person", "Practice Person", "Practice Admin", "Practice Judge"):
         assert name not in everything, name
+
+    # 22. The protocol log: the sessions' deviations and the withdrawal are
+    # already in it; a data request is added, and stays.
+    log_url = "/api/admin/study/TRAINING/protocol-log"
+    before_log = _ok(admin.get(log_url))["log"]
+    assert {"session", "withdrawal"} <= {line["source"] for line in before_log}
+    added = _ok(
+        admin.post(
+            log_url,
+            json={
+                "kind": "data_request",
+                "participant_code": person["participant_code"],
+                "note": "Asked for a copy of the data held about them; sent the same day.",
+            },
+        )
+    )["log"]
+    assert len(added) == len(before_log) + 1
+    assert [line for line in added if line["source"] == "study"][0]["kind"] == "data_request"

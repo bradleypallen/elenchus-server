@@ -1307,7 +1307,20 @@ function MaterialReview({ fs, token }) {
     if (!open || withheld.includes(key)) return;
     setRemoved(r => {
       const cur = r[key] || [];
-      return { ...r, [key]: cur.includes(i) ? cur.filter(x => x !== i) : [...cur, i] };
+      const striking = !cur.includes(i);
+      const next = { ...r, [key]: striking ? [...cur, i] : cur.filter(x => x !== i) };
+      // The same claim or tension appears in the move log of that session:
+      // strike it there too (and put it back there too), so the two agree.
+      // Both stay theirs to click separately.
+      const item = view.items.find(it => it.key === key);
+      const ref = item && item.kind === 'record' ? item.units[i].ref : '';
+      const moves = ref && view.items.find(it => it.key === key.replace('.record', '.moves'));
+      if (moves) {
+        const same = moves.units.map((u, n) => (u.ref === ref ? n : -1)).filter(n => n >= 0);
+        const had = next[moves.key] || [];
+        next[moves.key] = striking ? Array.from(new Set([...had, ...same])) : had.filter(n => !same.includes(n));
+      }
+      return next;
     });
     setDirty(true); setNote(null);
   };
@@ -1364,6 +1377,11 @@ function MaterialReview({ fs, token }) {
                 withhold this item entirely
               </label>
             </div>
+            {item.kind === 'record' && !out && open && view.items.some(it => it.key === item.key.replace('.record', '.moves')) && (
+              <p style={{ color: 'var(--text-muted)', fontSize: fs(11), marginBottom: 6 }}>
+                Striking a claim or a tension here also strikes it from the order of your moves, below.
+              </p>
+            )}
             {out ? (
               <p style={{ color: 'var(--text-muted)', fontStyle: 'italic' }}>Withheld: none of this item will be released.</p>
             ) : (
@@ -1377,7 +1395,7 @@ function MaterialReview({ fs, token }) {
                               title={open ? (isRemoved(item.key, u.i) ? 'Removed — click to put it back' : 'Click to remove this passage') : undefined}
                               onClick={() => toggleUnit(item.key, u.i)}
                               style={{ cursor: open ? 'pointer' : 'default', borderRadius: 3,
-                                       display: item.kind === 'record' ? 'block' : 'inline',
+                                       display: item.kind === 'record' || item.kind === 'moves' ? 'block' : 'inline',
                                        ...(isRemoved(item.key, u.i)
                                          ? { textDecoration: 'line-through', color: 'var(--deny)', background: '#ef444418' } : {}) }}>
                           {u.text}
@@ -4038,6 +4056,78 @@ function StudyConsentPanel({ fs, studyId, card, heading, smallBtn, version, onCh
   );
 }
 
+// The study's protocol log (study_log.py): the one log the data management
+// plan describes — every session's deviations, every withdrawal, and what
+// is entered here: a deviation not tied to a session, or a data request.
+function ProtocolLogPanel({ fs, studyId, card, heading, input, smallBtn, version, participantCodes }) {
+  const [data, setData] = useState(null);
+  const [open, setOpen] = useState(false);
+  const [entry, setEntry] = useState({ kind: 'deviation', participant_code: '', happened_on: '', note: '' });
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState(null);
+  const url = `/api/admin/study/${encodeURIComponent(studyId)}/protocol-log`;
+  const load = async () => { try { setData(await api(url)); } catch (e) { setError(e.message); } };
+  useEffect(() => { setData(null); setError(null); load(); }, [studyId]);
+  useEffect(() => { if (data) load(); }, [version]);
+  if (!data) return null;
+  const add = async () => {
+    if (busy) return;
+    setBusy(true); setError(null);
+    try {
+      const r = await api(url, { method: 'POST', body: JSON.stringify(entry) });
+      setData({ ...data, log: r.log });
+      setEntry({ kind: 'deviation', participant_code: '', happened_on: '', note: '' });
+    } catch (e) { setError(e.message); }
+    setBusy(false);
+  };
+  const when = (v) => new Date(String(v).replace(' ', 'T')).toLocaleDateString([], { day: 'numeric', month: 'short', year: 'numeric' });
+  const label = { session: 'in a session', withdrawal: 'withdrawal', study: 'entered here' };
+  return (
+    <div style={{ ...card, padding: '12px 16px' }}>
+      <div style={{ display: 'flex', gap: 12, alignItems: 'baseline' }}>
+        <div style={heading}>PROTOCOL LOG ({data.log.length}) — deviations, withdrawals, data requests</div>
+        <button onClick={() => setOpen(v => !v)} style={{ ...authLinkStyle, fontSize: fs(10) }}>{open ? 'hide' : 'show, or add an entry'}</button>
+      </div>
+      {open && (
+        <div style={{ fontFamily: 'var(--sans)', fontSize: fs(11), color: 'var(--text-dim)', lineHeight: 1.6 }}>
+          {data.log.length === 0 && <div style={{ color: 'var(--text-muted)' }}>Nothing logged yet.</div>}
+          {data.log.map((l, i) => (
+            <div key={i} style={{ display: 'flex', gap: 10, padding: '2px 0' }}>
+              <span style={{ minWidth: 86, color: 'var(--text-muted)' }}>{when(l.at)}</span>
+              <span style={{ minWidth: 60, fontFamily: 'var(--mono)', color: 'var(--text)' }}>{l.participant_code || '—'}{l.period ? ` s${l.period}` : ''}</span>
+              <span>
+                <b style={{ color: 'var(--text)' }}>{l.kind.replace(/_/g, ' ')}</b> <span style={{ color: 'var(--text-muted)' }}>({label[l.source]})</span>
+                {l.note ? ` — ${l.note}` : ''} <span style={{ color: 'var(--text-muted)' }}>· {l.by}</span>
+              </span>
+            </div>
+          ))}
+          <div style={{ marginTop: 10, paddingTop: 8, borderTop: '1px solid var(--border)' }}>
+            <div style={{ marginBottom: 6 }}>
+              Add what the other two cannot hold: a deviation that is not about one session (log those on the session's row), or
+              someone asking to see or correct their data. An entry is never edited or removed. <b>Use the participant's code, never a name.</b>
+            </div>
+            <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
+              <select value={entry.kind} onChange={e => setEntry({ ...entry, kind: e.target.value })} style={{ ...input, padding: '4px 6px' }}>
+                {Object.entries(data.kinds).map(([k, v]) => <option key={k} value={k} title={v}>{k.replace(/_/g, ' ')}</option>)}
+              </select>
+              <select value={entry.participant_code} onChange={e => setEntry({ ...entry, participant_code: e.target.value })} style={{ ...input, padding: '4px 6px' }}>
+                <option value="">no one in particular</option>
+                {(participantCodes || []).map(c => <option key={c} value={c}>{c}</option>)}
+              </select>
+              <label>on <input type="date" value={entry.happened_on} onChange={e => setEntry({ ...entry, happened_on: e.target.value })} style={{ ...input, padding: '4px 6px' }} /></label>
+              <input value={entry.note} onChange={e => setEntry({ ...entry, note: e.target.value })} maxLength={1000}
+                     placeholder="what happened, in a sentence" style={{ ...input, padding: '4px 8px', flex: '1 1 260px' }} />
+              <button onClick={add} disabled={busy || entry.note.trim().length < data.note_min_chars}
+                      style={{ ...smallBtn, color: 'var(--accent)', opacity: busy || entry.note.trim().length < data.note_min_chars ? 0.5 : 1 }}>ADD TO THE LOG</button>
+            </div>
+          </div>
+        </div>
+      )}
+      {error && <div style={{ color: 'var(--deny)', fontSize: fs(11), fontFamily: 'var(--sans)', marginTop: 8 }}>{error}</div>}
+    </div>
+  );
+}
+
 // The open release (open_release.py): what of a study may be published.
 // Administrators only. It says what a release built now would hold —
 // whose material is ready, whose review is still open — before it is
@@ -4060,7 +4150,7 @@ function OpenReleasePanel({ fs, studyId, card, heading, smallBtn, version }) {
       `It will hold, for all ${info.participants} participants under their codes, the panel's ratings, their questionnaire answers, their screening answers and the dates of their sessions, ` +
       `and the texts, transcripts and records of ${info.material_released.length} of them — less what each withheld or removed.\n\n` +
       (waiting > 0 ? `It will be PARTIAL: ${info.material_in_review.length} still have their 14 days running and ${info.sessions_not_finished} have not finished.\n\n` : '') +
-      'Building it publishes nothing: it makes the file you would deposit. Once data are published they cannot be recalled.')) return;
+      'Building it publishes nothing, and it is not yet what is deposited: the transcripts still go through de-identification, and the README and codebook are added, as the data management plan describes. Once data are published they cannot be recalled.')) return;
     setBusy(true); setError(null); setNote(null);
     try {
       const r = await api(`${base}/release`, { method: 'POST' });
@@ -4073,7 +4163,7 @@ function OpenReleasePanel({ fs, studyId, card, heading, smallBtn, version }) {
   };
   return (
     <div style={{ ...card, padding: '12px 16px' }}>
-      <div style={heading}>OPEN RELEASE — what may be published</div>
+      <div style={heading}>OPEN RELEASE — what participants have allowed to be published (before de-identification)</div>
       <div style={{ fontFamily: 'var(--sans)', fontSize: fs(11), color: 'var(--text-dim)', lineHeight: 1.6 }}>
         Ratings, questionnaire answers, screening answers and session dates go in for all {info.participants} participants, under a code. Texts, transcripts and
         records go in only for those who agreed and whose 14-day review is over:{' '}
@@ -4964,6 +5054,11 @@ function AdminEnrolmentPanel({ fs, onChanged }) {
 
       {isAdmin && studyId && (
         <OpenReleasePanel fs={fs} studyId={studyId} card={card} heading={heading} smallBtn={smallBtn} version={rosterAt} />
+      )}
+
+      {studyId && roster && (
+        <ProtocolLogPanel fs={fs} studyId={studyId} card={card} heading={heading} input={input} smallBtn={smallBtn}
+                          version={rosterAt} participantCodes={roster.participants.map(x => x.participant_code)} />
       )}
 
       {/* Withdrawals: the log the approved procedure asks for, and what

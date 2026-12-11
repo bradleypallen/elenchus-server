@@ -303,3 +303,19 @@ def test_the_participants_review_is_on_their_own_page_and_the_release_is_the_adm
         src.index("function AdminEnrolmentPanel(") : src.index("function AdminTextJudgingPanel(")
     ]
     assert "OPEN THEIR REVIEW" in roster and "/review/open`" in roster
+
+
+def test_the_protocol_log_and_the_move_log_are_in_the_page():
+    """The Study tab has the one log the data management plan describes,
+    with a form that asks for a code and never a name; in the review, a
+    claim struck from the record is struck from the move log too; and the
+    release card says the archive is not yet what is deposited."""
+    src = _source()
+    panel = src[src.index("function ProtocolLogPanel(") : src.index("function OpenReleasePanel(")]
+    assert "/protocol-log`" in panel and "ADD TO THE LOG" in panel
+    assert "never a name" in panel and "never edited or removed" in panel
+    assert "<ProtocolLogPanel fs={fs} studyId={studyId}" in src
+    review = src[src.index("function MaterialReview(") : src.index("function ParticipantPage(")]
+    assert "key.replace('.record', '.moves')" in review and "u.ref === ref" in review
+    release = src[src.index("function OpenReleasePanel(") : src.index("function ConsentDetail(")]
+    assert "before de-identification" in release and "not yet what is deposited" in release

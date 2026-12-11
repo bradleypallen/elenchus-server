@@ -668,6 +668,7 @@ def create_study_session(
         "?, CURRENT_TIMESTAMP, ?, ?)",
         [session_id, actor_id, initial_state, study_token, condition],
     )
+    note_session_release(con, session_id)
     return session_id
 
 
@@ -724,6 +725,43 @@ def find_live_session_for_actor(con, actor_id: int) -> dict | None:
     return _row_to_study_session(row)
 
 
+def note_session_release(con, session_id: int) -> None:
+    """Record the application release a study session is running under
+    (the data management plan: "each session record will carry … the
+    application release tag"). One row per session and release — a
+    session that spans an upgrade gets a second row. Called where a
+    session is created and where its state changes, so no caller can
+    forget it; it never raises, because a fault here must not cost a
+    participant their session."""
+    from .. import __version__
+
+    try:
+        con.execute(
+            "INSERT INTO session_releases (session_id, release, first_seen_at_utc) "
+            "SELECT ?, ?, ? WHERE NOT EXISTS "
+            "(SELECT 1 FROM session_releases WHERE session_id = ? AND release = ?)",
+            [
+                session_id,
+                __version__,
+                datetime.now(UTC).replace(tzinfo=None),
+                session_id,
+                __version__,
+            ],
+        )
+    except Exception:
+        logger.exception("Could not record the release for session %s", session_id)
+
+
+def list_session_releases(con, session_id: int) -> list[dict]:
+    """The releases a session ran under, in the order they were first seen."""
+    rows = con.execute(
+        "SELECT release, first_seen_at_utc FROM session_releases WHERE session_id = ? "
+        "ORDER BY first_seen_at_utc, release",
+        [session_id],
+    ).fetchall()
+    return [{"release": r[0], "first_seen_at_utc": r[1].isoformat() + "Z"} for r in rows]
+
+
 def advance_session_state(con, session_id: int, to_state: str) -> dict | None:
     """Atomically move a session to `to_state` if the documented
     transition is allowed. Returns the updated row, or None if the
@@ -757,6 +795,7 @@ def advance_session_state(con, session_id: int, to_state: str) -> dict | None:
             "UPDATE sessions SET closed_at = CURRENT_TIMESTAMP, status = 'closed' WHERE id = ?",
             [session_id],
         )
+    note_session_release(con, session_id)
     return find_study_session(con, session_id)
 
 

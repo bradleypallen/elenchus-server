@@ -432,9 +432,12 @@ such a consent arrives after their sessions. It closes 14 days later, and
 that date never moves. Nobody on the team does anything: session 2's last
 screen says so, and the participant's own page (their one link) has
 *Your material* from then on — each finished text, each session's
-exchanges with the model, and the record of claims and tensions from the
-structured session, cut into passages by the server (sentences and lines;
-one passage per claim or tension). They can withhold any item whole and
+exchanges with the model, and, from the structured session, the record of
+claims and tensions and its **move log** (every claim, denial, retraction
+and tension in the order it happened: the data management plan publishes
+the record "with its move log") — cut into passages by the server
+(sentences and lines; one passage per claim, tension or move). Striking a
+claim out of the record strikes it out of the move log too. They can withhold any item whole and
 strike out any passage by clicking it; each save is a new row
 (`material_review_choices`), the newest counts, and saving stops when the
 window closes. *I have finished* makes their material releasable without
@@ -458,13 +461,39 @@ published. It holds:
 | `participants.json` | Code, allocated sequence, whether they withdrew, whether their material is included, their **screening answers**, and for each session its period, condition, topic letter, **date** (the day, not the time) and whether it was completed. Never the name. For a participant whose data was erased: the code, the sequence and the fact only |
 | `ratings.json` | **For every participant**: per text, each judge's latest ratings, justifications, coverage-checklist answers and guess; per pair, the ranking. Judges as `J-…` |
 | `questionnaires.json` | **For every participant**: their questionnaire answers |
-| `material/{code}/session-{n}/` | `text.txt`, `transcript.json`, `record.json` — **only** for participants who agreed to open publication, have not withdrawn, and whose review is over; less what they withheld, with removed passages replaced by `[removed at the participant's request]` |
+| `material/{code}/session-{n}/` | `text.txt`, `transcript.json`, and for the structured session `record.json` and `moves.json` (the move log) — **only** for participants who agreed to open publication, have not withdrawn, and whose review is over; less what they withheld, with removed passages replaced by `[removed at the participant's request]` |
+
+**The archive is what participants allowed — not yet what is deposited.**
+The data management plan publishes *de-identified* transcripts, with a
+README and a codebook; the de-identification pipeline is kept outside the
+application, and this archive is its input (`manifest.json` →
+`deposit_ready: false`).
 
 An item whose passages no longer match what the participant marked is
 left out whole and listed in the manifest (`items_left_out_for_mismatch`)
 — a mismatch never releases more than was agreed. Building a release and
 every download of one are in the audit log; an erasure removes the
 releases held on the server, like the exports.
+
+### The protocol log, and the release each session ran under
+
+"An append-only deviations log will record protocol deviations,
+withdrawals and data requests from the first pilot session" (the data
+management plan). The Study tab's **Protocol log** is that log, read from
+three places: each session's deviations (logged on the session's row),
+the withdrawals, and entries made in the box itself for what neither can
+hold — a deviation not tied to one session, or someone asking to see or
+correct what is held about them (`GET` / `POST
+/api/admin/study/{id}/protocol-log`; `kind` = `deviation` /
+`data_request` / `other`, an optional participant code, the day, a
+sentence). Entries are never edited or removed, and carry codes, never
+names. In the export: `protocol_log.json`, beside `deviations.json` and
+`withdrawals.json`.
+
+"Each session record will carry … the application release tag": the
+release in force is recorded when a session opens and whenever its state
+changes (`session_releases`), so a session that spans an upgrade shows
+both. In the export: `session.json` → `releases`.
 
 ### Withdrawal
 
@@ -786,6 +815,7 @@ Researcher routes (admin or researcher):
 | `GET /api/admin/study/{study_id}/participants/{id}/consent` · `POST …/consent/link` · `POST …/consent/researcher-statement` | A participant's completed form / make their consent link, or ask again (`reason`) / make the researcher's statement |
 | `GET` / `POST /api/admin/study/{study_id}/checklist` | The study's coverage checklist (version, points per topic) / upload it (`content`: the file's text) |
 | `GET /api/admin/study/{study_id}/judges/{judge_id}/consent` · `POST …/consent/ask-again` | A judge's completed consent form in the study, with every earlier time they consented / set it aside (`reason`) so their queue asks again |
+| `GET` / `POST /api/admin/study/{study_id}/protocol-log` | The study's one log — session deviations, withdrawals and its own entries, oldest first / add an entry (`kind`, `participant_code`, `happened_on`, `note`) |
 | `GET` / `POST /api/admin/study/{study_id}/release` · `GET …/releases/{name}` | *(admin)* What an open release built now would hold, and those already built / build one / download one |
 | `POST /api/admin/study/{study_id}/participants/{id}/review/open` | Open a participant's review of their own material when the platform could not (they finished before reviews existed) |
 | `POST /api/admin/study/{study_id}/participants/{id}/withdraw` · `POST …/judges/{judge_id}/withdraw` · `GET …/withdrawals` | Record a withdrawal — `data` = `kept`, or `erased` (admin, with `confirm`) / the same for a judge / the study's withdrawal log, with earlier export downloads and the backup retention |

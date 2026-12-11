@@ -51,8 +51,10 @@ from . import (
     session_clock,
     session_log,
     study_enrolment,
+    study_log,
     study_text,
     text_judging,
+    turn_log,
     withdrawal,
 )
 from . import backup as backup_mod
@@ -2800,6 +2802,8 @@ def _session_material(base_id: str | None) -> dict | None:
                     "contested": state.contested_tensions,
                     "open": state.T,
                 },
+                # The move log: every state event, in order.
+                "events": turn_log.list_state_events(state.base.con),
             }
     except Exception:
         logger.exception("Could not read a session's material: base=%s", base_id)
@@ -3014,6 +3018,57 @@ def _refuse_if_erased(con, *, session_id: int | None = None, participant_id: int
                 "more is recorded about them.",
             },
         )
+
+
+class ProtocolLogRequest(BaseModel):
+    """Body for an entry in the study's protocol log: what kind of thing
+    it is, the participant's code if one is concerned, the day it
+    happened (today if left out) and what happened."""
+
+    kind: str
+    participant_code: str = ""
+    happened_on: str | None = None
+    note: str = ""
+
+
+@app.get("/api/admin/study/{study_id}/protocol-log")
+def admin_protocol_log(study_id: str, actor: dict = Depends(auth.require_researcher)):
+    """The study's one log, as the data management plan describes it:
+    every session's deviations, every withdrawal, and the entries made
+    here — deviations not tied to a session, and data requests."""
+    con = get_registry().platform_con()
+    if pdb.find_study_config(con, study_id) is None:
+        raise HTTPException(404, "Study not found")
+    return {
+        "log": study_log.combined(con, study_id),
+        "kinds": study_log.KINDS,
+        "note_min_chars": study_log.NOTE_MIN_CHARS,
+    }
+
+
+@app.post("/api/admin/study/{study_id}/protocol-log")
+def admin_protocol_log_add(
+    study_id: str, req: ProtocolLogRequest, actor: dict = Depends(auth.require_researcher)
+):
+    """Add an entry to the study's protocol log. It is never edited or
+    deleted afterwards."""
+    reg = get_registry()
+    with reg.platform_lock:
+        try:
+            study_log.record(
+                reg.platform_con(),
+                study_id=study_id,
+                actor=actor,
+                kind=req.kind,
+                participant_code=req.participant_code,
+                happened_on=req.happened_on,
+                note=req.note,
+            )
+        except study_log.LogError as e:
+            raise HTTPException(422, detail={"user_message": str(e)}) from None
+        except LookupError as e:
+            raise HTTPException(404, str(e)) from None
+    return {"log": study_log.combined(reg.platform_con(), study_id)}
 
 
 class WithdrawalRequest(BaseModel):

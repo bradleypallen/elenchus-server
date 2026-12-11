@@ -170,7 +170,7 @@ class TestWhatIsInIt:
             "participant_code", "first_condition", "first_topic", "sequence", "allocation",
             "withdrew", "material_released", "screening", "sessions",
         }  # fmt: skip
-        assert manifest["versions"]["release_format"] == "2"
+        assert manifest["versions"]["release_format"] == "3"
 
         # No name of anyone, anywhere.
         everything = b"".join(files.values()).decode("utf-8", "replace")
