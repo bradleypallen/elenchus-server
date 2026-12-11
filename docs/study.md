@@ -99,6 +99,105 @@ enrolled**. Editing a topic later changes future enrollments only — a
 participant already holding links keeps the wording they were issued. The
 gap, by contrast, is read at the moment a second link is opened.
 
+### The designated model
+
+A study runs on **one fixed model identifier** — no floating alias, no
+preview model. In **Study → Model and probe set**, enter the identifier
+and press **Designate** (the page offers the one the application is set
+to). From then on the line at the top of that card says whether the
+designated model is **active**, which takes three things at once:
+
+1. a model is designated;
+2. the application is set to exactly that identifier (an administrator
+   sets the model in Settings, the gear icon);
+3. the provider, asked since, reported exactly that identifier. **Check
+   now** asks it with one minimal call; a probe run (below) counts too.
+
+If the provider answers a name under a *different* identifier, the name
+is a floating alias — the version behind it can move — and the line says
+so: designate the identifier the provider reports, and set the
+application to it. Changing a study's designated model afterwards is a
+documented protocol event: the page asks why, and keeps every
+designation with its reason.
+
+During sessions the platform watches every call. A call in a study
+session that the provider reports under another identifier logs a
+`model_mismatch` deviation on that session (once per identifier), shows
+**MODEL DIFFERS** in red on the session's row, and raises an alert — as
+does a session *opened* while the application is set to another model.
+Nothing is stopped: postponing, or ending a session before its task
+starts, is the administrator's decision under the session protocol.
+
+### The probe set
+
+Drift monitoring uses a **probe set**: a fixed list of *commitment sets*
+that is put to the Elenchus opponent before each allocation block, to see
+whether its behaviour has moved. The study team writes the set as a JSON
+file and uploads it in the same card ([an example to practise
+with](probe-set-example.json) — not a study's):
+
+```json
+{
+  "name": "Probe set v1",
+  "message": "That is my position so far.",
+  "baseline_runs": 10,
+  "drift_sds": 2,
+  "items": [
+    {"key": "tides-01", "topic": "Kinds of tides",
+     "commitments": ["Every coast has two high tides a day.", "…"],
+     "denials": ["…"],
+     "expect_tension": true}
+  ]
+}
+```
+
+Each item is a position — commitments, and optionally denials — and says
+whether a tension is expected in it: `true` for a set with an incoherence
+in it, `false` for a **control**, a set that hangs together. `message` is
+what the respondent says on each item (optional); `baseline_runs` and
+`drift_sds` are the study's own figures (10 and 2 if left out).
+
+A **run** presents every item to the opponent exactly as a session would
+— the position already on the board, the study's prompt and sampling
+parameters, the application's model — one item at a time, on scratch
+bases that are thrown away, and keeps what came back verbatim. It takes a
+few minutes and each call is in the Costs tab under *Probe-set runs*.
+Three kinds: a **baseline run**; the run **before block N**; an **extra**
+run (a trial, or a comparison on another model — the only kind that may
+be made when the application is not set to the designated model).
+
+Two rates are computed over the items that returned an answer:
+
+| Rate | How it is computed |
+|---|---|
+| Tension-proposal rate | items on which the opponent proposed at least one tension ÷ items |
+| Spurious-contradiction rate | controls on which it proposed at least one ÷ controls |
+
+> **These two definitions are the platform's reading.** The study's
+> registration names the two rates and no more. The opponent proposes a
+> tension whenever it sees an inference worth testing, so on a real model
+> a control can draw one that is a probe rather than a claimed
+> contradiction — and is counted here as spurious. What matters for drift
+> is that the rates are computed the same way every time; and every
+> item's result is kept whole (the tensions with their premises and
+> conclusions, the raw output), in the application and in the export, so
+> the rates can be recomputed under another definition.
+
+The **baseline** is the completed baseline runs for the current probe
+set and designated model. Once it has its planned number of runs, each
+later run is **flagged** when either rate is more than `drift_sds`
+baseline standard deviations from the baseline mean. A flag raises an
+alert and shows on the run and on the block; it calls for documentation
+and review and changes nothing else. Replacing the probe set starts the
+baseline again — runs keep the set they were made with.
+
+The roster shows, for every participant whose order has been revealed,
+their **block** (participants 1–4 are block 1, 5–8 block 2, …; someone
+placed by hand is in none) and whether that block has had its run. The
+session protocol's check before a first session — *the designated model
+is active, and the pre-block probe run was completed* — is those two
+lines.
+
 ## 2. Enroll participants
 
 Enroll a **person**, not a session (**Study → Enroll participant**, or
@@ -309,6 +408,8 @@ This writes two things:
   | `study_config.json` | The study's topics and gap |
   | `allocation.json` | The seed's hash, the list's hash, planned N, who set the seed, and each participant's sequence letter |
   | `participants.json` | Codes, allocations, sequence letters and screening covariates — **no names** |
+  | `model.json` | The study's designated model, every designation (a change with its reason) and every model check |
+  | `probes.json` | Each probe set as uploaded, and each run with its two rates, its flag, the prompt and model in force, and what every commitment set returned |
   | `deviations.json` | Every protocol deviation logged, with who logged it (pseudonymized; the platform itself for a task ended by the clock), when, and its length in `minutes` where it has one |
   | `text_judging.json` | **Unblinded** analysis set: each text's condition / participant / period beside every judge's ratings (full revision history), plus the rubric wording |
   | `sessions/<id>-<condition>/` | One directory per session: |
@@ -372,6 +473,9 @@ Runbook §10](OPERATIONS.md)):
       sane, the panel's condition-guess accuracy is near chance.
 - [ ] `RUN_UI_E2E=1 pytest tests/e2e/` passes (real browser).
 - [ ] `/healthz` → `llm_configured:true`, `phase_b_enabled:false`.
+- [ ] The study's **designated model** shows *active*, the **probe set**
+      is uploaded, and its baseline has its planned runs (Study → Model
+      and probe set).
 - [ ] A test participant walks `briefing → tutorial → active`, writes,
       reloads (draft restored, clock continues), finishes; their second
       link refuses until the gap has passed.
@@ -417,6 +521,11 @@ Researcher routes (admin or researcher):
 | `PUT` / `GET /api/admin/study/{study_id}/config` | Set / read a study's topics and gap |
 | `POST /api/admin/study/{study_id}/participants` | Enroll a person: allocate, issue both links |
 | `GET /api/admin/study/{study_id}/participants` | Roster, session status, cell balance |
+| `GET`/`PUT /api/admin/study/{study_id}/model` | The designated model and whether it is active / designate one (`model`, and a `reason` to change it) |
+| `POST /api/admin/study/{study_id}/model/check` | Ask the provider which model answers (one minimal call) |
+| `GET /api/admin/study/{study_id}/probe` | The probe set, its baseline, its runs, which blocks have had theirs |
+| `POST /api/admin/study/{study_id}/probe/set` | Upload the probe set (`content`: the file's text) |
+| `POST /api/admin/study/{study_id}/probe/runs` · `GET …/{run_id}` | Start a run (`purpose` = `baseline` / `block` / `extra`, `block`) / one run with every item's result |
 | `POST /api/admin/study/sessions/{session_id}/interrupt` | Close an abandoned session |
 | `POST` / `GET` / `DELETE /api/admin/study/tokens[/{token}]` | Issue / list / void a single link (test links, one-offs) |
 | `GET /api/admin/study/judges` | Judge accounts |

@@ -21,7 +21,7 @@ from collections.abc import AsyncGenerator
 from contextlib import asynccontextmanager
 from datetime import UTC, datetime, timedelta
 
-from fastapi import Depends, FastAPI, HTTPException, Request, Response
+from fastapi import BackgroundTasks, Depends, FastAPI, HTTPException, Request, Response
 from fastapi.responses import FileResponse, HTMLResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, ConfigDict
@@ -34,6 +34,8 @@ from . import (
     auth,
     backup_schedule,
     content_access,
+    designated_model,
+    drift_probe,
     interview_transcripts,
     invites,
     notice,
@@ -1892,11 +1894,58 @@ def _participant_view(con, participant: dict) -> dict:
                     pdb.list_session_deviations(con, session_id=session["id"]) if session else []
                 ),
                 **_session_record_view(con, session),
+                # Against the study's designated model, if it has one:
+                # what the provider reported for this session's calls.
+                "model": (
+                    designated_model.session_models(
+                        con, participant["study_id"], session["actor_id"]
+                    )
+                    if session
+                    else None
+                ),
             }
         )
     config = pdb.find_study_config(con, participant["study_id"]) or {}
     window = _pair_window(con, rows[1], rows[2], config.get("max_gap_days"))
-    return {**participant, "concealed": False, "sessions": sessions, "window": window}
+    return {
+        **participant,
+        "concealed": False,
+        "sessions": sessions,
+        "window": window,
+        **_block_view(con, participant),
+    }
+
+
+def _block_view(con, participant: dict) -> dict:
+    """A revealed participant's allocation block (1, 2, 3, … in enrolment
+    order; None for someone placed by hand) and that block's pre-block
+    probe run, if the study has a probe set — what the session protocol
+    has the administrator check before a first session."""
+    if participant.get("allocation") != "block":
+        return {"block": None, "block_probe": None}
+    study_id = participant["study_id"]
+    index = participant.get("block_index")
+    if index is None:
+        # Only a seeded study stores the place in the list; without a seed
+        # it is the number of block-allocated enrolments before this one.
+        index = con.execute(
+            "SELECT count(*) FROM study_participants WHERE study_id = ? "
+            "AND allocation = 'block' AND id < ?",
+            [study_id, participant["id"]],
+        ).fetchone()[0]
+    block = int(index) // study_enrolment.BLOCK_SIZE + 1
+    if drift_probe.current_set(con, study_id) is None:
+        return {"block": block, "block_probe": None}
+    run = drift_probe.block_runs(con, study_id).get(block)
+    return {
+        "block": block,
+        "block_probe": {
+            "done": run is not None,
+            "run_id": run["id"] if run else None,
+            "finished_at_utc": (drift_probe.describe_run(run)["finished_at_utc"] if run else None),
+            "flagged": run["flagged"] if run else None,
+        },
+    }
 
 
 def _session_record_view(con, session: dict | None) -> dict:
@@ -2293,6 +2342,192 @@ def admin_give_back_session_time(
     return _clock_view(session_id)
 
 
+# ── The designated model and the probe set ───────────────────────────
+#
+# The study's model-stability rules (designated_model.py, drift_probe.py):
+# one fixed identifier per study; "check in the application that the
+# designated model identifier is active, and that the pre-block probe run
+# was completed"; and the application reports a different identifier
+# when the provider gives one.
+
+
+class DesignateModelRequest(BaseModel):
+    """Body for `PUT /api/admin/study/{id}/model`. A change needs a reason."""
+
+    model: str
+    reason: str = ""
+
+
+class ProbeSetRequest(BaseModel):
+    """Body for `POST /api/admin/study/{id}/probe/set`: the file's text."""
+
+    content: str
+
+
+class ProbeRunRequest(BaseModel):
+    """Body for `POST /api/admin/study/{id}/probe/runs`."""
+
+    purpose: str = "block"
+    block: int | None = None
+
+
+def _model_call(fn, **kwargs):
+    """Run a designated-model or probe act under the platform lock and
+    turn its refusals into the responses the page shows."""
+    reg = get_registry()
+    with reg.platform_lock:
+        try:
+            return fn(reg.platform_con(), **kwargs)
+        except (designated_model.ModelError, drift_probe.ProbeError) as e:
+            raise HTTPException(422, detail={"user_message": str(e)}) from None
+        except (designated_model.ModelConflict, drift_probe.ProbeConflict) as e:
+            raise HTTPException(409, detail={"status": e.code, "user_message": str(e)}) from None
+        except LookupError as e:
+            raise HTTPException(404, str(e)) from None
+
+
+def _model_view(study_id: str) -> dict:
+    con = get_registry().platform_con()
+    if pdb.find_study_config(con, study_id) is None:
+        raise HTTPException(404, "Study not found")
+    return {
+        **designated_model.status(con, study_id, configured=opponent.model),
+        "history": designated_model.describe_history(con, study_id),
+        "reason_min_chars": designated_model.REASON_MIN_CHARS,
+    }
+
+
+@app.get("/api/admin/study/{study_id}/model")
+def admin_get_designated_model(study_id: str, actor: dict = Depends(auth.require_researcher)):
+    """The study's designated model and whether it is active: designated,
+    the application set to it, and the provider — asked since — reporting
+    it. With the sentence the Study tab shows."""
+    return _model_view(study_id)
+
+
+@app.put("/api/admin/study/{study_id}/model")
+def admin_designate_model(
+    study_id: str, req: DesignateModelRequest, actor: dict = Depends(auth.require_researcher)
+):
+    """Name the model the study runs on. Changing it afterwards is a
+    documented protocol event and needs a reason."""
+    _model_call(
+        designated_model.designate,
+        study_id=study_id,
+        model=req.model,
+        actor_id=actor["id"],
+        reason=req.reason,
+    )
+    return _model_view(study_id)
+
+
+@app.post("/api/admin/study/{study_id}/model/check")
+async def admin_check_designated_model(
+    study_id: str, actor: dict = Depends(auth.require_researcher)
+):
+    """Ask the provider which model is answering, with one minimal call
+    under the application's current setting, and record the answer."""
+    reg = get_registry()
+    con = reg.platform_con()
+    if pdb.find_study_config(con, study_id) is None:
+        raise HTTPException(404, "Study not found")
+    if designated_model.current(con, study_id) is None:
+        raise HTTPException(
+            409,
+            detail={
+                "status": "not_designated",
+                "user_message": "This study has no designated model yet.",
+            },
+        )
+    requested = opponent.model
+    result = await opponent.async_which_model(actor_id=actor["id"])
+    check = _model_call(
+        designated_model.record_check,
+        study_id=study_id,
+        actor_id=actor["id"],
+        requested=requested,
+        reported=result.response_model,
+        ok=result.ok,
+        error=result.error_message or "",
+        request_id=result.request_id,
+    )
+    return {
+        **_model_view(study_id),
+        "check": {
+            "outcome": check["outcome"],
+            "requested": check["model_requested"],
+            "reported": check["model_reported"],
+            "error": check["error"],
+        },
+    }
+
+
+@app.get("/api/admin/study/{study_id}/probe")
+def admin_get_probe(study_id: str, actor: dict = Depends(auth.require_researcher)):
+    """The study's probe set, its baseline and its runs — which blocks
+    have had their pre-block run, the two rates, and any drift flag."""
+    reg = get_registry()
+    if pdb.find_study_config(reg.platform_con(), study_id) is None:
+        raise HTTPException(404, "Study not found")
+    with reg.platform_lock:
+        return drift_probe.panel(reg.platform_con(), study_id)
+
+
+@app.post("/api/admin/study/{study_id}/probe/set")
+def admin_upload_probe_set(
+    study_id: str, req: ProbeSetRequest, actor: dict = Depends(auth.require_researcher)
+):
+    """Upload the study's probe set (the file's text). In the audit log."""
+    _model_call(
+        drift_probe.upload_set, study_id=study_id, content=req.content, actor_id=actor["id"]
+    )
+    return admin_get_probe(study_id, actor)
+
+
+@app.post("/api/admin/study/{study_id}/probe/runs")
+async def admin_start_probe_run(
+    study_id: str,
+    req: ProbeRunRequest,
+    background: BackgroundTasks,
+    actor: dict = Depends(auth.require_researcher),
+):
+    """Start a run of the probe set: a baseline run, the run before an
+    allocation block, or an extra one. It answers at once with the run as
+    `running`; the items are asked after the response has gone, and the
+    Study tab reads the run again until it has finished."""
+    run = _model_call(
+        drift_probe.start_run,
+        study_id=study_id,
+        purpose=req.purpose,
+        block=req.block,
+        actor_id=actor["id"],
+        configured=opponent.model,
+        temperature=opponent.temperature,
+        prompt=opponent._prompt_identity("elenchus"),
+        elenchus_version=elenchus_version,
+    )
+    background.add_task(drift_probe.execute, run["id"], opponent=opponent, reg=get_registry())
+    return {"run": drift_probe.describe_run(run)}
+
+
+@app.get("/api/admin/study/{study_id}/probe/runs/{run_id}")
+def admin_get_probe_run(
+    study_id: str, run_id: int, actor: dict = Depends(auth.require_researcher)
+):
+    """One run with what each commitment set returned."""
+    con = get_registry().platform_con()
+    run = drift_probe.find_run(con, run_id)
+    if run is None or run["study_id"] != study_id:
+        raise HTTPException(404, "Probe run not found")
+    return {
+        "run": drift_probe.describe_run(run),
+        "results": [
+            {k: v for k, v in r.items() if k not in ("id", "run_id", "at_utc")}
+            for r in drift_probe.results(con, run_id)
+        ],
+    }
+
+
 # ── The administrator's session log (session_log.py) ─────────────────
 
 
@@ -2474,6 +2709,11 @@ def consume_participant_token(token: str, response: Response):
         # Link the token row back to its session so the researcher
         # dashboard can join tokens → sessions → reports.
         pdb.set_token_session(reg.platform_con(), token, session_id)
+        # A study with a designated model, opened while the application
+        # is set to another: say so before anything is sent.
+        designated_model.warn_if_not_set(
+            reg.platform_con(), consumed["study_id"], configured=opponent.model
+        )
 
     # Issue a session cookie for the participant actor. Same shape
     # as the regular login flow.

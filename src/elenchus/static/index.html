@@ -3409,6 +3409,10 @@ function SessionLogSheet({ fs, sheet, form, setForm, onSave, onClose, busy, inpu
   const pauses = sheet.adjustments.filter(a => a.kind === 'pause');
   const givenBack = sheet.adjustments.filter(a => a.kind === 'time_lost');
   const reported = sheet.models.reported;
+  // More than one identifier in a session, or one that is not the study's
+  // designated model, is something to tell the PI the same day.
+  const modelTrouble = reported.length > 1
+    || (sheet.models.designated && reported.some(m => m !== sheet.models.designated));
   const q = sheet.questionnaires;
   const t = sheet.text;
   const e = sheet.entry;
@@ -3431,9 +3435,10 @@ function SessionLogSheet({ fs, sheet, form, setForm, onSave, onClose, busy, inpu
             {sheet.sequence ? `${sheet.sequence} · ` : ''}{sheet.condition} · {sheet.topic_title}
           </td></tr>
           <tr><td style={label}>model</td><td style={cell}>
-            set to <span style={{ fontFamily: 'var(--mono)' }}>{sheet.models.configured || '—'}</span>
+            {sheet.models.designated && <span>designated <span style={{ fontFamily: 'var(--mono)' }}>{sheet.models.designated}</span> · </span>}
+            set to <span style={{ fontFamily: 'var(--mono)', color: sheet.models.designated && sheet.models.configured !== sheet.models.designated ? 'var(--deny)' : 'inherit' }}>{sheet.models.configured || '—'}</span>
             {reported.length > 0
-              ? <span> · the provider reported <span style={{ fontFamily: 'var(--mono)', color: reported.length > 1 ? 'var(--deny)' : 'inherit' }}>{reported.join(', ')}</span> for this session's calls</span>
+              ? <span> · the provider reported <span style={{ fontFamily: 'var(--mono)', color: modelTrouble ? 'var(--deny)' : 'inherit' }}>{reported.join(', ')}</span> for this session's calls</span>
               : <span style={{ color: 'var(--text-muted)' }}> · no call made yet in this session</span>}
           </td></tr>
           <tr><td style={label}>pauses</td><td style={cell}>
@@ -3492,6 +3497,229 @@ function SessionLogSheet({ fs, sheet, form, setForm, onSave, onClose, busy, inpu
             : <span style={{ color: 'var(--tension)' }}>not filled in yet — complete it before leaving the call</span>}
         </div>
       </div>
+    </div>
+  );
+}
+
+// The study's designated model and its probe set (designated_model.py,
+// drift_probe.py). What the session protocol has the administrator check
+// before a participant's first session: that the designated model is
+// active, and that the block's probe run was completed.
+function StudyModelPanel({ fs, studyId, card, heading, input, smallBtn, suggestedBlock, onProbe }) {
+  const [model, setModel] = useState(null);
+  const [probe, setProbe] = useState(null);
+  const [draft, setDraft] = useState('');
+  const [reason, setReason] = useState('');
+  const [file, setFile] = useState(null);
+  const [block, setBlock] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState(null);
+  const [openRun, setOpenRun] = useState(null);
+  const base = `/api/admin/study/${encodeURIComponent(studyId)}`;
+  const load = async () => {
+    try {
+      const [m, pr] = await Promise.all([api(`${base}/model`), api(`${base}/probe`)]);
+      setModel(m); setProbe(pr);
+      return pr;
+    } catch (e) { setError(e.message); return null; }
+  };
+  useEffect(() => { setModel(null); setProbe(null); setDraft(''); setReason(''); setError(null); setOpenRun(null); load(); }, [studyId]);
+  useEffect(() => { setBlock(String(suggestedBlock || 1)); }, [suggestedBlock, studyId]);
+  // While a run is under way, read it again every few seconds.
+  const running = !!(probe && (probe.busy || probe.runs.some(r => r.status === 'running')));
+  useEffect(() => {
+    if (!running) return;
+    const id = setInterval(async () => {
+      const pr = await load();
+      if (pr && !pr.busy && !pr.runs.some(r => r.status === 'running')) onProbe && onProbe();
+    }, 3000);
+    return () => clearInterval(id);
+  }, [running, studyId]);
+
+  const act = async (fn) => {
+    if (busy) return;
+    setBusy(true); setError(null);
+    try { await fn(); await load(); } catch (e) { setError(e.message); }
+    setBusy(false);
+  };
+  const designate = () => act(async () => {
+    if (model.designated && !confirm(`Change this study's designated model from ${model.designated} to ${draft.trim()}?\n\nA change of model in a study is a documented protocol event. The reason you gave is kept with it.`)) return;
+    await api(`${base}/model`, { method: 'PUT', body: JSON.stringify({ model: draft, reason }) });
+    setDraft(''); setReason('');
+  });
+  const check = () => act(async () => { await api(`${base}/model/check`, { method: 'POST' }); });
+  const upload = () => act(async () => {
+    if (!file) { setError('Choose the probe-set file: a JSON file.'); return; }
+    if (probe.set && !confirm('Replace this study’s probe set?\n\nThe baseline is counted per probe set, so it starts again from zero. Earlier runs keep the set they were made with.')) return;
+    const content = await file.text();
+    await api(`${base}/probe/set`, { method: 'POST', body: JSON.stringify({ content }) });
+    setFile(null);
+    onProbe && onProbe();   // the roster now says which blocks are waiting for a run
+  });
+  const run = (purpose) => act(async () => {
+    const n = parseInt(block, 10);
+    await api(`${base}/probe/runs`, { method: 'POST', body: JSON.stringify({ purpose, block: purpose === 'block' ? (Number.isNaN(n) ? null : n) : null }) });
+  });
+  const showRun = async (id) => {
+    if (openRun && openRun.run.id === id) { setOpenRun(null); return; }
+    try { setOpenRun(await api(`${base}/probe/runs/${id}`)); } catch (e) { setError(e.message); }
+  };
+
+  if (!model || !probe) return null;
+  const mono = { fontFamily: 'var(--mono)' };
+  const rate = (v) => (v === null || v === undefined ? '—' : v.toFixed(2));
+  const when = (v) => (v ? new Date(v).toLocaleString([], { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) : '');
+  const stateColor = { active: 'var(--commit)', none: 'var(--text-muted)', unverified: 'var(--tension)',
+                       not_set: 'var(--deny)', differs: 'var(--deny)' }[model.state];
+  const stateWord = { active: 'ACTIVE', none: 'NONE DESIGNATED', unverified: 'NOT VERIFIED',
+                      not_set: 'NOT ACTIVE', differs: 'NOT ACTIVE' }[model.state];
+  const changing = !!model.designated;
+  const canDesignate = draft.trim() && draft.trim() !== model.designated
+    && (!changing || reason.trim().length >= model.reason_min_chars);
+  const set = probe.set;
+  const bl = probe.baseline;
+  const stat = (st) => (st && st.mean !== null ? `${rate(st.mean)}${st.sd !== null ? ` (SD ${rate(st.sd)})` : ''}` : '—');
+  const line = { display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap', marginBottom: 8,
+                 fontFamily: 'var(--sans)', fontSize: fs(11), color: 'var(--text-dim)' };
+  const purposeText = (r) => (r.purpose === 'block' ? `before block ${r.block}` : r.purpose === 'baseline' ? 'baseline' : 'extra');
+  return (
+    <div style={card}>
+      <div style={heading}>MODEL AND PROBE SET</div>
+      <div style={line}>
+        <span style={{ ...mono, fontSize: fs(10), letterSpacing: 1, color: stateColor, border: `1px solid ${stateColor}`,
+                       borderRadius: 3, padding: '1px 6px' }}>{stateWord}</span>
+        <span style={{ color: model.state === 'active' ? 'var(--text-dim)' : 'var(--text)' }}>{model.message}</span>
+        {model.designated && (
+          <button onClick={check} disabled={busy} style={{ ...smallBtn, color: 'var(--accent)' }}
+                  title="One minimal call under the application's current setting, to read which model the provider says answered">
+            CHECK NOW
+          </button>
+        )}
+        {model.verified && (
+          <span style={{ color: 'var(--text-muted)' }}>
+            last asked {when(model.verified.at_utc)} ({model.verified.source === 'probe' ? 'a probe run' : 'a check'}):
+            the provider reported <span style={mono}>{model.verified.reported.join(', ') || 'nothing'}</span>
+          </span>
+        )}
+      </div>
+      <div style={line}>
+        <span>{changing ? 'Change the designated model to' : 'Designate the model this study runs on:'}</span>
+        <input value={draft} onChange={e => setDraft(e.target.value)} placeholder={model.configured || 'model identifier'}
+               style={{ ...input, ...mono, width: 240 }} />
+        {!draft && model.configured && model.configured !== model.designated && (
+          <button onClick={() => setDraft(model.configured)} style={smallBtn}
+                  title="The identifier the application is set to now">USE {model.configured}</button>
+        )}
+        {changing && draft.trim() && (
+          <input value={reason} onChange={e => setReason(e.target.value)} placeholder="why — this is kept with the change"
+                 style={{ ...input, width: 300 }} />
+        )}
+        <button onClick={designate} disabled={busy || !canDesignate}
+                style={{ ...smallBtn, color: 'var(--accent)', opacity: busy || !canDesignate ? 0.5 : 1 }}>
+          {changing ? 'CHANGE' : 'DESIGNATE'}
+        </button>
+        {model.history.length > 1 && (
+          <span title={model.history.map(h => `${h.model} — ${when(h.set_at_utc)}, ${h.set_by}${h.reason ? `: ${h.reason}` : ''}`).join('\n')}
+                style={{ color: 'var(--text-muted)' }}>
+            changed {model.history.length - 1} time{model.history.length === 2 ? '' : 's'}
+          </span>
+        )}
+      </div>
+
+      <div style={{ ...line, borderTop: '1px solid var(--border)', paddingTop: 10 }}>
+        {set ? (
+          <span>
+            Probe set <b style={{ color: 'var(--text)' }}>{set.name}</b> · {set.items} commitment sets, {set.controls} of them controls
+            · baseline of {set.baseline_runs} runs, flagged beyond {set.drift_sds} SDs
+            · <span style={mono} title={set.sha256}>{set.sha256.slice(0, 12)}…</span>
+            · uploaded by {set.uploaded_by}, {when(set.uploaded_at_utc)}
+          </span>
+        ) : (
+          <span>No probe set yet. It is a JSON file of commitment sets, each marked as expected to draw a tension or not — the format is in the Study Guide.</span>
+        )}
+        <input type="file" accept=".json,application/json" onChange={e => setFile(e.target.files[0] || null)}
+               style={{ fontSize: fs(10), color: 'var(--text-dim)' }} />
+        <button onClick={upload} disabled={busy || !file}
+                style={{ ...smallBtn, color: 'var(--accent)', opacity: busy || !file ? 0.5 : 1 }}>
+          {set ? 'REPLACE THE PROBE SET' : 'UPLOAD THE PROBE SET'}
+        </button>
+      </div>
+      {set && (
+        <div style={line}>
+          <span>
+            Baseline: {bl ? `${bl.runs} of ${bl.planned} runs` : 'designate a model first'}
+            {bl && bl.runs > 0 && <span> — tension-proposal rate {stat(bl.tension_rate)}, spurious-contradiction rate {stat(bl.spurious_rate)}</span>}
+            {bl && !bl.ready && <span style={{ color: 'var(--tension)' }}> · a run is judged for drift only once the baseline is complete</span>}
+          </span>
+        </div>
+      )}
+      {set && (
+        <div style={line}>
+          <button onClick={() => run('baseline')} disabled={busy || running} style={{ ...smallBtn, opacity: busy || running ? 0.5 : 1 }}>RUN A BASELINE RUN</button>
+          <span>·</span>
+          <button onClick={() => run('block')} disabled={busy || running}
+                  style={{ ...smallBtn, color: 'var(--accent)', opacity: busy || running ? 0.5 : 1 }}>RUN BEFORE BLOCK</button>
+          <input value={block} onChange={e => setBlock(e.target.value.replace(/[^0-9]/g, ''))} inputMode="numeric"
+                 title="The allocation block the run is for: participants 1–4 are block 1, 5–8 block 2, and so on"
+                 style={{ ...input, width: 48 }} />
+          <span>·</span>
+          <button onClick={() => run('extra')} disabled={busy || running} style={{ ...smallBtn, opacity: busy || running ? 0.5 : 1 }}
+                  title="A run that is neither: a trial, or a comparison on another model">EXTRA RUN</button>
+          {running && <span style={{ color: 'var(--tension)' }}>a run is under way — every commitment set is being put to the model; this takes a few minutes</span>}
+        </div>
+      )}
+      {error && <div style={{ color: 'var(--deny)', fontSize: fs(11), fontFamily: 'var(--sans)', marginBottom: 8 }}>{error}</div>}
+      {probe.runs.length > 0 && (
+        <table style={{ borderCollapse: 'collapse', width: '100%', fontFamily: 'var(--sans)', fontSize: fs(11), color: 'var(--text-dim)' }}>
+          <thead>
+            <tr style={{ ...mono, fontSize: fs(9), letterSpacing: 1, color: 'var(--text-muted)', textAlign: 'left' }}>
+              <th style={{ padding: '2px 10px 4px 0' }}>RUN</th><th>FOR</th><th>SETS</th><th>TENSION RATE</th>
+              <th>SPURIOUS RATE</th><th>DRIFT</th><th>MODEL REPORTED</th><th></th>
+            </tr>
+          </thead>
+          <tbody>
+            {probe.runs.slice(0, 12).map(r => (
+              <tr key={r.id} style={{ borderTop: '1px solid var(--border)' }}>
+                <td style={{ padding: '3px 10px 3px 0', whiteSpace: 'nowrap' }}>{when(r.started_at_utc)} · {r.started_by}</td>
+                <td>{purposeText(r)}</td>
+                <td style={{ color: r.status === 'completed' ? 'inherit' : 'var(--tension)' }}>
+                  {r.status === 'running' ? `${r.items_ok + r.items_failed} of ${r.items_total}…`
+                    : r.status === 'completed' ? `${r.items_ok}` : `${r.status}: ${r.items_ok} of ${r.items_total}`}
+                </td>
+                <td style={mono}>{rate(r.tension_rate)}</td>
+                <td style={mono}>{rate(r.spurious_rate)}</td>
+                <td title={r.flag_detail} style={{ color: r.flagged ? 'var(--deny)' : r.flagged === false ? 'var(--commit)' : 'var(--text-muted)' }}>
+                  {r.flagged ? 'FLAGGED' : r.flagged === false ? 'within the baseline' : r.purpose === 'baseline' ? '—' : 'not judged'}
+                </td>
+                <td style={{ ...mono, color: r.model_differs.length ? 'var(--deny)' : 'inherit' }}>{r.models_reported.join(', ') || '—'}</td>
+                <td><button onClick={() => showRun(r.id)} style={smallBtn}>{openRun && openRun.run.id === r.id ? 'HIDE' : 'ITEMS'}</button></td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      )}
+      {openRun && (
+        <div style={{ marginTop: 8, padding: '8px 10px', borderRadius: 4, background: 'var(--surface2)',
+                      fontFamily: 'var(--sans)', fontSize: fs(11), color: 'var(--text-dim)' }}>
+          {openRun.run.flag_detail && <div style={{ marginBottom: 6 }}>{openRun.run.flag_detail}</div>}
+          {openRun.results.map(it => (
+            <div key={it.item_key} style={{ display: 'flex', gap: 10, padding: '1px 0' }}>
+              <span style={{ ...mono, minWidth: 140 }}>{it.item_key}</span>
+              <span style={{ minWidth: 70, color: 'var(--text-muted)' }}>{it.expect_tension ? 'seeded' : 'control'}</span>
+              <span style={{ color: it.outcome !== 'ok' ? 'var(--deny)' : !it.expect_tension && it.tensions > 0 ? 'var(--tension)' : 'inherit' }}>
+                {it.outcome !== 'ok' ? `failed — ${it.error}`
+                  : it.tensions === 0 ? 'no tension proposed'
+                  : `${it.tensions} tension${it.tensions === 1 ? '' : 's'} proposed${it.expect_tension ? '' : ' — counted as spurious'}`}
+                {it.outcome === 'ok' && it.new_tensions.map((t, i) => (
+                  <span key={i} style={{ display: 'block', color: 'var(--text-muted)' }}>
+                    → {(t.delta || []).join(' · ')}
+                  </span>
+                ))}
+              </span>
+            </div>
+          ))}
+        </div>
+      )}
     </div>
   );
 }
@@ -3749,6 +3977,15 @@ function AdminEnrolmentPanel({ fs, onChanged }) {
     } catch (e) { setError(e.message); }
   };
 
+  // The block the next pre-block probe run is most likely for: the first
+  // block on the roster that has had none, else the one after the last.
+  const suggestedBlock = (() => {
+    const rows = (roster ? roster.participants : []).filter(pt => pt.block);
+    const waiting = rows.filter(pt => pt.block_probe && !pt.block_probe.done).map(pt => pt.block);
+    if (waiting.length) return Math.min(...waiting);
+    return rows.length ? Math.max(...rows.map(pt => pt.block)) + 1 : 1;
+  })();
+
   const linkFor = (token) => `${window.location.origin}/?study=${encodeURIComponent(token)}`;
   const copy = async (token) => {
     try { await navigator.clipboard.writeText(linkFor(token)); setCopied(token); setTimeout(() => setCopied(null), 1500); }
@@ -3896,6 +4133,11 @@ function AdminEnrolmentPanel({ fs, onChanged }) {
         )}
       </div>
 
+      {studyId && (
+        <StudyModelPanel fs={fs} studyId={studyId} card={card} heading={heading} input={input} smallBtn={smallBtn}
+          suggestedBlock={suggestedBlock} onProbe={() => loadRoster(studyId)} />
+      )}
+
       {/* Enroll */}
       {studyId && (
         <div style={card}>
@@ -3971,6 +4213,15 @@ function AdminEnrolmentPanel({ fs, onChanged }) {
                       pt.nominated_topic && 'nominated a topic'].filter(Boolean).join(' · ')}
                   </span>
                 )}
+                {pt.block && pt.block_probe && (
+                  <span title={pt.block_probe.done
+                          ? `The probe run before block ${pt.block} finished ${new Date(pt.block_probe.finished_at_utc).toLocaleString()}`
+                          : `No completed probe run for block ${pt.block} yet. The protocol: run it before this block's first session, or postpone.`}
+                        style={{ fontSize: fs(10), fontFamily: 'var(--sans)',
+                                 color: !pt.block_probe.done ? 'var(--deny)' : pt.block_probe.flagged ? 'var(--tension)' : 'var(--commit)' }}>
+                    block {pt.block} · {!pt.block_probe.done ? 'no probe run yet' : pt.block_probe.flagged ? 'probe run ✓ — drift flagged' : 'probe run ✓'}
+                  </span>
+                )}
                 {pt.window && pt.window.straddled && (
                   <span style={{ fontSize: fs(10), color: 'var(--deny)', fontFamily: 'var(--sans)' }}>
                     sessions more than {pt.window.max_gap_days} days apart
@@ -3998,6 +4249,16 @@ function AdminEnrolmentPanel({ fs, onChanged }) {
                     <span style={{ color: 'var(--text-muted)' }}>{se.topic_title}</span>
                     <span style={{ color: status === 'complete' ? 'var(--commit)' : live ? 'var(--tension)' : 'var(--text-muted)' }}>{status}</span>
                     {se.text_submitted && <span style={{ color: 'var(--commit)' }}>text ✓</span>}
+                    {se.model && se.model.differs.length > 0 && (
+                      <span title={`The provider reported ${se.model.differs.join(', ')} for a call in this session; the study's designated model is ${se.model.designated}. The protocol: end the session before the task starts if possible, and tell the PI the same day.`}
+                            style={{ color: 'var(--deny)', fontWeight: 600 }}>
+                        MODEL DIFFERS: {se.model.differs.join(', ')}
+                      </span>
+                    )}
+                    {se.model && se.model.differs.length === 0 && se.model.reported.length > 0 && (
+                      <span title={`Every call in this session so far was answered by the designated model, ${se.model.designated}`}
+                            style={{ color: 'var(--commit)' }}>model ✓</span>
+                    )}
                     {se.gate && <span style={{ color: 'var(--text-muted)', fontStyle: 'italic' }}>{gateText(se.gate)}</span>}
                     {(se.token_status === 'scheduled' || live) && (
                       <button onClick={() => copy(se.token)} style={smallBtn}>{copied === se.token ? 'COPIED' : 'COPY LINK'}</button>

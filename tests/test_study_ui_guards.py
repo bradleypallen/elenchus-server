@@ -99,3 +99,42 @@ def test_only_staff_screens_can_touch_a_clock():
     for path in ("/clock/${act}", "sessions/${sessionId}/log", "sessions/${sheet.session_id}/log"):
         assert path in src[panel:], path
         assert path not in src[:panel], path
+
+
+def test_the_study_tab_carries_the_model_and_probe_checks():
+    """The session protocol's two checks before a first session — the
+    designated model is active, the block's probe run was completed —
+    are on the Study tab: the panel, the block marker on a participant's
+    row, and the model marker on a session's."""
+    src = _source()
+    assert "<StudyModelPanel fs={fs} studyId={studyId}" in src
+    panel = src[
+        src.index("function StudyModelPanel(") : src.index("function AdminEnrolmentPanel(")
+    ]
+    for path in (
+        "${base}/model`",
+        "${base}/model/check`",
+        "${base}/probe/set`",
+        "${base}/probe/runs`",
+    ):
+        assert path in panel, path
+    for words in ("CHECK NOW", "RUN A BASELINE RUN", "RUN BEFORE BLOCK", "counted as spurious"):
+        assert words in panel, words
+    assert "no probe run yet" in src and "probe run ✓" in src
+    assert "MODEL DIFFERS: {se.model.differs.join(', ')}" in src
+    # Nothing outside that panel calls the model or probe routes — a
+    # participant's screen least of all.
+    for path in ("/model/check", "/probe/set", "/probe/runs"):
+        assert src.count(path) == panel.count(path), path
+
+
+def test_the_documented_example_probe_set_is_a_valid_one():
+    """`docs/probe-set-example.json` is what the runbook's practice run
+    uploads and what the Study Guide points to: it has to parse."""
+    from elenchus import drift_probe
+
+    path = INDEX.parents[3] / "docs" / "probe-set-example.json"
+    spec = drift_probe.parse_set(path.read_text(encoding="utf-8"))
+    assert len(spec["items"]) == 4
+    assert sum(1 for i in spec["items"] if not i["expect_tension"]) == 2
+    assert "practice only" in spec["name"]

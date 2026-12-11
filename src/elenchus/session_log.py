@@ -13,8 +13,9 @@ person:
       date, start and end time                 the session
     sequence and condition; topic            the allocation, the link
     consent confirmed aloud (yes / no)       ** the administrator **
-    model identifier shown by the            the configured model, and what
-      application                              the provider reported for this
+    model identifier shown by the            the study's designated model, the
+      application                              configured model, and what the
+                                               provider reported for this
                                                session's calls (`usage`)
     pauses, with lengths                     session_clock.py
     deviations, with length and cause        the deviations log
@@ -48,7 +49,7 @@ import json
 import logging
 from datetime import UTC, datetime
 
-from . import questionnaires, session_clock, study_enrolment
+from . import designated_model, questionnaires, session_clock, study_enrolment
 from .db import platform as pdb
 
 logger = logging.getLogger(__name__)
@@ -244,6 +245,11 @@ def sheet(con, session_id: int, *, model_configured: str, task_minutes: int) -> 
         "closed_at": session.get("closed_at"),
         "task_minutes": task_minutes,
         "models": {
+            # The study's designated model, if it has one (designated_model.py):
+            # what the two identifiers below are to be read against.
+            "designated": (designated_model.current(con, token.get("study_id")) or {}).get(
+                "model"
+            ),
             "configured": model_configured or "",
             "reported": models_reported(con, session["actor_id"]),
         },

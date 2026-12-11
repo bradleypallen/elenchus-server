@@ -39,6 +39,11 @@ def _clean():
     con = reg.platform_con()
     with reg.platform_lock:
         for table in (
+            "probe_results",
+            "probe_runs",
+            "probe_sets",
+            "model_checks",
+            "study_model_designations",
             "session_clock_adjustments",
             "session_log_entries",
             "session_deviations",
@@ -405,3 +410,40 @@ def test_the_runbooks_practice_run_needs_only_an_admin_account():
     mine = [e["action"] for e in reversed(trail) if e["subject"] == "interview transcript P01"]
     assert mine == ["upload", "transcript_downloaded", "upload_removed"]
     assert "Practice Person" not in json.dumps(trail)
+
+    # 16. The model and the probe set: designate the application's model
+    # and check it; upload the example probe set from the documentation;
+    # the roster says block 1 has had no run; run it before block 1; the
+    # run has its two rates and the roster turns.
+    model_url = "/api/admin/study/TRAINING/model"
+    probe_url = "/api/admin/study/TRAINING/probe"
+    model = _ok(admin.get(model_url))
+    assert model["state"] == "none" and model["configured"]
+    assert _ok(admin.put(model_url, json={"model": model["configured"]}))["state"] == "unverified"
+    assert _ok(admin.post(f"{model_url}/check"))["state"] == "active"
+    example = os.path.join(os.path.dirname(__file__), "..", "docs", "probe-set-example.json")
+    with open(example, encoding="utf-8") as f:
+        probe = _ok(admin.post(f"{probe_url}/set", json={"content": f.read()}))
+    assert (probe["set"]["items"], probe["set"]["controls"]) == (4, 2)
+
+    def blocks():
+        people = _ok(admin.get("/api/admin/study/TRAINING/participants"))["participants"]
+        return [(p["block"], p["block_probe"]["done"]) for p in people]
+
+    assert blocks() == [(1, False), (1, False)]
+    started = _ok(admin.post(f"{probe_url}/runs", json={"purpose": "block", "block": 1}))
+    assert started["run"]["status"] == "running"
+    (run,) = _ok(admin.get(probe_url))["runs"]
+    assert run["status"] == "completed" and run["items_ok"] == 4
+    assert run["tension_rate"] is not None and run["spurious_rate"] is not None
+    assert run["flagged"] is None and "0 of 3 runs" in run["flag_detail"]
+    assert blocks() == [(1, True), (1, True)]
+    items = _ok(admin.get(f"{probe_url}/runs/{run['id']}"))["results"]
+    assert [i["item_key"] for i in items] == [
+        "tides-seeded",
+        "clouds-seeded",
+        "tides-control",
+        "clouds-control",
+    ]
+    purposes = {p["purpose"] for p in _ok(admin.get("/api/admin/costs"))["by_purpose"]}
+    assert {"drift_probe", "model_check"} <= purposes

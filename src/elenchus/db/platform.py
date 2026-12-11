@@ -1332,6 +1332,9 @@ DEVIATION_KINDS = (
     "timed_out",
     "personal_information",
     "foreknowledge",
+    # Logged by the platform itself (designated_model.watch): a call in the
+    # session was answered by a model other than the study's designated one.
+    "model_mismatch",
     "other",
 )
 

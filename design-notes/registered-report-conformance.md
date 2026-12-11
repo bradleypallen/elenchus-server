@@ -292,9 +292,10 @@ while their session is on it. See
 
 Named so nobody looks for them in the code: the ground-truth coverage
 checklist and its two coders; the LLM judges and their batch; the
-drift-monitoring probe set (`scripts/run_dialectic.py` drives an LLM
-respondent through a dialectic and is the nearest existing tool, but
-nothing scores tension-proposal or spurious-contradiction rates); screen
+drift-monitoring probe set (*as written in September; since 0.19.0 the
+designated model, the probe set's runs and their two rates are in the
+platform — `designated_model.py`, `drift_probe.py` — with the rates'
+definitions the platform's own reading, stated in the export*); screen
 recording; the comparative interview; the model-authored share
 (computable from `text.json` and `transcript.json`); the analysis
 scripts; ethics, consent and compensation.

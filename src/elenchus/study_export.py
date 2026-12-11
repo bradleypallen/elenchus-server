@@ -65,6 +65,8 @@ import tarfile
 
 from . import (
     audit_log,
+    designated_model,
+    drift_probe,
     duckdb_dump,
     questionnaires,
     session_clock,
@@ -89,7 +91,10 @@ logger = logging.getLogger(__name__)
 # on the task is net of both) and `session_log.json` (the administrator's
 # log); deviations carry `minutes`; the manifest's `versions` name the
 # questionnaire version and the order the battery was given in.
-EXPORT_FORMAT_VERSION = "5"
+# "6": `model.json` (the study's designated model, every designation and
+# every model check) and `probes.json` (each probe set as uploaded and each
+# run with what every commitment set returned).
+EXPORT_FORMAT_VERSION = "6"
 
 
 def _versions(con) -> dict:
@@ -172,6 +177,16 @@ def _build_pseudonyms(con, study_id: str) -> dict[int, str]:
             staff_ids.update((adjustment["started_by"], adjustment["ended_by"]))
         for entry in session_log.entries(con, session["id"]):
             staff_ids.add(entry["logged_by"])
+    # ... and whoever looked after the model: designations, checks, the
+    # probe set and its runs.
+    for designation in designated_model.history(con, study_id):
+        staff_ids.add(designation["set_by"])
+    for check in designated_model.checks(con, study_id):
+        staff_ids.add(check["checked_by"])
+    for probe_set in drift_probe.list_sets(con, study_id):
+        staff_ids.add(probe_set["uploaded_by"])
+    for run in drift_probe.list_runs(con, study_id):
+        staff_ids.add(run["started_by"])
     staff_ids.discard(None)
 
     for i, actor_id in enumerate(sorted(judge_ids - set(pseudonyms)), 1):
@@ -195,8 +210,10 @@ def _pseudonymize(value, pseudonyms: dict[int, str]):
         "owner_id",
         "participant_actor_id",
         "logged_by",  # session_deviations, session_log: the researcher, or None (platform)
-        "started_by",  # clock.json: who paused the clock / gave time back
+        "started_by",  # clock.json: who paused the clock / gave time back; probes.json
         "ended_by",  # clock.json: who resumed it
+        "checked_by",  # model.json: who asked the provider which model answers
+        "uploaded_by",  # probes.json: who uploaded the probe set
         "set_by",  # allocation.json: who set the seed
         "revealed_by",  # who scheduled session 1
     }
@@ -461,6 +478,44 @@ def export_study(
         _write_json(
             os.path.join(staging, "deviations.json"),
             _pseudonymize(pdb.list_session_deviations(con, study_id=study_id), pseudonyms),
+        )
+        # The model-stability record: the designated model with every
+        # designation (a change carries its reason) and every time the
+        # provider was asked which model answers ...
+        designated = designated_model.current(con, study_id)
+        _write_json(
+            os.path.join(staging, "model.json"),
+            _pseudonymize(
+                {
+                    "designated": designated["model"] if designated else None,
+                    "designations": designated_model.history(con, study_id),
+                    "checks": list(reversed(designated_model.checks(con, study_id))),
+                },
+                pseudonyms,
+            ),
+        )
+        # ... and the drift-monitoring probe: each probe set as uploaded,
+        # and each run with what every commitment set returned, verbatim,
+        # so the two rates can be recomputed — or defined otherwise — from
+        # the archive alone.
+        _write_json(
+            os.path.join(staging, "probes.json"),
+            _pseudonymize(
+                {
+                    "rates": {
+                        "tension_rate": "items with at least one tension proposed / items "
+                        "that returned an answer",
+                        "spurious_rate": "controls (expect_tension false) with at least one "
+                        "tension proposed / controls that returned an answer",
+                    },
+                    "sets": drift_probe.list_sets(con, study_id, with_spec=True),
+                    "runs": [
+                        {**run, "results": drift_probe.results(con, run["id"])}
+                        for run in reversed(drift_probe.list_runs(con, study_id))
+                    ],
+                },
+                pseudonyms,
+            ),
         )
 
         # Seal the archive.
