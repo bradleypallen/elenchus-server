@@ -4,7 +4,7 @@ This page says what Elenchus records about your work, who can see it, and
 under what conditions. It applies to every instance run from this code;
 the people running an instance may add to it, never take away from it.
 
-*Policy version 10 — in force from release 0.21.0: a study participant has one personal link, to a page of their own — their consent form, each of their sessions, and, once their last session has ended, their own material to look over before anything of theirs is released; an expert judge's consent form and coverage-checklist answers are held on the platform; withdrawal — a participant's or a judge's data is kept or erased through the application, and each withdrawal is logged; and the open release is built from what each participant allowed. (Version 9, from 0.20.0, put a study participant's consent form on the platform; version 8, from 0.18.0, spelled out what the study team logs about a session — breaks, time given back, the spoken confirmation of consent, and what a participant said; version 7, from 0.17.0, added the interview transcript, read by administrators only, whose audio is never held; version 6, from 0.16.0, added the audit log of sign-ins, exports, views of the key from codes to names, and uploads; version 5, from 0.13.0, added the notice every account holder reads, the research-use choice, and the owner's view of when an administrator looked at a dialectic; version 4, from 0.12.0, added the administrator's deletion; version 3, from 0.11.0, the development study; version 2, from 0.10.0, the administrator's view; version 1, from 0.9.5, had none.)*
+*Policy version 11 — in force from release 0.21.1: the open release carries, under each participant's code, their screening answers and the dates of their sessions. (Version 10, from 0.21.0: a study participant has one personal link, to a page of their own — their consent form, each of their sessions, and, once their last session has ended, their own material to look over before anything of theirs is released; an expert judge's consent form and coverage-checklist answers are held on the platform; withdrawal — a participant's or a judge's data is kept or erased through the application, and each withdrawal is logged; and the open release is built from what each participant allowed; version 9, from 0.20.0, put a study participant's consent form on the platform; version 8, from 0.18.0, spelled out what the study team logs about a session — breaks, time given back, the spoken confirmation of consent, and what a participant said; version 7, from 0.17.0, added the interview transcript, read by administrators only, whose audio is never held; version 6, from 0.16.0, added the audit log of sign-ins, exports, views of the key from codes to names, and uploads; version 5, from 0.13.0, added the notice every account holder reads, the research-use choice, and the owner's view of when an administrator looked at a dialectic; version 4, from 0.12.0, added the administrator's deletion; version 3, from 0.11.0, the development study; version 2, from 0.10.0, the administrator's view; version 1, from 0.9.5, had none.)*
 
 ## The short version
 
@@ -281,9 +281,14 @@ kinds of thing are treated differently:
 
 - **For every participant**: the expert panel's ratings of your texts,
   and your questionnaire answers, under your code — the study's results
-  cannot be checked without them. Your code, the order you were
-  allocated and whether you withdrew go with them. Never your name, your
-  screening answers, or when your sessions were.
+  cannot be checked without them. With them go your code, the order you
+  were allocated, whether you withdrew, **your screening answers** (how
+  much you have worked with formal ontologies, how much you use language
+  model tools, and whether you nominated a topic) and **the date of each
+  of your sessions** — the day, not the time of day. The analyses use
+  them. Never your name. If you ask for your data to be deleted, your
+  screening answers go with it and the dates of your sessions are not
+  published.
 - **Only if you ticked the consent form's statement about open
   publication**: your finished texts, the transcripts of your exchanges
   with the language model, and the record of claims and tensions from

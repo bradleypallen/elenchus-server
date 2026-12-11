@@ -16,9 +16,11 @@ the study's exports. It is a different thing from the study export
 (study_export.py), which is the team's own analysis set and is never
 published. What is in it:
 
-- **For every participant, under their code**: the allocation
-  (`participants.json` — code, sequence, and whether they withdrew; no
-  name, no screening answers, no dates), the panel's ratings of their
+- **For every participant, under their code**: `participants.json` — the
+  code, the allocated sequence, whether they withdrew, **their screening
+  answers and the date of each of their sessions** (the PI's decision,
+  2026-12-11: they are covariates the analyses use) — never the name; the
+  panel's ratings of their
   texts with justifications, checklist answers, rankings and guesses
   (`ratings.json`, judges as `J-…`), and their questionnaire answers
   (`questionnaires.json`).
@@ -36,10 +38,12 @@ published. What is in it:
   an archive built early is partial, and says so), how many did not
   agree or withdrew, how many items were withheld and passages removed.
 
-Never in it: names, the names key, staff, session times, the capture
-logs, drafts, the session log, deviations, interview transcripts, the
-consent records, or anything of a participant whose data was erased
-beyond the panel's ratings under their code.
+Never in it: names, the names key, staff, the time of day of a session,
+the capture logs, drafts, the session log, deviations, interview
+transcripts, the consent records, or anything of a participant whose data
+was erased beyond their code, their sequence and the panel's ratings —
+their screening answers were erased with the rest, and the dates of their
+sessions are left out with them.
 
 The archive and its audit-log row are one act: no row, no archive.
 Nothing here writes to a session's database. Timestamps are UTC.
@@ -70,7 +74,7 @@ from .study_export import _build_pseudonyms
 
 logger = logging.getLogger(__name__)
 
-RELEASE_FORMAT_VERSION = "1"
+RELEASE_FORMAT_VERSION = "2"
 PREFIX = "release"
 
 
@@ -213,6 +217,58 @@ def _write_material(dest: str, items: list[dict]) -> None:
             _write_json(os.path.join(folder, "record.json"), record)
 
 
+def participant_row(con, participant: dict, *, material_released: bool) -> dict:
+    """One participant in the release's `participants.json`: the code,
+    the allocation, whether they withdrew, their screening answers and
+    the date of each session. Someone whose data was erased keeps only
+    the code, the allocation and the fact."""
+    gone = withdrawal.participant_state(con, participant["id"])
+    erased = bool(gone and gone["data"] == withdrawal.DATA_ERASED)
+    first = participant["first_topic"]
+    sessions = []
+    for period in (1, 2):
+        token = pdb.find_participant_period_token(con, participant["id"], period)
+        session = (
+            pdb.find_study_session(con, token["session_id"])
+            if token and token.get("session_id")
+            else None
+        )
+        if session is None or erased:
+            continue
+        opened = session.get("opened_at")
+        sessions.append(
+            {
+                "period": period,
+                "condition": session.get("condition"),
+                "topic": first if period == 1 else ("B" if first == "A" else "A"),
+                # The day, not the time of day.
+                "date": opened.date().isoformat() if opened is not None else None,
+                "completed": session.get("state") == "complete",
+            }
+        )
+    return {
+        "participant_code": participant["participant_code"],
+        "first_condition": participant["first_condition"],
+        "first_topic": participant["first_topic"],
+        "sequence": study_enrolment.sequence_letter(
+            study_enrolment.Cell(participant["first_condition"], participant["first_topic"])
+        ),
+        "allocation": participant["allocation"],
+        "withdrew": gone["data"] if gone else None,
+        "material_released": material_released,
+        "screening": (
+            None
+            if erased
+            else {
+                "ontology_experience": participant.get("ontology_experience") or None,
+                "prior_llm_use": participant.get("prior_llm_use") or None,
+                "nominated_topic": bool(participant.get("nominated_topic")),
+            }
+        ),
+        "sessions": sessions,
+    }
+
+
 def preview(con, study_id: str) -> dict:
     """What a release built now would hold — counts and codes, read from
     the platform database alone."""
@@ -287,21 +343,11 @@ def build(study_id: str, *, output_dir: str, built_by: int | None, reg, load_bas
         _write_json(
             os.path.join(staging, "participants.json"),
             [
-                {
-                    "participant_code": p["participant_code"],
-                    "first_condition": p["first_condition"],
-                    "first_topic": p["first_topic"],
-                    "sequence": study_enrolment.sequence_letter(
-                        study_enrolment.Cell(p["first_condition"], p["first_topic"])
-                    ),
-                    "allocation": p["allocation"],
-                    "withdrew": (
-                        gone["data"]
-                        if (gone := withdrawal.participant_state(con, p["id"]))
-                        else None
-                    ),
-                    "material_released": p["participant_code"] in counts["material_released"],
-                }
+                participant_row(
+                    con,
+                    p,
+                    material_released=p["participant_code"] in counts["material_released"],
+                )
                 for p in participants
                 if p.get("revealed_at") is not None
             ],
@@ -326,8 +372,8 @@ def build(study_id: str, *, output_dir: str, built_by: int | None, reg, load_bas
             "removed_mark": material_review.REMOVED_MARK,
             "items_left_out_for_mismatch": mismatched,
             "contents": {
-                "participants.json": "Each participant's code and allocated sequence, and "
-                "whether they withdrew.",
+                "participants.json": "Each participant's code and allocated sequence, whether "
+                "they withdrew, their screening answers and the date of each of their sessions.",
                 "ratings.json": "For every participant: the panel's ratings of each text, "
                 "with justifications, coverage-checklist answers, rankings and guesses.",
                 "questionnaires.json": "For every participant: their questionnaire answers.",

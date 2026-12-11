@@ -5,6 +5,15 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Changed
+
+- **The open release's `participants.json` carries each participant's
+  screening answers and the date of each of their sessions** (the day,
+  not the time of day), under their code — covariates the analyses use.
+  A participant whose data was erased keeps only the code, the sequence
+  and the fact. Release format `2`; `docs/data-access.md` policy
+  version 11.
+
 ## [0.21.0] — 2026-12-11
 
 ### Added
