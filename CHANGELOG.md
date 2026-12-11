@@ -26,8 +26,6 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   less what they withheld, with removed passages marked. A release built
   while reviews are running is marked partial and says whose. In the
   audit log; removed from the server by an erasure, like the exports.
-- `docs/data-access.md` policy version 12.
-
 - **The judges' coverage checklist** (`coverage_checklist.py`, platform
   migration `0036`). A study's checklist — points per topic, drawn from
   published documentation, in a JSON file the study team uploads on the
@@ -39,7 +37,7 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   progress* counts it, and a checklist uploaded or replaced after judges
   have started puts each of them on the To do list. In the export's
   `text_judging.json`: `coverage_checklists` and, per assignment,
-  `checklists`; export format `10`.
+  `checklists`.
 
 - **Withdrawal** (`withdrawal.py`, platform migration `0035`). The
   roster's **withdraw…** records that a participant has stopped with
@@ -56,7 +54,7 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   `withdrawn` in the export); an erasure is logged before it starts, and
   one that did not finish says so and completes when run again. The box
   names earlier export downloads and checks the backup retention against
-  the 30 days promised. `docs/data-access.md` policy version 11.
+  the 30 days promised.
 
 - **One link per participant** (`participant_page.py`, platform migration
   `0033`). Each participant has a page of their own behind one personal
@@ -82,8 +80,12 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   each judge's consent, the completed form and *ask again*; the To do
   list names a judge whose form is not in. The export's
   `text_judging.json` gains `judges` (that consent was given, under which
-  version, when); export format `8`.
-- `docs/data-access.md` policy version 10.
+  version, when).
+
+- The study export is format `10`: `participants.json` → `withdrawn`,
+  `withdrawals.json`, and in `text_judging.json` `judges`,
+  `coverage_checklists` and `assignments[].checklists`.
+- `docs/data-access.md` policy version 10 covers all of the above.
 
 ### Changed
 
