@@ -2407,7 +2407,11 @@ def _study_todo(con, study_id: str, views: list[dict]) -> list[dict]:
         if gone:
             c = {}  # stopped, data kept: no consent to chase, nothing to schedule
             view = {**view, "concealed": False, "sessions": view.get("sessions") or []}
-        if c.get("required") and c.get("state") != "given":
+        over = bool(view.get("sessions")) and all(
+            se["session_state"] in ("complete", "interrupted", "expired")
+            for se in view["sessions"]
+        )
+        if c.get("required") and c.get("state") != "given" and not over:
             add(
                 "participant",
                 f"{code} has not completed the consent form — send (or re-send) their link.",

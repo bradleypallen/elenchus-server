@@ -206,6 +206,27 @@ class TestWhatIsWaitingAndOnWhom:
         assert "researcher's statement" in todo[1]["text"]
         assert todo[2]["participant_code"] == waiting["participant_code"]
 
+    def test_consent_is_not_chased_for_someone_whose_sessions_are_over(self):
+        """A form uploaded after someone finished gates nothing of theirs:
+        there is nothing left for it to open."""
+        staff = _staff()
+        row = _enrol(staff)
+        for planned in row["sessions"]:
+            p = TestClient(app)
+            p.post(f"/api/study/{planned['token']}")
+            p.post("/api/study/session/begin-tutorial")
+            s = p.post("/api/study/session/begin-task").json()
+            p.post("/api/study/session/finish", json={"content": "Done."})
+            for state in ("surveyed", "complete"):
+                p.post("/api/study/session/advance", json={"to_state": state})
+            staff.post(
+                f"/api/admin/study/sessions/{s['id']}/log", json={"consent_confirmed": True}
+            )
+        staff.post("/api/admin/study/TODO/consent/form", json={"content": FORM})
+        assert _todo(staff) == []
+        _enrol(staff, "Newcomer")  # someone with sessions still to do is chased
+        assert [t["participant_code"] for t in _todo(staff)] == ["P02"]
+
     def test_it_never_names_anyone(self):
         staff = _staff()
         staff.post("/api/admin/study/TODO/consent/form", json={"content": FORM})
