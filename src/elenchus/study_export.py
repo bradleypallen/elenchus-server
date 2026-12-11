@@ -69,6 +69,7 @@ from . import (
     designated_model,
     drift_probe,
     duckdb_dump,
+    judge_consent,
     questionnaires,
     session_clock,
     session_log,
@@ -99,7 +100,7 @@ logger = logging.getLogger(__name__)
 # not, under which form version and when, and the choices that govern
 # release; `consent_forms.json` has the forms as uploaded. The consent
 # records themselves (the typed name, the link) are in no export.
-EXPORT_FORMAT_VERSION = "7"
+EXPORT_FORMAT_VERSION = "8"
 
 
 def _versions(con) -> dict:
@@ -391,6 +392,15 @@ def export_study(
                     "texts": text_judging_rows,
                     "pairs": pairs_out,
                     "condition_guesses": guesses_out,
+                    # Each judge's consent: that it was given, under
+                    # which version of the judges' form, and when.
+                    "judges": [
+                        {
+                            "judge_actor_id": judge_id,
+                            "consent": judge_consent.export_view(con, study_id, judge_id),
+                        }
+                        for judge_id in sorted({p["judge_actor_id"] for p in pairs_out})
+                    ],
                 },
                 pseudonyms,
             ),

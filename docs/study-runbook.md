@@ -77,6 +77,14 @@ If the approved wording changes, upload the new file the same way. People
 who have already consented keep the version they agreed to; the study
 lead decides whether any of them must be asked again.
 
+**The judges have a consent form of their own.** It is uploaded with the
+same button — its file says `"audience": "judge"` — and the card then
+has a *JUDGES* line. There is nothing to send and nothing to collect:
+each judge is shown the form **in their own queue, before their first
+pair**, and their pairs open when it is in. *Panel progress* (Judging
+tab) says who has completed it, and the To do list names any judge who
+has not.
+
 ### The model and the probe set — the study lead, once
 
 Below the *Study* box is **Model and probe set**. For the real study,
@@ -369,6 +377,14 @@ complete pairs**.
   (`12 / 40`) and, once their queue is finished, how many of their
   condition guesses are in; *Submitted texts* shows how many judges have
   rated each text.
+- In a study with a **consent form for judges**, *Panel progress* has a
+  *consent* column. *not given yet* means the judge has not completed the
+  form — they are shown it when they sign in, and **none of their pairs
+  open until they have**; you don't send anything. *read* shows the form
+  as they completed it. *ask again* (with a reason) sets their consent
+  aside and shuts their pairs until they complete the form again — for a
+  judge who wants to change an answer, or when the study lead says a new
+  version must be agreed to.
 
 Each judge sees each pair in their own random order, with their own
 labelling of which text is *A* — so no ordering or labelling is shared
@@ -537,6 +553,17 @@ takes about half an hour, and nothing in it needs anyone else's help.
     private window, press **Start session 1**: it works. (From here on
     `TRAINING` asks for consent: every new practice person needs their
     form in before a session opens.)
+
+18. Practise **the judges' consent form**. Download the
+    [practice form for judges](judge-consent-form-example.json) and upload
+    it with the same button under *Consent form* — the card gains a
+    *JUDGES* line, and *Panel progress* (Judging tab) says *not given
+    yet* for your practice judge. As the judge, in the private window,
+    reload: the queue is replaced by the consent form. Tick the three
+    required statements, type a name and press **Give my consent** — the
+    pair is back, and *your consent form* at the foot of the queue shows
+    the copy. In your own window the *consent* column now has a ✓;
+    press *read*.
 
 Leave `TRAINING` in place — you can practise in it again, and it never
 mixes with the real study's data.

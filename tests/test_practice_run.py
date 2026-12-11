@@ -536,3 +536,37 @@ def test_the_runbooks_practice_run_needs_only_an_admin_account():
     assert line["state"] == "given" and line["choices"]["open_publication"] is True
     assert line["researcher"]["name"] == "Practice Admin"
     _ok(visitor.post(f"/api/study/{after['sessions'][0]['start']}"))
+
+    # 18. The judges' consent form: uploaded with the same button; the
+    # practice judge's queue asks for it before showing a pair again, and
+    # opens when it is in. Nothing is sent to anyone.
+    judges_form = os.path.join(
+        os.path.dirname(__file__), "..", "docs", "judge-consent-form-example.json"
+    )
+    with open(judges_form, encoding="utf-8") as f:
+        info = _ok(admin.post(f"{consent_url}/form", json={"content": f.read()}))
+    assert info["judge_form"]["version"] == "practice-judges-1"
+    assert info["form"]["version"] == "practice-1"  # the participants' form is untouched
+    held_queue = _ok(judge.get("/api/judge/pairs"))
+    assert held_queue["pairs"] == [] and held_queue["consent_outstanding"] == 1
+    progress = _ok(admin.get("/api/admin/study/TRAINING/texts"))["judges"][0]
+    assert progress["consent"]["state"] == "missing"
+    todo = _ok(admin.get("/api/admin/study/TRAINING/participants"))["todo"]
+    assert any(t["who"] == "judge" and "judges' consent form" in t["text"] for t in todo)
+    (asked,) = _ok(judge.get("/api/judge/consent"))["outstanding"]
+    judge_answers = {
+        st["key"]: st["required"]
+        for section in asked["form"]["sections"]
+        for st in section["statements"]
+    }
+    done = _ok(
+        judge.post(
+            f"/api/judge/consent/{asked['form_id']}",
+            json={"answers": judge_answers, "typed_name": "Practice Judge"},
+        )
+    )
+    assert done["outstanding"] == [] and done["given"][0]["typed_name"] == "Practice Judge"
+    assert len(_ok(judge.get("/api/judge/pairs"))["pairs"]) == 1
+    progress = _ok(admin.get("/api/admin/study/TRAINING/texts"))["judges"][0]
+    assert progress["consent"]["state"] == "given"
+    assert progress["consent"]["choices"] == {"named_acknowledgement": False}

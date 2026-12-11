@@ -287,6 +287,27 @@ choices that govern release (`open_publication`, `interview_quotations`).
 A study with no consent form is not gated, and neither is a hand-issued
 test link, which has no participant behind it.
 
+### The judges' consent form
+
+Expert judges have their own information letter and consent form. The
+form is a file of the same format with one more line —
+`"audience": "judge"` — uploaded with the same control; a study has one
+form per audience, and each is replaced only by a file for the same
+audience. A choice on the judges' form can carry the `use`
+`named_acknowledgement` (to be thanked by name). A practice example is
+[`judge-consent-form-example.json`](judge-consent-form-example.json).
+
+**A judge completes it in the application, signed in, before the first
+pair**: in a study with a judges' form, that study's pairs are not in a
+judge's queue — and cannot be opened, rated, ranked or guessed at — until
+the judge's form is in. Nothing is sent. *Panel progress* on the Judging
+tab shows each judge's consent, the completed form (*read*) and *ask
+again*. What is stored is what is stored for a participant: the form's
+version, each answer, the typed name, the time. The export's
+`text_judging.json` lists, for each judge's pseudonym, that consent was
+given, under which version, and when — not the name, and not the choice
+about being thanked by name.
+
 ### Counterbalancing
 
 **Randomization.** With an **allocation seed** set on the study (once,
@@ -626,6 +647,7 @@ Researcher routes (admin or researcher):
 | `GET /api/admin/study/{study_id}/participants` | Roster, session status, cell balance, and `todo` — what is waiting and on whom |
 | `GET /api/admin/study/{study_id}/consent` · `POST …/consent/form` | The consent form and how many have given consent / upload the form (`content`: the file's text) |
 | `GET /api/admin/study/{study_id}/participants/{id}/consent` · `POST …/consent/link` · `POST …/consent/researcher-statement` | A participant's completed form / make their consent link, or ask again (`reason`) / make the researcher's statement |
+| `GET /api/admin/study/{study_id}/judges/{judge_id}/consent` · `POST …/consent/ask-again` | A judge's completed consent form in the study, with every earlier time they consented / set it aside (`reason`) so their queue asks again |
 | `POST /api/admin/study/{study_id}/participants/{id}/page` | Make the personal link of a participant who has none (enrolled before 0.21.0); asked again it changes nothing |
 | `GET`/`PUT /api/admin/study/{study_id}/model` | The designated model and whether it is active / designate one (`model`, and a `reason` to change it) |
 | `POST /api/admin/study/{study_id}/model/check` | Ask the provider which model answers (one minimal call) |
@@ -645,6 +667,7 @@ Participant routes:
 | Method & path | Purpose |
 |---|---|
 | `GET /api/participant/{token}` · `POST …/consent` | A participant's own page behind their one personal link: the consent form or their copy, and each session's state (`not_scheduled` / `needs_consent` / `waiting` / `ready` / `in_progress` / `done` / `unavailable`, with the session's link as `start` when there is something to do) / submit the consent form. No account, no session; never the topic, condition, name or code |
+| `GET /api/judge/consent` · `POST /api/judge/consent/{form_id}` | *(judge)* The judges' consent forms still to complete, one per study the judge has work in, and their copies of those completed / submit one (`answers`, `typed_name`) |
 | `GET` / `POST /api/consent/{token}` | The consent form behind a consent link / submit it (`answers`, `typed_name`). No account, no session |
 | `POST /api/study/{token}` | Open (or resume) a session; `409` if a second link is opened early, or before the consent form is in |
 | `GET /api/study/session` | Current session, topic, clock (time on the task; `paused`) — ends an overdue task |

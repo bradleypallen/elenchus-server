@@ -21,6 +21,17 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   enrolled before this release has *Make their link*.
 - Consent asked again, or a form uploaded after someone was enrolled,
   appears on the same page: there is nothing new to send.
+- **The judges' consent form** (`judge_consent.py`, platform migration
+  `0034`). A study can have a consent form for its expert judges beside
+  the participants' — the same file format with `"audience": "judge"`,
+  uploaded with the same button. Each judge completes it **in their own
+  queue, signed in, before their first pair**: nothing is sent and
+  nothing is collected, and until it is in that study's pairs cannot be
+  listed, opened, rated, ranked or guessed at. *Panel progress* shows
+  each judge's consent, the completed form and *ask again*; the To do
+  list names a judge whose form is not in. The export's
+  `text_judging.json` gains `judges` (that consent was given, under which
+  version, when); export format `8`.
 - `docs/data-access.md` policy version 10.
 
 ### Changed

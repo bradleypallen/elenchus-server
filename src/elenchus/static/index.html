@@ -1147,7 +1147,7 @@ function AccessNotes({ fs, notes, onClose }) {
 // typed name that stands for a signature — or, once completed, what was
 // agreed, which is the participant's copy. `view` is the server's
 // (state 'open' or 'given'); `onGive(answers, typedName)` submits.
-function ConsentFormBody({ fs, view, onGive }) {
+function ConsentFormBody({ fs, view, onGive, copyNote }) {
   const [answers, setAnswers] = useState({});
   const [name, setName] = useState('');
   const [busy, setBusy] = useState(false);
@@ -1182,7 +1182,7 @@ function ConsentFormBody({ fs, view, onGive }) {
         <p role="status" style={{ marginBottom: 14, padding: '10px 12px', borderRadius: 6, color: 'var(--text)',
                                   background: 'var(--commit-bg)', border: '1px solid var(--commit-border)' }}>
           Thank you. Your consent form was recorded on {new Date(view.given_at_utc).toLocaleString([], { dateStyle: 'long', timeStyle: 'short' })}.
-          This is your copy: you can print it, and your link will keep showing it.
+          {copyNote || 'This is your copy: you can print it, and your link will keep showing it.'}
         </p>
       )}
       {!given && form.introduction && <p style={{ marginBottom: 14 }}>{form.introduction}</p>}
@@ -3801,12 +3801,20 @@ function StudyConsentPanel({ fs, studyId, card, heading, smallBtn, version, onCh
   const upload = async () => {
     if (busy) return;
     if (!file) { setError('Choose the consent form: a JSON file.'); return; }
-    if (info.form
-        ? !confirm('Replace this study’s consent form?\n\nPeople who have already consented keep the version they agreed to. Anyone who completes the form from now on gets the new one.')
-        : !confirm('Upload this consent form?\n\nFrom now on this study will not schedule or open a participant’s first session until they have completed it.')) return;
+    // The file says whose form it is: the participants' unless it has
+    // "audience": "judge".
+    const content = await file.text();
+    let forJudges = false;
+    try { forJudges = JSON.parse(content).audience === 'judge'; } catch (e) { /* the server says what is wrong */ }
+    if (forJudges
+        ? (info.judge_form
+            ? !confirm('Replace this study’s consent form for JUDGES?\n\nJudges who have already consented keep the version they agreed to. A judge who completes the form from now on gets the new one.')
+            : !confirm('Upload this consent form for JUDGES?\n\nFrom now on a judge’s pairs in this study stay shut until they have completed it. It is the first thing in their queue: there is nothing to send.'))
+        : (info.form
+            ? !confirm('Replace this study’s consent form?\n\nPeople who have already consented keep the version they agreed to. Anyone who completes the form from now on gets the new one.')
+            : !confirm('Upload this consent form?\n\nFrom now on this study will not schedule or open a participant’s first session until they have completed it.'))) return;
     setBusy(true); setError(null);
     try {
-      const content = await file.text();
       setInfo(await api(`${base}/form`, { method: 'POST', body: JSON.stringify({ content }) }));
       setFile(null);
       onChanged && onChanged();
@@ -3815,6 +3823,7 @@ function StudyConsentPanel({ fs, studyId, card, heading, smallBtn, version, onCh
   };
   if (!info) return null;
   const f = info.form;
+  const jf = info.judge_form;
   const when = (v) => (v ? new Date(v).toLocaleString([], { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) : '');
   return (
     <div style={card}>
@@ -3841,6 +3850,23 @@ function StudyConsentPanel({ fs, studyId, card, heading, smallBtn, version, onCh
                 style={{ ...smallBtn, color: 'var(--accent)', opacity: busy || !file ? 0.5 : 1 }}>
           {f ? 'REPLACE THE CONSENT FORM' : 'UPLOAD THE CONSENT FORM'}
         </button>
+      </div>
+      <div style={{ marginTop: 8, fontFamily: 'var(--sans)', fontSize: fs(11), color: 'var(--text-dim)' }}>
+        <span style={{ fontFamily: 'var(--mono)', fontSize: fs(9), letterSpacing: 1, color: 'var(--text-muted)', marginRight: 8 }}>JUDGES</span>
+        {jf ? (
+          <span>
+            Version <b style={{ color: 'var(--text)' }}>{jf.version}</b> of {jf.date} · {jf.statements} statements, {jf.required} of them required
+            · <span style={{ fontFamily: 'var(--mono)' }} title={jf.sha256}>{jf.sha256.slice(0, 12)}…</span>
+            · uploaded by {jf.uploaded_by}, {when(jf.uploaded_at_utc)}
+            {' · '}<b style={{ color: jf.given === jf.judges ? 'var(--commit)' : 'var(--tension)' }}>{jf.given} of {jf.judges}</b> judges with pairs have given consent
+            {' — '}each judge completes it in their own queue, before their first pair
+          </span>
+        ) : (
+          <span style={{ color: 'var(--text-muted)' }}>
+            No consent form for judges: judging is not gated on consent. It is uploaded with the same button —
+            its file says <span style={{ fontFamily: 'var(--mono)' }}>"audience": "judge"</span>.
+          </span>
+        )}
       </div>
       {error && <div style={{ color: 'var(--deny)', fontSize: fs(11), fontFamily: 'var(--sans)', marginTop: 8 }}>{error}</div>}
     </div>
@@ -5286,6 +5312,26 @@ function AdminTextJudgingPanel({ fs }) {
   const [busy, setBusy] = useState(false);
   const [note, setNote] = useState(null);
   const [error, setError] = useState(null);
+  const [judgeForm, setJudgeForm] = useState(null);
+
+  const judgeConsentUrl = (jid) => `/api/admin/study/${encodeURIComponent(studyId)}/judges/${jid}/consent`;
+  const readJudgeForm = async (jid) => {
+    if (judgeForm && judgeForm.judge_actor_id === jid) { setJudgeForm(null); return; }
+    try { setJudgeForm(await api(judgeConsentUrl(jid))); } catch (e) { setError(e.message); }
+  };
+  const askJudgeAgain = async (j) => {
+    const reason = window.prompt(
+      `Ask ${j.display_name} to complete the judges’ consent form again?\n\n` +
+      'Their consent is set aside (and kept), and their pairs in this study stay shut until the form is back. ' +
+      'It will be the first thing in their queue — there is nothing to send, but tell them.\n\nWhy, in a sentence:');
+    if (reason === null) return;
+    setError(null);
+    try {
+      await api(`${judgeConsentUrl(j.judge_actor_id)}/ask-again`, { method: 'POST', body: JSON.stringify({ reason }) });
+      setJudgeForm(null);
+      await loadListing(studyId);
+    } catch (e) { setError(e.message); }
+  };
 
   const loadListing = async (sid) => {
     if (!sid) { setListing(null); return; }
@@ -5362,14 +5408,61 @@ function AdminTextJudgingPanel({ fs }) {
             {listing.judges.length === 0
               ? <div style={{ fontSize: fs(11), fontFamily: 'var(--sans)', color: 'var(--text-muted)' }}>Nothing assigned yet.</div>
               : <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: fs(11) }}>
-                  <thead><tr><th style={th}>judge</th><th style={th}>pairs done</th><th style={th}>guesses</th></tr></thead>
-                  <tbody>{listing.judges.map(j => (
+                  <thead><tr><th style={th}>judge</th><th style={th}>consent</th><th style={th}>pairs done</th><th style={th}>guesses</th></tr></thead>
+                  <tbody>{listing.judges.map(j => {
+                    const c = j.consent || { state: 'not_required' };
+                    return (
                     <tr key={j.judge_actor_id} style={{ borderTop: '1px solid var(--border)' }}>
                       <td style={td}>{j.display_name}</td>
+                      <td style={td}>
+                        {c.state === 'not_required' && <span style={{ color: 'var(--text-muted)' }}>—</span>}
+                        {c.state === 'missing' && (
+                          <span title="No consent, no rating: this judge's pairs stay shut until they complete the judges' consent form. It is the first thing in their queue."
+                                style={{ color: 'var(--deny)' }}>not given yet{c.asked_again ? ' — asked again' : ''}</span>
+                        )}
+                        {c.state === 'given' && (
+                          <span>
+                            <span style={{ color: 'var(--commit)' }}>✓ v{c.form_version}</span>
+                            {c.outdated && <span style={{ color: 'var(--tension)' }}> (form now {c.current_version})</span>}
+                            {' '}
+                            <button onClick={() => readJudgeForm(j.judge_actor_id)} style={{ ...authLinkStyle, fontSize: fs(10) }}>
+                              {judgeForm && judgeForm.judge_actor_id === j.judge_actor_id ? 'hide' : 'read'}
+                            </button>
+                            {' · '}
+                            <button onClick={() => askJudgeAgain(j)} style={{ ...authLinkStyle, fontSize: fs(10) }}>ask again</button>
+                          </span>
+                        )}
+                      </td>
                       <td style={{ ...td, color: j.completed === j.assigned ? 'var(--commit)' : 'var(--text-dim)' }}>{j.completed} / {j.assigned}</td>
                       <td style={{ ...td, color: j.guesses === j.guesses_required ? 'var(--commit)' : 'var(--text-dim)' }}>{j.guesses} / {j.guesses_required}</td>
-                    </tr>))}</tbody>
+                    </tr>);
+                  })}</tbody>
                 </table>}
+            {judgeForm && judgeForm.statements && (
+              <div style={{ marginTop: 10, padding: 12, borderRadius: 6, background: 'var(--surface)', border: '1px solid var(--border)',
+                            fontSize: fs(11), fontFamily: 'var(--sans)', color: 'var(--text-dim)', lineHeight: 1.6 }}>
+                <div style={{ color: 'var(--text)', marginBottom: 6 }}>
+                  {judgeForm.judge_name} — {judgeForm.title}, version {judgeForm.form_version}
+                </div>
+                {judgeForm.statements.map(st => (
+                  <div key={st.number} style={{ display: 'flex', gap: 8 }}>
+                    <span style={{ minWidth: 14, color: st.agreed ? 'var(--commit)' : 'var(--text-muted)' }}>{st.agreed ? '✓' : '—'}</span>
+                    <span>{st.number}. {st.text}{!st.required && <span style={{ color: 'var(--text-muted)' }}> (their choice)</span>}</span>
+                  </div>
+                ))}
+                <div style={{ marginTop: 6 }}>
+                  Name typed in place of a signature: <b style={{ color: 'var(--text)' }}>{judgeForm.typed_name}</b>
+                  {' · '}{new Date(judgeForm.given_at_utc).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' })}
+                </div>
+                {judgeForm.history.length > 1 && (
+                  <div style={{ marginTop: 6, color: 'var(--text-muted)' }}>
+                    Asked {judgeForm.history.length} times: {judgeForm.history.map(h =>
+                      `v${h.form_version} given ${new Date(h.given_at_utc).toLocaleDateString()}` +
+                      (h.set_aside_at_utc ? ` — set aside by ${h.set_aside_by}: ${h.set_aside_reason}` : '')).join('; ')}
+                  </div>
+                )}
+              </div>
+            )}
           </div>
           <div>
             <div style={heading}>SUBMITTED TEXTS ({listing.texts.length})</div>
@@ -7945,20 +8038,57 @@ function JudgeGuesses({ fs, onDone }) {
 function JudgeQueue({ fs, onOpenPair, onGuess }) {
   const [pairs, setPairs] = useState(null);
   const [guessing, setGuessing] = useState(null);
+  const [consent, setConsent] = useState(null);
+  const [showCopy, setShowCopy] = useState(false);
   const [error, setError] = useState(null);
 
-  useEffect(() => {
-    (async () => {
-      try {
-        const t = await api('/api/judge/pairs');
-        setPairs(t.pairs || []); setGuessing(t.guessing || null);
-      } catch (e) { setError(e.message); }
-    })();
-  }, []);
+  const load = async () => {
+    try {
+      const [t, c] = await Promise.all([api('/api/judge/pairs'), api('/api/judge/consent')]);
+      setPairs(t.pairs || []); setGuessing(t.guessing || null); setConsent(c);
+    } catch (e) { setError(e.message); }
+  };
+  useEffect(() => { load(); }, []);
 
   if (error) return <div style={{ padding: 32 }}><StudyError fs={fs} message={error} /></div>;
-  if (!pairs) return <div style={{ padding: 32, color: 'var(--text-muted)', fontSize: fs(12) }}>Loading…</div>;
-  return <JudgePairQueue fs={fs} pairs={pairs} guessing={guessing} onOpenPair={onOpenPair} onGuess={onGuess} />;
+  if (!pairs || !consent) return <div style={{ padding: 32, color: 'var(--text-muted)', fontSize: fs(12) }}>Loading…</div>;
+  // No consent, no rating (judge_consent.py): a study's consent form for
+  // judges comes before its pairs. One at a time, here, signed in —
+  // nobody has to send or collect anything.
+  const copyNote = 'This is your copy: you can print it. It stays at the foot of your queue.';
+  if (consent.outstanding.length > 0) {
+    const form = consent.outstanding[0];
+    return (
+      <div style={{ maxWidth: 720, margin: '0 auto', padding: '28px 32px' }}>
+        <div style={{ fontSize: fs(15), color: 'var(--text)', marginBottom: 6 }}>Before you start: the consent form</div>
+        <div style={{ fontSize: fs(12), fontFamily: 'var(--sans)', color: 'var(--text-dim)', lineHeight: 1.7, marginBottom: 16 }}>
+          The texts you have been asked to rate open once this form is completed.
+          {pairs.length > 0 && ' (The pairs already in your queue from other work are not affected; they are back as soon as you are done here.)'}
+        </div>
+        <ConsentFormBody key={form.form_id} fs={fs} view={form} copyNote={copyNote} onGive={async (answers, typed_name) => {
+          setConsent(await api(`/api/judge/consent/${form.form_id}`, { method: 'POST', body: JSON.stringify({ answers, typed_name }) }));
+          await load();
+        }} />
+      </div>
+    );
+  }
+  return (
+    <div>
+      <JudgePairQueue fs={fs} pairs={pairs} guessing={guessing} onOpenPair={onOpenPair} onGuess={onGuess} />
+      {consent.given.length > 0 && (
+        <div style={{ maxWidth: 720, margin: '0 auto', padding: '0 32px 28px', fontSize: fs(11), fontFamily: 'var(--sans)', color: 'var(--text-muted)' }}>
+          <button onClick={() => setShowCopy(v => !v)} style={{ ...authLinkStyle, fontSize: fs(11) }}>
+            {showCopy ? 'hide your consent form' : 'your consent form'}
+          </button>
+          {showCopy && consent.given.map(g => (
+            <div key={g.form_id} style={{ marginTop: 12 }}>
+              <ConsentFormBody fs={fs} view={g} copyNote={copyNote} onGive={async () => {}} />
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
+  );
 }
 
 ReactDOM.createRoot(document.getElementById('root')).render(<AuthGate />);

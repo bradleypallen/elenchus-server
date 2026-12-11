@@ -63,10 +63,18 @@ from .db import platform as pdb
 logger = logging.getLogger(__name__)
 
 AUDIENCE = "participant"
+# A study has one form per audience. The judges' form is uploaded the same
+# way — its file says `"audience": "judge"` — and is completed by a judge
+# in the application before rating (judge_consent.py).
+AUDIENCE_JUDGE = "judge"
+AUDIENCES = (AUDIENCE, AUDIENCE_JUDGE)
 # Choices the platform acts on. A form tags a statement with one of these.
 USES = ("open_publication", "interview_quotations", "future_contact")
 # The two that decide what leaves in a release; the only ones an export carries.
 RELEASE_USES = ("open_publication", "interview_quotations")
+# What a choice on the judges' form can be acted on.
+JUDGE_USES = ("named_acknowledgement",)
+USES_BY_AUDIENCE = {AUDIENCE: USES, AUDIENCE_JUDGE: JUDGE_USES}
 
 MAX_CONTENT_CHARS = 200_000
 MAX_STATEMENTS = 40
@@ -133,6 +141,13 @@ def parse_form(content) -> dict:
         or not raw["sections"]
     ):
         raise ConsentError('The file must be a JSON object with a list of "sections".')
+    audience = raw.get("audience", AUDIENCE)
+    if audience not in AUDIENCES:
+        raise ConsentError(
+            f'"audience" says whose form this is: one of {", ".join(AUDIENCES)} — or left out, '
+            "for the participants' form."
+        )
+    allowed_uses = USES_BY_AUDIENCE[audience]
     version = _text(raw.get("version"), where='"version"', required=True, limit=40)
     try:
         form_date = date.fromisoformat(str(raw.get("date") or ""))
@@ -165,9 +180,10 @@ def parse_form(content) -> dict:
                 )
             use = statement.get("use")
             if use is not None:
-                if use not in USES:
+                if use not in allowed_uses:
                     raise ConsentError(
-                        f'Statement {number}: "use" must be one of {", ".join(USES)} — or left out.'
+                        f'Statement {number}: "use" must be one of {", ".join(allowed_uses)} '
+                        "— or left out."
                     )
                 if statement["required"]:
                     raise ConsentError(
@@ -207,7 +223,7 @@ def parse_form(content) -> dict:
     if not any(st["required"] for sec in sections for st in sec["statements"]):
         raise ConsentError("A consent form needs at least one statement that is required.")
     return {
-        "audience": AUDIENCE,
+        "audience": audience,
         "version": version,
         "date": form_date.isoformat(),
         "title": _text(raw.get("title"), where='"title"', required=True, limit=400),
@@ -253,14 +269,17 @@ def _form_row(row, *, with_spec: bool = False) -> dict:
     return out
 
 
-def current_form(con, study_id: str | None, *, with_spec: bool = False) -> dict | None:
-    """The study's consent form: its newest upload, or None."""
+def current_form(
+    con, study_id: str | None, *, with_spec: bool = False, audience: str = AUDIENCE
+) -> dict | None:
+    """The study's consent form for an audience (the participants' unless
+    said otherwise): its newest upload, or None."""
     if not study_id:
         return None
     row = con.execute(
         f"SELECT {_FORM_COLUMNS} FROM consent_forms WHERE study_id = ? AND audience = ? "
         "ORDER BY id DESC LIMIT 1",
-        [study_id, AUDIENCE],
+        [study_id, audience],
     ).fetchone()
     return _form_row(row, with_spec=with_spec) if row else None
 
@@ -274,11 +293,16 @@ def find_form(con, form_id: int | None, *, with_spec: bool = False) -> dict | No
     return _form_row(row, with_spec=with_spec) if row else None
 
 
-def list_forms(con, study_id: str, *, with_spec: bool = False) -> list[dict]:
+def list_forms(
+    con, study_id: str, *, with_spec: bool = False, audience: str | None = None
+) -> list[dict]:
+    """Every form a study has had, oldest first — one audience's, or all
+    of them (each row says whose it is)."""
     rows = con.execute(
         f"SELECT {_FORM_COLUMNS} FROM consent_forms WHERE study_id = ? ORDER BY id", [study_id]
     ).fetchall()
-    return [_form_row(r, with_spec=with_spec) for r in rows]
+    forms = [_form_row(r, with_spec=with_spec) for r in rows]
+    return [f for f in forms if audience is None or f["audience"] == audience]
 
 
 def required(con, study_id: str | None) -> bool:
@@ -294,9 +318,11 @@ def upload_form(con, *, study_id: str, content, actor_id: int) -> dict:
     spec = parse_form(content)
     text = canonical(spec)
     digest = hashlib.sha256(text.encode("utf-8")).hexdigest()
-    before = current_form(con, study_id)
+    audience = spec["audience"]
+    whose = "judges' consent form" if audience == AUDIENCE_JUDGE else "consent form"
+    before = current_form(con, study_id, audience=audience)
     if before is not None and before["sha256"] == digest:
-        raise ConsentConflict("unchanged", "That is the consent form this study already has.")
+        raise ConsentConflict("unchanged", f"That is the {whose} this study already has.")
     at = now_utc()
     con.execute("BEGIN")
     try:
@@ -307,7 +333,7 @@ def upload_form(con, *, study_id: str, content, actor_id: int) -> dict:
             [
                 form_id,
                 study_id,
-                AUDIENCE,
+                audience,
                 spec["version"],
                 spec["date"],
                 digest,
@@ -320,10 +346,11 @@ def upload_form(con, *, study_id: str, content, actor_id: int) -> dict:
             con,
             action=audit_log.UPLOAD,
             actor_id=actor_id,
-            subject=f"consent form for {study_id}",
+            subject=f"{whose} for {study_id}",
             study_id=study_id,
             detail={
                 "kind": "consent_form",
+                "audience": audience,
                 "consent_form_id": form_id,
                 "version": spec["version"],
                 "date": spec["date"],
@@ -340,9 +367,10 @@ def upload_form(con, *, study_id: str, content, actor_id: int) -> dict:
         raise
     log = logger.info if before is None else logger.warning
     log(
-        "Consent form uploaded: study=%s id=%d version=%s date=%s statements=%d sha256=%s "
-        "by actor=%d%s",
+        "Consent form uploaded: study=%s audience=%s id=%d version=%s date=%s statements=%d "
+        "sha256=%s by actor=%d%s",
         study_id,
+        audience,
         form_id,
         spec["version"],
         spec["date"],
@@ -817,7 +845,7 @@ def summary(con, study_id: str) -> dict:
                 "required": form["required_count"],
                 "uploaded_by": names.get(form["uploaded_by"], ""),
                 "uploaded_at_utc": _iso(form["uploaded_at_utc"]),
-                "earlier_forms": len(list_forms(con, study_id)) - 1,
+                "earlier_forms": len(list_forms(con, study_id, audience=AUDIENCE)) - 1,
             }
             if form
             else None

@@ -210,3 +210,25 @@ def test_the_documented_practice_consent_form_is_a_valid_one():
     assert [st["required"] for st in statements] == [True, True, True, False, False, False]
     assert {st["use"] for st in statements if st["use"]} == set(consent.USES)
     assert spec["researcher_statement"] and "practice" in spec["title"].lower()
+
+
+def test_a_judge_is_asked_for_consent_in_their_own_queue():
+    """The judges' consent form is completed where the judge already is:
+    the queue shows it before any pair, using the same form component as
+    the participants', and the staff read it from Panel progress."""
+    src = _source()
+    queue = src[src.index("function JudgeQueue(") :]
+    assert "api('/api/judge/consent')" in queue
+    assert "consent.outstanding.length > 0" in queue and "<ConsentFormBody" in queue
+    assert "`/api/judge/consent/${form.form_id}`" in queue
+    assert queue.index("consent.outstanding.length > 0") < queue.index("<JudgePairQueue")
+    # A judge's screens still call nothing but the judge routes.
+    judge_ui = src[src.index("function JudgeInterface(") :]
+    assert "/api/admin" not in judge_ui and "/api/study" not in judge_ui
+    panel = src[
+        src.index("function AdminTextJudgingPanel(") : src.index("function AdminJudgingTab(")
+    ]
+    assert "<th style={th}>consent</th>" in panel
+    assert "/judges/${jid}/consent`" in panel and "/ask-again`" in panel
+    card = src[src.index("function StudyConsentPanel(") : src.index("function ConsentDetail(")]
+    assert "audience === 'judge'" in card and "info.judge_form" in card

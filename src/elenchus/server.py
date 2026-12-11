@@ -39,6 +39,7 @@ from . import (
     drift_probe,
     interview_transcripts,
     invites,
+    judge_consent,
     notice,
     participant_page,
     prompts,
@@ -2448,7 +2449,22 @@ def _study_todo(con, study_id: str, views: list[dict]) -> list[dict]:
                 f"{code}: the window for session 2 has closed — tell the study lead.",
                 code=code,
             )
-    order = {"you": 0, "platform": 1, "participant": 2}
+    if judge_consent.required(con, study_id):
+        judges = {j["id"]: j["display_name"] for j in pdb.list_judges(con)}
+        waiting = sorted(
+            {
+                p["judge_actor_id"]
+                for p in pdb.list_text_pairs_for_study(con, study_id)
+                if judge_consent.standing(con, study_id, p["judge_actor_id"]) is None
+            }
+        )
+        for judge_id in waiting:
+            add(
+                "judge",
+                f"Judge {judges.get(judge_id) or judge_id} has not completed the judges' consent "
+                "form — it is the first thing in their queue; their pairs open when it is in.",
+            )
+    order = {"you": 0, "platform": 1, "participant": 2, "judge": 3}
     todo.sort(key=lambda item: (not item["urgent"], order[item["who"]]))
     return todo
 
@@ -2757,19 +2773,99 @@ def admin_get_consent(study_id: str, actor: dict = Depends(auth.require_research
     con = get_registry().platform_con()
     if pdb.find_study_config(con, study_id) is None:
         raise HTTPException(404, "Study not found")
-    return consent.summary(con, study_id)
+    return _consent_summary(con, study_id)
+
+
+def _consent_summary(con, study_id: str) -> dict:
+    """The participants' form with its count, and the judges' form (None
+    if the study has none) with its own."""
+    return {**consent.summary(con, study_id), "judge_form": judge_consent.summary(con, study_id)}
 
 
 @app.post("/api/admin/study/{study_id}/consent/form")
 def admin_upload_consent_form(
     study_id: str, req: ConsentFormRequest, actor: dict = Depends(auth.require_researcher)
 ):
-    """Upload the study's consent form (the file's text). In the audit
-    log. From then on the study's sessions are gated on consent."""
+    """Upload a consent form for the study (the file's text) — the
+    participants', or, if the file says `"audience": "judge"`, the
+    judges'. In the audit log. From then on the study's sessions (or its
+    judging) are gated on consent."""
     _consent_call(
         consent.upload_form, study_id=study_id, content=req.content, actor_id=actor["id"]
     )
-    return consent.summary(get_registry().platform_con(), study_id)
+    return _consent_summary(get_registry().platform_con(), study_id)
+
+
+class JudgeConsentAgainRequest(BaseModel):
+    """Body for asking a judge to consent again: why."""
+
+    reason: str = ""
+
+
+def _judge_in_study(study_id: str, judge_actor_id: int) -> dict:
+    con = get_registry().platform_con()
+    judge = pdb.find_actor_by_id(con, judge_actor_id)
+    has_work = any(
+        p["judge_actor_id"] == judge_actor_id for p in pdb.list_text_pairs_for_study(con, study_id)
+    )
+    if judge is None or not has_work:
+        raise HTTPException(404, "Judge not found in this study")
+    return judge
+
+
+@app.get("/api/judge/consent")
+def judge_consent_overview(actor: dict = Depends(auth.require_judge)):
+    """The judge's own consent forms: those still to complete — one per
+    study they have work in that asks for one — and their copies of the
+    ones completed."""
+    return judge_consent.overview(get_registry().platform_con(), actor["id"])
+
+
+@app.post("/api/judge/consent/{form_id}")
+def judge_consent_give(
+    form_id: int, req: ConsentGiveRequest, actor: dict = Depends(auth.require_judge)
+):
+    """A judge submits the judges' consent form. Their pairs in that
+    study open from then on."""
+    _consent_call(
+        judge_consent.give,
+        judge=actor,
+        form_id=form_id,
+        answers=req.answers,
+        typed_name=req.typed_name,
+    )
+    return judge_consent.overview(get_registry().platform_con(), actor["id"])
+
+
+@app.get("/api/admin/study/{study_id}/judges/{judge_actor_id}/consent")
+def admin_judge_consent(
+    study_id: str, judge_actor_id: int, actor: dict = Depends(auth.require_researcher)
+):
+    """A judge's completed consent form in a study, statement by
+    statement, with every earlier time they consented."""
+    _judge_in_study(study_id, judge_actor_id)
+    return judge_consent.detail(get_registry().platform_con(), study_id, judge_actor_id)
+
+
+@app.post("/api/admin/study/{study_id}/judges/{judge_actor_id}/consent/ask-again")
+def admin_judge_consent_again(
+    study_id: str,
+    judge_actor_id: int,
+    req: JudgeConsentAgainRequest,
+    actor: dict = Depends(auth.require_researcher),
+):
+    """Ask a judge to consent again (with a reason): their consent is set
+    aside — and kept — and their pairs in this study shut until they
+    complete the form again."""
+    _judge_in_study(study_id, judge_actor_id)
+    _consent_call(
+        judge_consent.set_aside,
+        study_id=study_id,
+        judge_actor_id=judge_actor_id,
+        actor_id=actor["id"],
+        reason=req.reason,
+    )
+    return judge_consent.detail(get_registry().platform_con(), study_id, judge_actor_id)
 
 
 @app.post("/api/admin/study/{study_id}/participants/{participant_id}/consent/link")
@@ -3700,6 +3796,7 @@ def admin_list_study_texts(study_id: str, actor: dict = Depends(auth.require_res
                 "texts_rated": 0,
                 "guesses": 0,
                 "guesses_required": 0,
+                "consent": judge_consent.panel_view(con, study_id, pair["judge_actor_id"]),
             },
         )
         row["assigned"] += 1
@@ -3793,7 +3890,34 @@ def _judge_pair(con, pair_id: int, actor: dict) -> dict:
         raise HTTPException(404, "Pair not found")
     if pair["judge_actor_id"] != actor["id"] and actor.get("kind") != "admin":
         raise HTTPException(403, "Not your pair")
+    # No consent, no rating (judge_consent.py): a judge's pairs in a study
+    # with a judges' consent form stay shut until theirs is in.
+    if pair["judge_actor_id"] == actor["id"] and judge_consent.missing(
+        con, pair["study_id"], actor["id"]
+    ):
+        raise HTTPException(
+            409,
+            detail={
+                "status": "consent_required",
+                "user_message": "Before you rate these texts, the study needs your consent "
+                "form. It is at the top of your queue.",
+            },
+        )
     return pair
+
+
+def _judge_pairs(con, actor_id: int) -> list[dict]:
+    """A judge's queue: their pairs, in their own order — less those of a
+    study whose judges' consent form they have not completed yet."""
+    held: dict[str, bool] = {}
+    out = []
+    for pair in pdb.list_text_pairs_for_judge(con, actor_id):
+        study_id = pair["study_id"]
+        if study_id not in held:
+            held[study_id] = judge_consent.missing(con, study_id, actor_id)
+        if not held[study_id]:
+            out.append(pair)
+    return out
 
 
 def _pair_text_id(pair: dict, label: str) -> int:
@@ -3819,7 +3943,7 @@ def _judge_pair_status(con, pair: dict) -> dict:
 def _guessing(con, actor_id: int) -> dict:
     """The guessing pass: open once every pair in the judge's queue is
     completed; how many of the texts have a guess."""
-    pairs = pdb.list_text_pairs_for_judge(con, actor_id)
+    pairs = _judge_pairs(con, actor_id)
     completed = [p for p in pairs if p["status"] == "completed"]
     guessed = sum(
         pdb.latest_condition_guess(con, actor_id, tid) is not None
@@ -3840,7 +3964,7 @@ def judge_pair_queue(actor: dict = Depends(auth.require_judge)):
     here says who wrote a text or how."""
     con = get_registry().platform_con()
     queue = []
-    for pair in pdb.list_text_pairs_for_judge(con, actor["id"]):
+    for pair in _judge_pairs(con, actor["id"]):
         topics = {}
         for label in text_judging.LABELS:
             text = pdb.find_study_text(con, _pair_text_id(pair, label)) or {}
@@ -3853,7 +3977,13 @@ def judge_pair_queue(actor: dict = Depends(auth.require_judge)):
                 **_judge_pair_status(con, pair),
             }
         )
-    return {"pairs": queue, "guessing": _guessing(con, actor["id"])}
+    return {
+        "pairs": queue,
+        "guessing": _guessing(con, actor["id"]),
+        # How many consent forms stand between the judge and pairs not
+        # shown here (GET /api/judge/consent has them).
+        "consent_outstanding": len(judge_consent.overview(con, actor["id"])["outstanding"]),
+    }
 
 
 @app.get("/api/judge/pairs/{pair_id}")
@@ -3986,7 +4116,7 @@ def judge_guesses(actor: dict = Depends(auth.require_judge)):
     guessing = _guessing(con, actor["id"])
     items = []
     if guessing["open"]:
-        for pair in pdb.list_text_pairs_for_judge(con, actor["id"]):
+        for pair in _judge_pairs(con, actor["id"]):
             for label in text_judging.LABELS:
                 text_id = _pair_text_id(pair, label)
                 text = pdb.find_study_text(con, text_id) or {}
