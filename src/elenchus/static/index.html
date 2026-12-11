@@ -1142,29 +1142,121 @@ function AccessNotes({ fs, notes, onClose }) {
   );
 }
 
-// The consent form, as a participant completes it (consent.py). Reached
-// by a personal link; no account, no session. The wording is the study's
-// own form, sent by the server. Once completed, the same link shows what
-// was agreed — the participant's copy.
-function ConsentPage({ token }) {
-  const fs = afs;
-  const [view, setView] = useState(null);
+// The consent form, as a participant completes it (consent.py): the
+// study's own wording, sent by the server, a tick per statement and the
+// typed name that stands for a signature — or, once completed, what was
+// agreed, which is the participant's copy. `view` is the server's
+// (state 'open' or 'given'); `onGive(answers, typedName)` submits.
+function ConsentFormBody({ fs, view, onGive }) {
   const [answers, setAnswers] = useState({});
   const [name, setName] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(null);
-  const url = `/api/consent/${encodeURIComponent(token)}`;
+  const form = view.form;
   useEffect(() => {
-    api(url).then(v => {
-      setView(v);
-      if (v.state === 'open') {
-        const blank = {};
-        v.form.sections.forEach(sec => sec.statements.forEach(st => { blank[st.key] = false; }));
-        setAnswers(blank);
-      }
-    }).catch(() => setView({ state: 'unknown' }));
-  }, [token]);
+    if (view.state !== 'open') return;
+    const blank = {};
+    form.sections.forEach(sec => sec.statements.forEach(st => { blank[st.key] = false; }));
+    setAnswers(blank);
+  }, [view.state, form.version]);
 
+  const text = { color: 'var(--text-dim)', fontFamily: 'var(--sans)', fontSize: fs(13), lineHeight: 1.7 };
+  const all = form.sections.flatMap(sec => sec.statements);
+  const required = all.filter(st => st.required);
+  const given = view.state === 'given';
+  const agreed = (st) => (given ? !!view.answers[st.key] : !!answers[st.key]);
+  const ready = required.every(st => answers[st.key]) && name.trim().length >= (view.typed_name_min || 2);
+  const formDate = new Date(form.date + 'T00:00:00').toLocaleDateString([], { day: 'numeric', month: 'long', year: 'numeric' });
+  const submit = async () => {
+    if (busy || !ready) return;
+    setBusy(true); setError(null);
+    try { await onGive(answers, name); window.scrollTo(0, 0); }
+    catch (e) { setError(e.message); }
+    setBusy(false);
+  };
+  return (
+    <div style={text}>
+      <p style={{ color: 'var(--text)', fontWeight: 600, marginBottom: 4 }}>{form.title}</p>
+      <p style={{ color: 'var(--text-muted)', fontSize: fs(11), marginBottom: 14 }}>Version {form.version}, {formDate}</p>
+      {given && (
+        <p role="status" style={{ marginBottom: 14, padding: '10px 12px', borderRadius: 6, color: 'var(--text)',
+                                  background: 'var(--commit-bg)', border: '1px solid var(--commit-border)' }}>
+          Thank you. Your consent form was recorded on {new Date(view.given_at_utc).toLocaleString([], { dateStyle: 'long', timeStyle: 'short' })}.
+          This is your copy: you can print it, and your link will keep showing it.
+        </p>
+      )}
+      {!given && form.introduction && <p style={{ marginBottom: 14 }}>{form.introduction}</p>}
+      {form.sections.map((sec, i) => (
+        <div key={i} style={{ marginBottom: 16 }}>
+          {sec.heading && <p style={{ color: 'var(--text)', fontWeight: 600, marginBottom: 6 }}>{sec.heading}</p>}
+          {sec.text && <p style={{ marginBottom: 8 }}>{sec.text}</p>}
+          {sec.statements.map(st => (
+            <label key={st.key} style={{ display: 'flex', gap: 10, alignItems: 'flex-start', marginBottom: 8,
+                                         cursor: given ? 'default' : 'pointer' }}>
+              {given
+                ? <span aria-hidden="true" style={{ minWidth: 18, color: agreed(st) ? 'var(--commit)' : 'var(--text-muted)' }}>{agreed(st) ? '✓' : '—'}</span>
+                : <input type="checkbox" checked={!!answers[st.key]} style={{ marginTop: 5 }}
+                         onChange={e => setAnswers(a => ({ ...a, [st.key]: e.target.checked }))} />}
+              <span style={{ color: agreed(st) || !given ? 'var(--text)' : 'var(--text-muted)' }}>
+                {st.number}. {st.text}
+                {given && !agreed(st) && <span style={{ fontStyle: 'italic' }}> — not agreed</span>}
+              </span>
+            </label>
+          ))}
+          {sec.note && <p style={{ marginTop: 6 }}>{sec.note}</p>}
+        </div>
+      ))}
+      {given ? (
+        <div style={{ borderTop: '1px solid var(--border)', paddingTop: 12 }}>
+          <p>Name typed in place of a signature: <b style={{ color: 'var(--text)' }}>{view.typed_name}</b></p>
+          {view.researcher && (
+            <p style={{ marginTop: 10 }}>
+              <span style={{ color: 'var(--text-muted)' }}>Researcher's statement. </span>{view.researcher.statement}
+              {' — '}<b style={{ color: 'var(--text)' }}>{view.researcher.name}</b>, {new Date(view.researcher.at_utc).toLocaleDateString([], { dateStyle: 'long' })}
+            </p>
+          )}
+          <button onClick={() => window.print()} style={{ ...authLinkStyle, fontSize: fs(11), marginTop: 12 }}>print this page</button>
+        </div>
+      ) : (
+        <div style={{ borderTop: '1px solid var(--border)', paddingTop: 12 }}>
+          <label htmlFor="consent-typed-name" style={{ display: 'block', marginBottom: 6, color: 'var(--text)' }}>
+            Your full name — typing it here stands for your signature
+          </label>
+          <input id="consent-typed-name" value={name} onChange={e => setName(e.target.value)} maxLength={view.typed_name_max || 200}
+                 autoComplete="name"
+                 style={{ width: '100%', boxSizing: 'border-box', padding: '10px 12px', background: 'var(--surface)',
+                          border: '1px solid var(--border)', borderRadius: 6, color: 'var(--text)',
+                          fontSize: fs(14), fontFamily: 'var(--sans)', outline: 'none' }} />
+          <p style={{ color: 'var(--text-muted)', fontSize: fs(11), margin: '6px 0 12px' }}>
+            Date: {new Date().toLocaleDateString([], { day: 'numeric', month: 'long', year: 'numeric' })}
+          </p>
+          {!required.every(st => answers[st.key]) && (
+            <p style={{ color: 'var(--text-muted)', fontSize: fs(11), marginBottom: 10 }}>
+              The statements marked as required must each be ticked before you can take part.
+              If there is one you do not agree with, you cannot take part — please ask the study team anything you are unsure of.
+            </p>
+          )}
+          <button onClick={submit} disabled={busy || !ready} style={{
+            width: '100%', padding: '12px 16px', background: 'var(--accent)', border: 'none', borderRadius: 6,
+            color: '#111', fontSize: fs(12), letterSpacing: 1, fontWeight: 500,
+            cursor: busy || !ready ? 'default' : 'pointer', opacity: busy || !ready ? 0.5 : 1,
+          }}>{busy ? '…' : 'GIVE MY CONSENT'}</button>
+          {error && <StudyError fs={fs} message={error} />}
+        </div>
+      )}
+      {form.contact && <p style={{ marginTop: 16, color: 'var(--text-muted)', fontSize: fs(11) }}>{form.contact}</p>}
+    </div>
+  );
+}
+
+// A consent link on its own (`/?consent=<token>`): the form and nothing
+// else. Kept for links already sent; what is sent now is the
+// participant's page, below.
+function ConsentPage({ token }) {
+  const fs = afs;
+  const [view, setView] = useState(null);
+  const url = `/api/consent/${encodeURIComponent(token)}`;
+  useEffect(() => { api(url).then(setView).catch(() => setView({ state: 'unknown' })); }, [token]);
   const text = { color: 'var(--text-dim)', fontFamily: 'var(--sans)', fontSize: fs(13), lineHeight: 1.7 };
   if (!view) return <StudyShell fs={fs} title="Consent form"><p style={text}>…</p></StudyShell>;
   if (view.state !== 'open' && view.state !== 'given') {
@@ -1180,94 +1272,105 @@ function ConsentPage({ token }) {
       </StudyShell>
     );
   }
-  const form = view.form;
-  const all = form.sections.flatMap(sec => sec.statements);
-  const required = all.filter(st => st.required);
-  const given = view.state === 'given';
-  const agreed = (st) => (given ? !!view.answers[st.key] : !!answers[st.key]);
-  const ready = required.every(st => answers[st.key]) && name.trim().length >= (view.typed_name_min || 2);
-  const formDate = new Date(form.date + 'T00:00:00').toLocaleDateString([], { day: 'numeric', month: 'long', year: 'numeric' });
-  const submit = async () => {
-    if (busy || !ready) return;
-    setBusy(true); setError(null);
-    try {
-      setView(await api(url, { method: 'POST', body: JSON.stringify({ answers, typed_name: name }) }));
-      window.scrollTo(0, 0);
-    } catch (e) { setError(e.message); }
-    setBusy(false);
-  };
   return (
     <StudyShell fs={fs} title="Consent form">
+      <ConsentFormBody fs={fs} view={view} onGive={async (answers, typed_name) => {
+        setView(await api(url, { method: 'POST', body: JSON.stringify({ answers, typed_name }) }));
+      }} />
+    </StudyShell>
+  );
+}
+
+// A participant's own page (participant_page.py), behind the one link
+// they are sent: the consent form (or their copy of it), then each
+// session — by number only, never its topic — with a button when it is
+// open and the reason when it is not. No account, no session.
+function ParticipantPage({ token }) {
+  const fs = afs;
+  const [view, setView] = useState(null);
+  const [showCopy, setShowCopy] = useState(false);
+  const url = `/api/participant/${encodeURIComponent(token)}`;
+  const load = () => api(url).then(setView).catch(() => setView({ state: 'unknown' }));
+  useEffect(() => {
+    load();
+    // Coming back to the tab after a session: show where things stand now.
+    window.addEventListener('focus', load);
+    return () => window.removeEventListener('focus', load);
+  }, [token]);
+  const text = { color: 'var(--text-dim)', fontFamily: 'var(--sans)', fontSize: fs(13), lineHeight: 1.7 };
+  if (!view) return <StudyShell fs={fs} title="Your study page"><p style={text}>…</p></StudyShell>;
+  if (view.state === 'unknown') {
+    return (
+      <StudyShell fs={fs} title="Your study page">
+        <p style={text}>This link isn't valid. Please check that you copied all of it, or contact the study team.</p>
+      </StudyShell>
+    );
+  }
+  const c = view.consent;
+  const start = (s) => { window.location.href = `/?study=${encodeURIComponent(s.start)}`; };
+  const opensAt = (s) => new Date(s.opens_at).toLocaleString([], {
+    weekday: 'long', day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit', timeZoneName: 'short' });
+  const why = (s) => ({
+    not_scheduled: 'Not scheduled yet — the study team will arrange a time with you.',
+    needs_consent: 'Opens once you have completed the consent form above.',
+    done: 'Completed ✓',
+    unavailable: 'Not available — please contact the study team.',
+    waiting: s.reason === 'too_soon' ? `Opens ${opensAt(s)} — the two sessions are kept apart.`
+      : s.reason === 'first_still_open' ? 'Opens once session 1 is finished.'
+      : 'Opens after session 1.',
+  }[s.state]);
+  const bigBtn = { padding: '10px 18px', background: 'var(--accent)', border: 'none', borderRadius: 6, color: '#111',
+                   fontSize: fs(12), letterSpacing: 1, fontWeight: 500, cursor: 'pointer' };
+  const sectionHead = { color: 'var(--text)', fontWeight: 600, margin: '18px 0 8px', fontSize: fs(14) };
+  return (
+    <StudyShell fs={fs} title="Your study page">
       <div style={text}>
-        <p style={{ color: 'var(--text)', fontWeight: 600, marginBottom: 4 }}>{form.title}</p>
-        <p style={{ color: 'var(--text-muted)', fontSize: fs(11), marginBottom: 14 }}>Version {form.version}, {formDate}</p>
-        {given && (
-          <p role="status" style={{ marginBottom: 14, padding: '10px 12px', borderRadius: 6, color: 'var(--text)',
-                                    background: 'var(--commit-bg)', border: '1px solid var(--commit-border)' }}>
-            Thank you. Your consent form was recorded on {new Date(view.given_at_utc).toLocaleString([], { dateStyle: 'long', timeStyle: 'short' })}.
-            This page is your copy: you can print it, and this link will keep showing it.
-          </p>
+        <p style={{ marginBottom: 4 }}>
+          This page is yours for the whole study. <b style={{ color: 'var(--text)' }}>Keep the link</b>: everything you
+          need to do is here, and it always shows where things stand.
+        </p>
+
+        {c.state !== 'not_required' && <p style={sectionHead}>Consent form</p>}
+        {c.state === 'unavailable' && <p>The consent form is not available at the moment. Please contact the study team.</p>}
+        {c.state === 'open' && (
+          <ConsentFormBody fs={fs} view={c} onGive={async (answers, typed_name) => {
+            setView(await api(`${url}/consent`, { method: 'POST', body: JSON.stringify({ answers, typed_name }) }));
+          }} />
         )}
-        {!given && form.introduction && <p style={{ marginBottom: 14 }}>{form.introduction}</p>}
-        {form.sections.map((sec, i) => (
-          <div key={i} style={{ marginBottom: 16 }}>
-            {sec.heading && <p style={{ color: 'var(--text)', fontWeight: 600, marginBottom: 6 }}>{sec.heading}</p>}
-            {sec.text && <p style={{ marginBottom: 8 }}>{sec.text}</p>}
-            {sec.statements.map(st => (
-              <label key={st.key} style={{ display: 'flex', gap: 10, alignItems: 'flex-start', marginBottom: 8,
-                                           cursor: given ? 'default' : 'pointer' }}>
-                {given
-                  ? <span aria-hidden="true" style={{ minWidth: 18, color: agreed(st) ? 'var(--commit)' : 'var(--text-muted)' }}>{agreed(st) ? '✓' : '—'}</span>
-                  : <input type="checkbox" checked={!!answers[st.key]} style={{ marginTop: 5 }}
-                           onChange={e => setAnswers(a => ({ ...a, [st.key]: e.target.checked }))} />}
-                <span style={{ color: agreed(st) || !given ? 'var(--text)' : 'var(--text-muted)' }}>
-                  {st.number}. {st.text}
-                  {given && !agreed(st) && <span style={{ fontStyle: 'italic' }}> — not agreed</span>}
-                </span>
-              </label>
-            ))}
-            {sec.note && <p style={{ marginTop: 6 }}>{sec.note}</p>}
+        {c.state === 'given' && (
+          <div>
+            <p>
+              <span style={{ color: 'var(--commit)' }}>Completed ✓</span>{' '}
+              on {new Date(c.given_at_utc).toLocaleDateString([], { dateStyle: 'long' })}.{' '}
+              <button onClick={() => setShowCopy(v => !v)} style={{ ...authLinkStyle, fontSize: fs(12) }}>
+                {showCopy ? 'hide your copy' : 'show your copy'}
+              </button>
+            </p>
+            {showCopy && <div style={{ marginTop: 10 }}><ConsentFormBody fs={fs} view={c} onGive={async () => {}} /></div>}
+          </div>
+        )}
+
+        <p style={sectionHead}>Your sessions</p>
+        {view.sessions.map(s => (
+          <div key={s.period} style={{ display: 'flex', gap: 14, alignItems: 'center', padding: '10px 0',
+                                       borderTop: '1px solid var(--border)' }}>
+            <span style={{ color: 'var(--text)', minWidth: 86 }}>Session {s.period}</span>
+            {s.state === 'ready' && <button onClick={() => start(s)} style={bigBtn}>START SESSION {s.period}</button>}
+            {s.state === 'in_progress' && <button onClick={() => start(s)} style={bigBtn}>CONTINUE SESSION {s.period}</button>}
+            {s.state !== 'ready' && s.state !== 'in_progress' && (
+              <span style={{ color: s.state === 'done' ? 'var(--commit)' : 'var(--text-dim)' }}>{why(s)}</span>
+            )}
           </div>
         ))}
-        {given ? (
-          <div style={{ borderTop: '1px solid var(--border)', paddingTop: 12 }}>
-            <p>Name typed in place of a signature: <b style={{ color: 'var(--text)' }}>{view.typed_name}</b></p>
-            {view.researcher && (
-              <p style={{ marginTop: 10 }}>
-                <span style={{ color: 'var(--text-muted)' }}>Researcher's statement. </span>{view.researcher.statement}
-                {' — '}<b style={{ color: 'var(--text)' }}>{view.researcher.name}</b>, {new Date(view.researcher.at_utc).toLocaleDateString([], { dateStyle: 'long' })}
-              </p>
-            )}
-            <button onClick={() => window.print()} style={{ ...authLinkStyle, fontSize: fs(11), marginTop: 12 }}>print this page</button>
-          </div>
-        ) : (
-          <div style={{ borderTop: '1px solid var(--border)', paddingTop: 12 }}>
-            <label htmlFor="consent-typed-name" style={{ display: 'block', marginBottom: 6, color: 'var(--text)' }}>
-              Your full name — typing it here stands for your signature
-            </label>
-            <input id="consent-typed-name" value={name} onChange={e => setName(e.target.value)} maxLength={view.typed_name_max || 200}
-                   autoComplete="name"
-                   style={{ width: '100%', boxSizing: 'border-box', padding: '10px 12px', background: 'var(--surface)',
-                            border: '1px solid var(--border)', borderRadius: 6, color: 'var(--text)',
-                            fontSize: fs(14), fontFamily: 'var(--sans)', outline: 'none' }} />
-            <p style={{ color: 'var(--text-muted)', fontSize: fs(11), margin: '6px 0 12px' }}>
-              Date: {new Date().toLocaleDateString([], { day: 'numeric', month: 'long', year: 'numeric' })}
-            </p>
-            {!required.every(st => answers[st.key]) && (
-              <p style={{ color: 'var(--text-muted)', fontSize: fs(11), marginBottom: 10 }}>
-                The statements marked as required must each be ticked before you can take part.
-                If there is one you do not agree with, you cannot take part — please ask the study team anything you are unsure of.
-              </p>
-            )}
-            <button onClick={submit} disabled={busy || !ready} style={{
-              width: '100%', padding: '12px 16px', background: 'var(--accent)', border: 'none', borderRadius: 6,
-              color: '#111', fontSize: fs(12), letterSpacing: 1, fontWeight: 500,
-              cursor: busy || !ready ? 'default' : 'pointer', opacity: busy || !ready ? 0.5 : 1,
-            }}>{busy ? '…' : 'GIVE MY CONSENT'}</button>
-            {error && <StudyError fs={fs} message={error} />}
-          </div>
+        {view.sessions.some(s => s.state === 'ready') && (
+          <p style={{ marginTop: 10, color: 'var(--text-muted)', fontSize: fs(11) }}>
+            Start a session at the time you agreed with the study team, when they are on the call with you.
+            If you close the window during a session, this page brings you back to where you were.
+          </p>
         )}
-        {form.contact && <p style={{ marginTop: 16, color: 'var(--text-muted)', fontSize: fs(11) }}>{form.contact}</p>}
+        {view.all_done && (
+          <p style={{ marginTop: 14, color: 'var(--text)' }}>Thank you — both of your sessions are complete.</p>
+        )}
       </div>
     </StudyShell>
   );
@@ -1282,6 +1385,7 @@ function AuthGate() {
   const [studyError, setStudyError] = useState(null);
   const [resetToken, setResetToken] = useState(null);
   const [consentToken, setConsentToken] = useState(null);
+  const [pageToken, setPageToken] = useState(null);
 
   // On mount: check the URL for a study token (?study=) or invite
   // token (?token=), then fall back to an existing session.
@@ -1299,6 +1403,15 @@ function AuthGate() {
       if (consentTok) {
         setConsentToken(consentTok);
         setPhase('consent');
+        return;
+      }
+      // A participant's own page (participant_page.py): the one link they
+      // are sent. Like the consent link it needs no account and stays in
+      // the address bar; whatever cookie this browser holds is ignored.
+      const pageTok = url.searchParams.get('p');
+      if (pageTok) {
+        setPageToken(pageTok);
+        setPhase('page');
         return;
       }
       // A password-reset link always shows the reset form (even if a
@@ -1433,6 +1546,9 @@ function AuthGate() {
   }
   if (phase === 'consent') {
     return <ConsentPage token={consentToken} />;
+  }
+  if (phase === 'page') {
+    return <ParticipantPage token={pageToken} />;
   }
   if (phase === 'study-error') {
     return (
@@ -2270,9 +2386,10 @@ function App() {
       return (
         <StudyShell fs={fs} title="No active session" footer={<StudySignOut fs={fs} logout={logout} />}>
           <p style={{ color: 'var(--text-dim)', fontFamily: 'var(--sans)', fontSize: fs(13), lineHeight: 1.8, marginBottom: 12 }}>
-            You don't have an active study session. If you arrived here from a
-            study link, the session may have ended — please contact the
-            researcher who sent you the link.
+            You don't have an active study session. If the study team sent you
+            a personal link, open it again: your study page shows where things
+            stand and what comes next. Otherwise the session may have ended —
+            please contact the researcher who sent you the link.
           </p>
           <p style={{ color: 'var(--text-muted)', fontFamily: 'var(--sans)', fontSize: fs(12), lineHeight: 1.8 }}>
             If you have an Elenchus account and opened a study link in this
@@ -2356,9 +2473,18 @@ function App() {
                     footer={<StudySignOut fs={fs} logout={logout} />}>
           <p style={{ color: 'var(--text-dim)', fontFamily: 'var(--sans)', fontSize: fs(13), lineHeight: 1.8 }}>
             {sState === 'complete'
-              ? 'Your session is complete and everything has been recorded. You can close this window, or sign out below.'
+              ? (studySession.participant_page_token
+                  ? 'Your session is complete and everything has been recorded. Your study page shows what comes next; you can also simply close this window.'
+                  : 'Your session is complete and everything has been recorded. You can close this window, or sign out below.')
               : 'This session has ended. Please contact the researcher if you have questions.'}
           </p>
+          {studySession.participant_page_token && (
+            <button onClick={() => { window.location.href = `/?p=${encodeURIComponent(studySession.participant_page_token)}`; }} style={{
+              width: '100%', padding: '12px 16px', marginTop: 14,
+              background: 'var(--accent)', border: 'none', borderRadius: 6,
+              color: '#111', fontSize: fs(12), letterSpacing: 1, fontWeight: 500, cursor: 'pointer',
+            }}>RETURN TO YOUR STUDY PAGE</button>
+          )}
         </StudyShell>
       );
     }
@@ -4286,6 +4412,22 @@ function AdminEnrolmentPanel({ fs, onChanged }) {
     } catch (e) { setError(e.message); }
   };
 
+  // The participant's one personal link (participant_page.py): consent,
+  // then each session, from a page of their own. It is what gets sent.
+  const pageLinkFor = (token) => `${window.location.origin}/?p=${encodeURIComponent(token)}`;
+  const copyPage = async (token) => {
+    try { await navigator.clipboard.writeText(pageLinkFor(token)); setCopied(token); setTimeout(() => setCopied(null), 1500); }
+    catch (e) { window.prompt('Copy this link:', pageLinkFor(token)); }
+  };
+  const makePage = async (pid) => {
+    if (busy) return;
+    setBusy(true); setError(null);
+    try {
+      await api(`/api/admin/study/${encodeURIComponent(studyId)}/participants/${pid}/page`, { method: 'POST' });
+      await loadRoster(studyId);
+    } catch (e) { setError(e.message); }
+    setBusy(false);
+  };
   const consentUrl = (pid) => `/api/admin/study/${encodeURIComponent(studyId)}/participants/${pid}/consent`;
   const consentLinkFor = (token) => `${window.location.origin}/?consent=${encodeURIComponent(token)}`;
   const copyConsent = async (token) => {
@@ -4486,7 +4628,7 @@ function AdminEnrolmentPanel({ fs, onChanged }) {
       {/* Enroll */}
       {studyId && (
         <div style={card}>
-          <div style={heading}>ENROLL PARTICIPANT — issues both session links</div>
+          <div style={heading}>ENROLL PARTICIPANT — makes the one link you send them</div>
           <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
             <input value={name} onChange={e => setName(e.target.value)}
               onKeyDown={e => { if (e.key === 'Enter') enroll(); }}
@@ -4556,6 +4698,15 @@ function AdminEnrolmentPanel({ fs, onChanged }) {
               <div style={{ display: 'flex', gap: 10, alignItems: 'baseline', marginBottom: 6 }}>
                 <span style={{ fontFamily: 'var(--mono)', fontSize: fs(12) }}>{pt.participant_code}</span>
                 <span style={{ fontFamily: 'var(--sans)', fontSize: fs(12) }}>{pt.display_name}</span>
+                {pt.page_token ? (
+                  <button onClick={() => copyPage(pt.page_token)}
+                          title="The one link this participant needs, for the whole study: their consent form, then each session when it is open. Send it once."
+                          style={{ ...smallBtn, color: 'var(--accent)' }}>{copied === pt.page_token ? 'COPIED' : 'COPY THEIR LINK'}</button>
+                ) : (
+                  <button onClick={() => makePage(pt.id)} disabled={busy}
+                          title="Enrolled before participants had a page of their own. This makes their one personal link; the session links they already have go on working."
+                          style={smallBtn}>MAKE THEIR LINK</button>
+                )}
                 {pt.concealed ? (
                   <span style={{ fontSize: fs(10), color: 'var(--tension)', fontFamily: 'var(--sans)' }}>
                     allocated — sequence hidden until session 1 is scheduled
@@ -4627,7 +4778,7 @@ function AdminEnrolmentPanel({ fs, onChanged }) {
                             style={{ color: 'var(--commit)' }}>model ✓</span>
                     )}
                     {se.gate && <span style={{ color: 'var(--text-muted)', fontStyle: 'italic' }}>{gateText(se.gate)}</span>}
-                    {(se.token_status === 'scheduled' || live) && (
+                    {!pt.page_token && (se.token_status === 'scheduled' || live) && (
                       <button onClick={() => copy(se.token)} style={smallBtn}>{copied === se.token ? 'COPIED' : 'COPY LINK'}</button>
                     )}
                     {onTask && <AdminTaskClock fs={fs} clock={se.clock} adjustments={se.adjustments} at={rosterAt} />}
@@ -4734,7 +4885,13 @@ function AdminEnrolmentPanel({ fs, onChanged }) {
                   <div style={{ fontSize: fs(11), fontFamily: 'var(--sans)', color: 'var(--text-dim)', padding: '3px 0 3px 14px' }}>
                     <div style={row}>
                       <span style={{ fontFamily: 'var(--mono)', color: 'var(--text-muted)' }}>consent</span>
-                      {c.state === 'none' && (
+                      {c.state === 'none' && pt.page_token && (
+                        <>
+                          <span style={{ color: 'var(--deny)' }}>not given yet</span>
+                          <span style={{ color: 'var(--text-muted)' }}>no session opens until the form is in — it is on their page</span>
+                        </>
+                      )}
+                      {c.state === 'none' && !pt.page_token && (
                         <>
                           <span style={{ color: 'var(--deny)' }}>not asked yet</span>
                           <button onClick={() => issueConsentLink(pt.id)} disabled={busy} style={{ ...smallBtn, color: 'var(--accent)' }}>MAKE THEIR CONSENT LINK</button>
@@ -4743,8 +4900,10 @@ function AdminEnrolmentPanel({ fs, onChanged }) {
                       {c.state === 'requested' && (
                         <>
                           <span style={{ color: 'var(--deny)' }}>not given yet{c.earlier_consents > 0 ? ' — asked again' : ''}</span>
-                          <button onClick={() => copyConsent(c.token)} style={smallBtn}>{copied === c.token ? 'COPIED' : 'COPY CONSENT LINK'}</button>
-                          <span style={{ color: 'var(--text-muted)' }}>no session opens until the form is in</span>
+                          {!pt.page_token && <button onClick={() => copyConsent(c.token)} style={smallBtn}>{copied === c.token ? 'COPIED' : 'COPY CONSENT LINK'}</button>}
+                          <span style={{ color: 'var(--text-muted)' }}>
+                            no session opens until the form is in{pt.page_token ? ' — it is on their page' : ''}
+                          </span>
                         </>
                       )}
                       {c.state === 'given' && (

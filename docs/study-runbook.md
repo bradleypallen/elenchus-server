@@ -117,25 +117,25 @@ The platform then:
 - gives them the next code — `P01`, `P02`, …;
 - **decides at random** which condition and which topic they get first
   (balanced, so you never choose — and shouldn't);
-- creates **both** of their session links.
+- makes **their link** — one personal link for the whole study.
 
 They appear in the **Participants** list:
 
 ```
-P03  Test Person Three    elenchus first · topic A first
-  session 1  elenchus  Occurrence and its relatives…   scheduled   [COPY LINK]
-  session 2  baseline  Taxon names and taxon concepts  scheduled   waiting: session 1 not started   [COPY LINK]
+P03  Test Person Three   [COPY THEIR LINK]   elenchus first · topic A first
+  session 1  elenchus  Occurrence and its relatives…   scheduled
+  session 2  baseline  Taxon names and taxon concepts  scheduled   waiting: session 1 not started
 ```
 
 The name you typed is **never exported** — it is only for you. The code is
 what appears in the data. Keep your own record of who is which code.
 
 **In a study with a consent form** (the real study), each person's row
-also gets a *consent* line, with **Copy consent link**. That link is the
-first thing you send them — with the information letter, at least three
-days before their first session. It opens the consent form; they tick the
-statements, type their name and submit, and the line turns to *given*
-with what they chose. Before you schedule their first session:
+also gets a *consent* line. The form is the first thing on **their
+link** — which is why the link is the first thing you send them, with the
+information letter, at least three days before their first session. They
+tick the statements, type their name and submit, and the line turns to
+*given* with what they chose. Before you schedule their first session:
 
 1. Press **Read the form** if you want to see it: the platform has
    already made sure every required statement is ticked — the form can't
@@ -147,16 +147,18 @@ with what they chose. Before you schedule their first session:
    any time.)
 
 **No consent, no session:** until the form is in, *Schedule session 1*
-stays greyed out, and a session link they try to open tells them to
-complete the consent form first.
+stays greyed out, and their page shows the form and no way to start a
+session.
 
 **In a study with an allocation seed** (the real study), enrolling does not
 show the order or issue the links: the row says *sequence hidden until
 session 1 is scheduled*. When you have agreed a date for the person's
 first session, press **Schedule session 1** on their row — that is the
-moment their sequence is revealed to you and both links appear. Not
-before: the registration promises the administrator learns the sequence
-only then.
+moment their sequence is revealed to you, and the moment *Start session
+1* appears on their page. Not before: the registration promises the
+administrator learns the sequence only then. **Their link is there from
+the start** (it says nothing about the order), so they can complete the
+consent form before you schedule anything.
 
 **Replacing a drop-out.** Tick **Place by hand** and choose the same
 "first condition" and "first topic" as the person being replaced, then
@@ -166,20 +168,36 @@ Enroll. Only do this for replacements.
 the study name is how many people are in each of the four combinations.
 It should stay within one of even. You don't need to act on it.
 
-## 4. Send the links
+## 4. Send their link — once
 
-Press **Copy link** next to a session and paste it into your message to
-the participant.
+Press **Copy their link** beside the participant's name and paste it into
+your message to them. **That is the only link they need, for the whole
+study**, and you send it once. It opens a page of their own:
 
-- Send **session 1's link first**. Send session 2's when they've done
-  session 1 (or send both, clearly labelled — the second simply won't
-  open early).
-- A link is **personal and works like a key**: anyone who has it can open
-  that session. Send it to the participant only; never post it anywhere
-  shared.
-- A link isn't tied to one device. If a participant closes the browser,
-  loses connection, or wants to switch computer mid-session, **the same
-  link takes them back to where they were**, with their text intact.
+- the **consent form** (in a study that has one), and afterwards their
+  copy of what they agreed to;
+- **Session 1** and **Session 2**, each with a **Start** button when it
+  is open — and, when it is not, the reason in a sentence: *not scheduled
+  yet*, *opens once you have completed the consent form*, *opens after
+  session 1*, or the day and time from which session 2 opens. A session
+  under way shows **Continue** instead.
+
+The page shows the number of each session and nothing else about it: not
+the topic, not which form of interaction — they learn those when the
+session starts, as the design requires.
+
+- The link is **personal and works like a key**: anyone who has it can
+  open that person's page. Send it to the participant only; never post it
+  anywhere shared.
+- It isn't tied to one device. If a participant closes the browser, loses
+  connection, or wants to switch computer mid-session, **the same link
+  takes them back**: *Continue session* returns them to where they were,
+  with their text intact.
+- When a session ends, the last screen has **Return to your study page**,
+  so the second session is found in the same place as the first.
+- Someone enrolled **before** participants had pages has *Make their
+  link* in place of *Copy their link*: press it once. The session links
+  they were already sent go on working.
 
 ### Before a participant's first session: the model and the probe run
 
@@ -280,16 +298,15 @@ filled in (section 8), and *log not filled in* until then.
 
 | What you hear or see | What's happening | What to do |
 |---|---|---|
-| "My session link says it needs my consent form." | Working as designed: no session opens before the consent form is in. | Send them their **consent link** again (*Copy consent link* on their row). When the line says *given*, the session link works. |
-| "I've lost my consent link" / "the link says it isn't valid." | They need the link again, or copied only part of it. | *Copy consent link* on their row gives the same link as before. |
-| A participant wants to **change an answer** on the consent form — or the form itself has changed and the study lead says they must consent again. | Asking again. Their consent is set aside until they complete the form again; what they gave before stays on record. | Press **Ask again** on their consent line, say why, and send them the new link. **Their sessions won't open until the form is back** — so not on the day of a session unless that is the point. |
+| "I can't start my session — the page says to complete the consent form first." | Working as designed: no session opens before the consent form is in. | The form is at the top of the same page. If they have lost the link, send it again (*Copy their link* on their row) — it is always the same link. |
+| "I've lost my link" / "the link says it isn't valid." | They need the link again, or copied only part of it. | *Copy their link* on their row gives the same link as before — it never changes. |
+| A participant wants to **change an answer** on the consent form — or the form itself has changed and the study lead says they must consent again. | Asking again. Their consent is set aside until they complete the form again; what they gave before stays on record. | Press **Ask again** on their consent line and say why. There is nothing new to send: **their link** now shows the form again — tell them to open it. **Their sessions won't open until the form is back** — so not on the day of a session unless that is the point. |
 | A participant will not tick a required statement. | Then they cannot take part; the form can't be submitted without it. | Answer their questions if you can; otherwise tell the study lead. Don't schedule them. |
 | A session's row says **MODEL DIFFERS** in red. | A call in that session was answered by a model other than the study's designated one. A deviation has been logged on the session and an alert raised. | If the main task has not started, end the session there (**Close as interrupted**). **Tell the study lead the same day**, whichever it is. |
 | The *Model and probe set* line says **NOT ACTIVE** or **NOT VERIFIED**. | The application is set to another model, or the provider answers under another identifier, or it has not been asked since something changed. The line says which. | Don't run a session. An administrator sets the model in Settings (the gear icon); then press **Check now**. |
 | A probe run says **incomplete**. | One or more commitment sets got no answer (the AI was unreachable or busy). It doesn't count as a block's run. | Run it again. If it keeps happening, tell the admin. |
 | A probe run says **FLAGGED**. | The model's behaviour on the probe set has moved away from the baseline. | Tell the study lead, who documents and reviews it. Sessions go on. |
-| "My second link says it isn't open yet." | Working as designed: it opens after the minimum gap. The message tells them when. | Tell them the date. If the protocol genuinely allows an earlier session, the study lead can shorten the gap in Setup — it takes effect immediately. |
-| "My second link says to do my first session first." | They clicked link 2 before link 1. | Point them to link 1. |
+| "My page says session 2 isn't open yet." | Working as designed: it opens after the minimum gap, and their page says from when. | Nothing to send. If the protocol genuinely allows an earlier session, the study lead can shorten the gap in Setup — it takes effect immediately. |
 | "It says my first session is still open" — but they say they finished. | They reached the questionnaires (or earlier) and stopped. | Ask them to open **link 1** again and complete it. |
 | A participant gave up partway and won't be finishing. Their session sits at `tutorial` / `active` forever, and link 2 won't open. | An unfinished first session holds the second one shut. | In the list, press **Close as interrupted** on that session. Everything recorded so far is kept; the session can't be reopened. Link 2 then opens once the gap has passed. **Tell the study lead** — an interrupted session is a protocol deviation to log. |
 | The participant asks for a break — or you offer one because they are frustrated or upset. | The protocol: pause the clock, resume when they are ready. | Press **Pause clock** on their session. Within a few seconds their screen says *Session paused*; nothing is timed and nothing can be typed or sent. When they are ready, press **Resume clock**. The length of the pause is recorded by itself. Don't ask why they want the break. |
@@ -414,9 +431,11 @@ takes about half an hour, and nothing in it needs anyone else's help.
    of `5` minutes.
 2. Enroll "Practice Person". Note their code, which condition is first,
    and that session 2 says *waiting: session 1 not started*.
-3. Copy **session 2's** link and open it in a **private / incognito
-   window**. Read the refusal. Close it.
-4. Open **session 1's** link in the private window. Go through the
+3. Press **Copy their link** and open it in a **private / incognito
+   window**. This is the participant's own page — the one thing you send
+   them. Session 1 has a **Start** button; session 2 says *Opens after
+   session 1*. Notice what it does not say: no topic, no condition.
+4. Press **Start session 1**. Go through the
    welcome. In the tutorial the conversation is locked until you have
    written a first draft: write a couple of sentences in the practice
    text box and press **Begin dialogue** — the AI's first reply is about
@@ -426,19 +445,21 @@ takes about half an hour, and nothing in it needs anyone else's help.
    **Begin dialogue** once it allows (fifty words or three sentences).
    **Reload the page** — the text and the conversation are still there
    and the clock kept going.
-6. Close the window entirely. Open the same link again — you're back in
-   the task.
+6. Close the window entirely. Open their link again and press **Continue
+   session 1** — you're back in the task.
 7. Wait for the time reminder — with a five-minute task it comes at one
    minute — and then for the clock to run out: at five minutes the editor
    locks, the text is submitted as it stands, and the screen says *Time is
    up*. (Reopen the link afterwards: you are past the task, not back in it.)
 8. Press **Continue to questionnaires** and do the four of them. The
-   session ends on *All done*.
+   session ends on *All done*. Press **Return to your study page**:
+   session 1 says *Completed ✓* and session 2 now has its **Start**
+   button.
 9. Back in your researcher window, reload: session 1 is `complete`,
    **text ✓** with a *timed out* mark, and session 2 no longer says it's
    waiting.
-10. Do session 2 the same way as far as the main task, and notice the AI
-    behaves differently. **Before you end it, practise the clock** from
+10. Start session 2 from their page and do it the same way as far as the
+    main task, and notice the AI behaves differently. **Before you end it, practise the clock** from
     your researcher window, where the session's row now shows the
     participant's clock. Press **Pause clock**: within a few seconds the
     private window says *Session paused* and nothing can be typed. Press
@@ -453,8 +474,8 @@ takes about half an hour, and nothing in it needs anyone else's help.
     questionnaires again. Last, press **Session log** on session 2, read
     what the application recorded — your pause and the minute given back
     are there — answer the consent question, and save it.
-11. Enroll "Drop Out", open their session 1 link, stop at the tutorial.
-    Back in the list, press **Close as interrupted**.
+11. Enroll "Drop Out", open their link, start session 1 and stop at the
+    tutorial. Back in the list, press **Close as interrupted**.
 12. A practice judge. If you are an admin, [create one](#creating-a-judges-account)
     and open its invitation link in a private window to sign up — under
     an email address that isn't already an account's: one address can't
@@ -502,17 +523,20 @@ takes about half an hour, and nothing in it needs anyone else's help.
 17. Practise **consent**. Download the [practice consent form](consent-form-example.json),
     and in the **Study** tab, under *Consent form*, choose it and press
     **Upload the consent form**. Your practice people now have a *consent*
-    line saying *not asked yet*: that is how someone enrolled before the
-    form existed looks. Enroll "Consent Person" — their line has **Copy
-    consent link** straight away. Copy their **session 1** link first and
-    open it in a private window: it refuses, and says the consent form is
-    needed. Now open the **consent link** there: tick the three required
+    line saying *not given yet*: that is how someone enrolled before the
+    form existed looks — the form is now on their page. Enroll "Consent
+    Person", press **Copy their link** and open it in a private window:
+    the consent form is at the top, and both sessions say *Opens once you
+    have completed the consent form above*. Tick the three required
     statements and one of the choices, type a name, and press **Give my
-    consent**. The page turns into their copy. Back in your window the
-    line says *given*, with the choices. Press **Read the form**, check
-    it, and press **I make this statement**. Open the session 1 link
-    again: it works. (From here on `TRAINING` asks for consent: every new
-    practice person needs their form in before a session opens.)
+    consent**. The page now says *Completed ✓* — **show your copy** is
+    what they can print — and session 1 has its **Start** button. Back
+    in your window the line says *given*, with the choices, and the **To
+    do** list has the researcher's statement under *YOURS*. Press **Read
+    the form**, check it, and press **I make this statement**. In the
+    private window, press **Start session 1**: it works. (From here on
+    `TRAINING` asks for consent: every new practice person needs their
+    form in before a session opens.)
 
 Leave `TRAINING` in place — you can practise in it again, and it never
 mixes with the real study's data.

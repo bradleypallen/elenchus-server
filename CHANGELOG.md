@@ -5,6 +5,24 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Added
+
+- **One link per participant** (`participant_page.py`, platform migration
+  `0033`). Each participant has a page of their own behind one personal
+  link — *Copy their link* on their row — which is the only thing the
+  administrator sends, once. The page has the consent form (and
+  afterwards the participant's copy), and each of their two sessions with
+  a **Start** or **Continue** button when it is open and otherwise the
+  reason it is not: not scheduled yet, the consent form first, session 1
+  first, or the time from which it opens. It shows a session's number and
+  nothing else about it, and nothing about the participant that they did
+  not type there. A finished session's last screen leads back to it.
+  Session links and consent links already sent go on working; someone
+  enrolled before this release has *Make their link*.
+- Consent asked again, or a form uploaded after someone was enrolled,
+  appears on the same page: there is nothing new to send.
+- `docs/data-access.md` policy version 10.
+
 ### Changed
 
 - **Less for the session administrator to do.** A block's probe run and

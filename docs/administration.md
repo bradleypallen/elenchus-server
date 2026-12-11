@@ -636,6 +636,8 @@ All routes require `require_admin` unless marked *(researcher)*.
 | `GET /api/admin/study/{study_id}/consent` · `POST …/consent/form` *(researcher)* | A study's consent form and how many participants have given consent / upload the form (`content`) |
 | `GET /api/admin/study/{study_id}/participants/{id}/consent` · `POST …/consent/link` · `POST …/consent/researcher-statement` *(researcher)* | A participant's completed consent form / make their consent link, or ask again with a `reason` / make the researcher's statement |
 | `GET`/`POST /api/consent/{token}` *(public — the participant's consent link)* | The consent form to complete, or what was agreed / submit it (`answers`, `typed_name`) |
+| `GET /api/participant/{token}` · `POST …/consent` *(public — the participant's one personal link)* | Their own page: the consent form or their copy of it, and whether each of their sessions can be started / submit the consent form |
+| `POST /api/admin/study/{study_id}/participants/{id}/page` *(researcher)* | Make the personal link of a participant enrolled before they existed |
 | `GET`/`PUT /api/admin/study/{study_id}/model` · `POST …/model/check` *(researcher)* | A study's designated model and whether it is active / designate one (a change needs a `reason`) / ask the provider which model answers |
 | `GET /api/admin/study/{study_id}/probe` · `POST …/probe/set` · `POST …/probe/runs` · `GET …/probe/runs/{id}` *(researcher)* | The probe set, baseline and runs / upload the set (`content`) / start a run (`purpose`, `block`) / one run's items |
 | `GET`/`POST /api/admin/study/sessions/{id}/log` *(researcher)* | The session log: the sheet read from the record / save the administrator's entry (`consent_confirmed`, `remarks`); every entry is kept |

@@ -151,10 +151,40 @@ def test_the_consent_page_is_reached_without_an_account_and_says_nothing_it_was_
     # The consent branch comes before the study link and the cookie check.
     assert src.index("if (consentTok) {") < src.index("if (studyToken) {")
     assert "e.detail.status === 'consent_required'" in src
-    page = src[src.index("function ConsentPage(") : src.index("function AuthGate()")]
+    page = src[src.index("function ConsentPage(") : src.index("function ParticipantPage(")]
     assert "`/api/consent/${encodeURIComponent(token)}`" in page
     assert "/api/admin" not in page and "/api/study" not in page and "/api/auth" not in page
-    assert "GIVE MY CONSENT" in page and 'htmlFor="consent-typed-name"' in page
+    # The form itself is one component, shared with the participant's page.
+    body = src[src.index("function ConsentFormBody(") : src.index("function ConsentPage(")]
+    assert "<ConsentFormBody fs={fs} view={view}" in page
+    assert "GIVE MY CONSENT" in body and 'htmlFor="consent-typed-name"' in body
+    assert "/api/" not in body
+
+
+def test_the_participants_page_is_one_link_for_the_whole_study():
+    """`/?p=<token>` is the participant's own page (participant_page.py):
+    reached before any sign-in, it calls only its own public routes, and
+    it starts a session by handing the browser that session's own link.
+    The roster offers that one link to send; a finished session leads
+    back to it."""
+    src = _source()
+    assert "url.searchParams.get('p')" in src
+    assert "if (phase === 'page') {" in src and "<ParticipantPage token={pageToken} />" in src
+    # Before the study link and the cookie check, as the consent link is.
+    assert src.index("if (pageTok) {") < src.index("if (studyToken) {")
+    page = src[src.index("function ParticipantPage(") : src.index("function AuthGate()")]
+    assert "`/api/participant/${encodeURIComponent(token)}`" in page
+    assert "/api/admin" not in page and "/api/study" not in page and "/api/auth" not in page
+    assert "`/?study=${encodeURIComponent(s.start)}`" in page
+    for words in ("START SESSION", "CONTINUE SESSION", "Keep the link", "Your sessions"):
+        assert words in page, words
+    # It never shows what the server never sends: no topic, no condition.
+    assert "topic" not in page and "condition" not in page
+    panel = src[src.index("function AdminEnrolmentPanel(") :]
+    assert "COPY THEIR LINK" in panel and "MAKE THEIR LINK" in panel
+    assert "${window.location.origin}/?p=${encodeURIComponent(token)}" in panel
+    assert "RETURN TO YOUR STUDY PAGE" in src
+    assert "`/?p=${encodeURIComponent(studySession.participant_page_token)}`" in src
 
 
 def test_the_study_tab_carries_consent():

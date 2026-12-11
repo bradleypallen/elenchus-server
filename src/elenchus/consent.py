@@ -513,6 +513,12 @@ def give(con, *, token: str, answers, typed_name) -> dict:
     if form is None:
         raise ConsentConflict("no_form", "The consent form is not available at the moment.")
     stored, name = validate_answers(form["spec"], answers, typed_name)
+    return _fill(con, record, form, stored, name)
+
+
+def _fill(con, record: dict, form: dict, stored: dict, name: str) -> dict:
+    """Turn a waiting record into a consent given: the form answered,
+    the answers, the name, now."""
     at = now_utc()
     con.execute(
         "UPDATE consent_records SET status = ?, form_id = ?, form_version = ?, form_sha256 = ?, "
@@ -529,7 +535,7 @@ def give(con, *, token: str, answers, typed_name) -> dict:
             STATUS_REQUESTED,
         ],
     )
-    given = find_by_token(con, token)
+    given = find_by_token(con, record["token"])
     participant = pdb.find_study_participant(con, record["participant_id"]) or {}
     # The journal says that consent was given and what was chosen — under
     # the code, never the name typed.
@@ -542,6 +548,34 @@ def give(con, *, token: str, answers, typed_name) -> dict:
         choices(given, form["spec"]),
     )
     return given
+
+
+def give_for_participant(con, *, participant: dict, answers, typed_name) -> dict:
+    """Store a consent given on the participant's own page
+    (participant_page.py). The page shows the form whenever consent is
+    missing, so nobody has to have asked first: if no request is waiting,
+    one is made here and filled in the same breath."""
+    record = standing(con, participant["id"])
+    if record is not None and record["status"] == STATUS_GIVEN:
+        raise ConsentConflict("already_given", "This consent form has already been completed.")
+    form = current_form(con, participant["study_id"], with_spec=True)
+    if form is None:
+        raise ConsentConflict("no_form", "The consent form is not available at the moment.")
+    stored, name = validate_answers(form["spec"], answers, typed_name)
+    if record is None:
+        con.execute(
+            "INSERT INTO consent_records (study_id, participant_id, token, status, reason, "
+            "requested_by, requested_at_utc) VALUES (?, ?, ?, ?, '', NULL, ?)",
+            [
+                participant["study_id"],
+                participant["id"],
+                secrets.token_urlsafe(32),
+                STATUS_REQUESTED,
+                now_utc(),
+            ],
+        )
+        record = standing(con, participant["id"])
+    return _fill(con, record, form, stored, name)
 
 
 def choices(record: dict | None, spec: dict | None) -> dict:
@@ -608,7 +642,23 @@ def public_view(con, token: str) -> dict:
     newest = standing(con, record["participant_id"])
     if newest["id"] != record["id"]:
         return {"state": "replaced"}
-    if record["status"] == STATUS_GIVEN:
+    return _view_of(con, record, record["study_id"])
+
+
+def page_view(con, participant: dict) -> dict:
+    """The consent part of a participant's own page: `not_required` in a
+    study with no form; otherwise the form to complete whenever their
+    consent is missing, and their copy once it is in."""
+    record = standing(con, participant["id"])
+    if record is None or record["status"] != STATUS_GIVEN:
+        if not required(con, participant["study_id"]):
+            return {"state": "not_required"}
+        record = None
+    return _view_of(con, record, participant["study_id"])
+
+
+def _view_of(con, record: dict | None, study_id: str) -> dict:
+    if record is not None and record["status"] == STATUS_GIVEN:
         form = find_form(con, record["form_id"], with_spec=True)
         return {
             "state": "given",
@@ -626,7 +676,7 @@ def public_view(con, token: str) -> dict:
                 else None
             ),
         }
-    form = current_form(con, record["study_id"], with_spec=True)
+    form = current_form(con, study_id, with_spec=True)
     if form is None:
         return {"state": "unavailable"}
     return {

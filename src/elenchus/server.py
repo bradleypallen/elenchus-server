@@ -40,6 +40,7 @@ from . import (
     interview_transcripts,
     invites,
     notice,
+    participant_page,
     prompts,
     research_export,
     secretbox,
@@ -1869,8 +1870,10 @@ def _participant_view(con, participant: dict) -> dict:
             "sessions": [],
             "window": None,
             # Consent comes before the sequence is revealed, so the hidden
-            # row carries it too (it says nothing of the allocation).
+            # row carries it too (it says nothing of the allocation) — and
+            # the participant's one link, which is the first thing sent.
             "consent": consent.roster_view(con, participant),
+            "page_token": participant_page.token_for(con, participant["id"]),
         }
     sessions = []
     rows: dict[int, dict | None] = {1: None, 2: None}
@@ -1917,6 +1920,7 @@ def _participant_view(con, participant: dict) -> dict:
         "sessions": sessions,
         "window": window,
         "consent": consent.roster_view(con, participant),
+        "page_token": participant_page.token_for(con, participant["id"]),
         **_block_view(con, participant),
     }
 
@@ -2153,8 +2157,13 @@ def admin_enrol_participant(
         if not concealed:
             participant = pdb.find_study_participant(con, participant_id)
             _issue_participant_links(con, config, participant, cell, actor["id"])
-        # In a study with a consent form, the participant's consent link
-        # is made with them: it is the first thing they are sent.
+        # Their one personal link (participant_page.py): consent, then
+        # each session, from a page of their own.
+        participant_page.ensure(
+            con, participant=pdb.find_study_participant(con, participant_id), actor_id=actor["id"]
+        )
+        # In a study with a consent form, a consent request is opened with
+        # them too (its own link still works; the page is what is sent).
         if consent.required(con, study_id):
             consent.issue_link(
                 con,
@@ -2686,6 +2695,46 @@ def _consent_participant(study_id: str, participant_id: int) -> dict:
     return participant
 
 
+@app.get("/api/participant/{token}")
+def participant_page_view(token: str):
+    """Public — a participant's own page, reached by their one personal
+    link: the consent form or their copy of it, and each of their
+    sessions with whether it is open. No account, no session; never the
+    topic, the condition, their name or their code."""
+    return _consent_call(participant_page.view, token=token)
+
+
+@app.post("/api/participant/{token}/consent")
+def participant_page_consent(token: str, req: ConsentGiveRequest):
+    """Public — a participant submits the consent form on their page."""
+    con = get_registry().platform_con()
+    try:
+        participant = participant_page.participant_for(con, token)
+    except LookupError as e:
+        raise HTTPException(404, str(e)) from None
+    _consent_call(
+        consent.give_for_participant,
+        participant=participant,
+        answers=req.answers,
+        typed_name=req.typed_name,
+    )
+    return _consent_call(participant_page.view, token=token)
+
+
+@app.post("/api/admin/study/{study_id}/participants/{participant_id}/page")
+def admin_make_participant_page(
+    study_id: str, participant_id: int, actor: dict = Depends(auth.require_researcher)
+):
+    """Make a participant's personal link if they have none (someone
+    enrolled before participants had pages). Asked again, it changes
+    nothing: a page keeps its address."""
+    participant = _consent_participant(study_id, participant_id)
+    reg = get_registry()
+    with reg.platform_lock:
+        participant_page.ensure(reg.platform_con(), participant=participant, actor_id=actor["id"])
+    return _participant_view(reg.platform_con(), participant)
+
+
 @app.get("/api/consent/{token}")
 def consent_page(token: str):
     """Public — reached by a participant's personal consent link. The
@@ -3073,8 +3122,8 @@ def consume_participant_token(token: str, response: Response):
                 detail={
                     "status": "consent_required",
                     "user_message": "Before this session can start, the study needs your "
-                    "consent form. Please complete it using the consent link the study team "
-                    "sent you — or write to them — and then open this link again.",
+                    "consent form. Please complete it on your study page — the personal link "
+                    "the study team sent you — or write to them, and then open this link again.",
                 },
             )
         gate = pdb.second_session_gate(reg.platform_con(), pending)
@@ -4090,6 +4139,13 @@ def _study_session_payload(session: dict) -> dict:
         # Time on the task: less the pauses, less any time given back.
         **_task_clock(session),
         "text_submitted": text is not None,
+        # The way back to the participant's own page, where the next
+        # session (and what follows) is — None for a hand-issued link.
+        "participant_page_token": (
+            participant_page.token_for(con, token["participant_id"])
+            if token.get("participant_id") is not None
+            else None
+        ),
         # The task was ended by the clock (the hard stop), so every screen
         # after it can say so — read from the record, not remembered.
         "timed_out": bool(text and text.get("submitted_by") == "timeout"),

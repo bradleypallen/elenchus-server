@@ -137,6 +137,7 @@ src/elenchus/
 ├── session_clock.py · session_log.py           (pausing the task clock, time given back; the administrator's log of a session)
 ├── designated_model.py · drift_probe.py        (a study's one model and whether it is the one answering; the probe set and its runs)
 ├── consent.py                                  (the consent form a participant completes; no consent, no session)
+├── participant_page.py                         (one personal link per participant: consent, then each session, from a page of their own)
 ├── notice.py · research_export.py              (the versioned notice + research-use choice; the opted-in export)
 ├── pricing.py · costs.py                       (dated price table; read-time cost report)
 ├── cost_ledger.py                              (admin-entered infrastructure charges)
@@ -291,10 +292,23 @@ Still to build from the same protocol, when asked: the five comparative items af
 
 **The PI's standing constraint (2026-12-11): the study's features must place no more operational burden on the session administrator than they have to — "as self-service as possible".** It is a design rule, applied to every study feature and checked by counting what the feature asks of the administrator per participant and per session. In order of preference: the participant does it for themselves on a page of their own; the platform does it by itself on an event it already sees; one action covers a whole study; and only then a step for the administrator — which must then appear in the roster's **to-do list**, not be left to be found. What exists for it:
 
+- **The participant's page** (`participant_page.py`, next section): one link per participant, sent once — consent, starting each session, and the reason a session is not open are the participant's to see for themselves.
 - **`_model_upkeep`** (called when a participant is scheduled, or enrolled in an unseeded study): starts the block's probe run if the block has had no completed one, else a model check if the designated model is `unverified` — both as `BackgroundTasks`, never while the application is set to another model, and never raising (a fault must not cost an enrolment). A run that did not complete is tried again at the next enrolment or scheduling in that block.
 - **`_probe_series`** — `POST …/probe/runs` with `purpose: "baseline"` and `count`: the whole baseline from one press, stopping at the first run that does not complete.
 - **`ScheduleRequest.researcher_statement`** — scheduling can make the researcher's statement in the same act (the page shows its words first).
 - **`_study_todo`** — the roster's `todo`: each item is `{who, text, participant_code, urgent}` with `who` one of `you` / `platform` / `participant`, urgent first. It reads the same views the roster shows and writes nothing. **A new thing the administrator must do, check or notice gets an item here**; `tests/test_study_todo.py` is where that is pinned. Items never carry a name, only the code.
+
+## Participant Page
+
+**One personal link per participant — `/?p=<token>` — is the only thing the administrator sends, once** (`participant_page.py`, platform migration `0033`, table `participant_pages`; `<ParticipantPage>` in `AuthGate`, before any sign-in; `docs/data-access.md` policy version 10). Public routes `GET /api/participant/{token}` and `POST …/consent`; staff `POST /api/admin/study/{id}/participants/{pid}/page` for someone enrolled before pages existed. Rules:
+
+- **The page says nothing about the participant that they did not type on it, and nothing about a session but its number and whether it is open**: never the topic or the condition (they must not learn those before the session), the enrolment name, or the code. `tests/test_participant_page.py::TestWhatThePageNeverSays` walks the page before consent, after it and after a session; a new field on `participant_page.view` goes through that test.
+- **It needs no account and sets no session.** Starting or continuing a session hands the browser that session's own link (`start`, present only in `ready` and `in_progress`), so everything behind a session is exactly as it was — the gates in `consume_participant_token` still decide, and `_session_entry` only *mirrors* them (`consent.missing`, `pdb.second_session_gate`) to say why. A new gate on opening a session must be mirrored there, or the page will offer a button that refuses.
+- **Consent is on the page whenever it is missing** (`consent.page_view`), whether or not anyone asked: `consent.give_for_participant` makes the request row itself if there is none. So a form uploaded after enrolment, or consent asked again, needs nothing new sent — **the token never changes** (`ensure` is idempotent; the module has no UPDATE and no DELETE, and a test greps for them).
+- **Made at enrolment** (`ensure`, under the platform lock, in `admin_enrol_participant`) — also for a concealed row, since consent comes before scheduling; the roster carries `page_token` on both kinds of row, and with one the page offers *Copy their link* and hides the per-session and consent copy buttons. The session payload carries `participant_page_token` so the last screen can lead back.
+- **In no export, and never logged**: the token is a credential. The INFO line for a page made carries the study and the code.
+
+What comes next on the same page (not built): the participant's 14-day review of their own material, and withdrawal.
 
 ## Designated Model and Probe Set
 
@@ -319,7 +333,7 @@ Both are in the study export (format `6`): `model.json` and `probes.json`; `_bui
 
 ## Consent
 
-**"Before the first session the participant completes an electronic consent form. No session takes place without it, and the completed form is stored with its version and date"** — the approved procedure — is `consent.py` (platform migration `0032`, tables `consent_forms` and `consent_records`; the Study tab's *Consent form* card and the *consent* line under each participant; `docs/data-access.md` policy version 9). Rules:
+**"Before the first session the participant completes an electronic consent form. No session takes place without it, and the completed form is stored with its version and date"** — the approved procedure — is `consent.py` (platform migration `0032`, tables `consent_forms` and `consent_records`; the Study tab's *Consent form* card and the *consent* line under each participant; `docs/data-access.md` policy version 9; since 0.21.0 the form is completed on the participant's own page — see "Participant Page"). Rules:
 
 - **The form's wording is never in the code.** It is the study team's approved text, uploaded as a JSON file (`parse_form`; format in `docs/study.md`, a practice example in `docs/consent-form-example.json`, which a test parses): `version`, `date`, sections of statements — each `required` or a choice — and the `researcher_statement`. Statements are numbered in order. A choice the platform acts on carries a **`use`** (`consent.USES`: `open_publication`, `interview_quotations`, `future_contact`); a new behaviour that depends on a consent answer is a new `use`, never a lookup by statement number or key. The upload writes its audit-log row in the same transaction. A new upload is a new row; a record names the form it answered (`form_id`, version, SHA-256).
 - **The participant completes it through a personal link** — `/?consent=<token>`, `GET`/`POST /api/consent/{token}`, **public, no account, no session cookie** (`<ConsentPage>` in `AuthGate`, before any sign-in). The link is made at enrolment when the study has a form (`issue_link`), or from the roster. The page carries the form and, once completed, what was agreed (the participant's copy) — **never the enrolment name, the code, or the researcher's statement before it is made**. `give` requires a boolean for exactly the form's statements, every required one true, and the **typed name that stands for a signature**.

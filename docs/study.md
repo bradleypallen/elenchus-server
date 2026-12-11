@@ -261,12 +261,14 @@ with every consent given under it. Uploading a new version does not touch
 consents already given; anyone who completes the form afterwards gets the
 new one.
 
-Each participant has a **personal consent link**, made when they are
-enrolled (*Copy consent link* on their row). It opens a page that needs no
+The participant completes it on **their own page** — the one personal
+link they are sent (see "The participant's link" below), which needs no
 account and sets no session: the form, a tick per statement, and the
 **typed name that stands for a signature**. What is stored: the form's
-version, each answer, the name, and the time. Opened again, the link
-shows what was agreed — the participant's copy, which they can print.
+version, each answer, the name, and the time. Afterwards the page shows
+what was agreed — the participant's copy, which they can print. (A
+separate consent link, `/?consent=<token>`, is still made with each
+request and still works; nobody needs to send it.)
 
 On the roster, a participant's *consent* line says whether the form is in,
 under which version, and what they chose. **Read the form** shows it
@@ -315,20 +317,41 @@ into the cell of the person they replace ("Place by hand"). Hand-placed
 participants sit outside the blocks, so they don't disturb the balance of
 the randomized sequence.
 
-### The two links
+### The participant's link
 
-Each link is **passwordless — the link is the credential**. The first
-click opens the session. Clicking it again *while that session is still
-live* drops the participant back where they were, so they can **resume
-from another device or after closing the browser**. Once a session is
-finished the link stops working.
+Each participant has **one personal link**, made when they are enrolled
+(*Copy their link* on their row): `/?p=<token>`. It is the only thing the
+administrator sends, and it is sent once. It opens **a page of the
+participant's own**, with no account and no sign-in:
 
-The **second link stays shut** until the first session has ended *and* the
-study's minimum gap has passed; opened early, it tells the participant
-when it will work. (Resuming a second session already under way is never
-blocked.) If a participant abandons their first session, close it from
-the roster ("Close as interrupted") — everything captured so far is kept —
-and their second link can then open.
+- the **consent form**, in a study that has one, whenever their consent
+  is not in — and their copy of it afterwards;
+- **each of their two sessions, by number**, with a button to start it
+  when it is open, to continue it when it is under way, and otherwise the
+  reason it is not open: not scheduled yet, the consent form first,
+  session 1 first, or the time from which it opens.
+
+The page never shows a session's topic or condition — the participant
+learns those when the session starts — nor the name they were enrolled
+under or their code. The link never changes: asking for consent again
+puts the form back on the same page. A participant enrolled before
+release 0.21.0 has *Make their link* on their row instead.
+
+### The session links
+
+Behind each *Start* button is that session's own link, as before. Each is
+**passwordless — the link is the credential**. The first click opens the
+session. Clicking it again *while that session is still live* drops the
+participant back where they were, so they can **resume from another
+device or after closing the browser** — which is what *Continue* on their
+page does. Once a session is finished the link stops working.
+
+The **second session stays shut** until the first has ended *and* the
+study's minimum gap has passed; the participant's page says from when.
+(Resuming a second session already under way is never blocked.) If a
+participant abandons their first session, close it from the roster
+("Close as interrupted") — everything captured so far is kept — and their
+second session can then open.
 
 ## 3. The participant's session
 
@@ -603,6 +626,7 @@ Researcher routes (admin or researcher):
 | `GET /api/admin/study/{study_id}/participants` | Roster, session status, cell balance, and `todo` — what is waiting and on whom |
 | `GET /api/admin/study/{study_id}/consent` · `POST …/consent/form` | The consent form and how many have given consent / upload the form (`content`: the file's text) |
 | `GET /api/admin/study/{study_id}/participants/{id}/consent` · `POST …/consent/link` · `POST …/consent/researcher-statement` | A participant's completed form / make their consent link, or ask again (`reason`) / make the researcher's statement |
+| `POST /api/admin/study/{study_id}/participants/{id}/page` | Make the personal link of a participant who has none (enrolled before 0.21.0); asked again it changes nothing |
 | `GET`/`PUT /api/admin/study/{study_id}/model` | The designated model and whether it is active / designate one (`model`, and a `reason` to change it) |
 | `POST /api/admin/study/{study_id}/model/check` | Ask the provider which model answers (one minimal call) |
 | `GET /api/admin/study/{study_id}/probe` | The probe set, its baseline, its runs, which blocks have had theirs |
@@ -620,7 +644,8 @@ Participant routes:
 
 | Method & path | Purpose |
 |---|---|
-| `GET` / `POST /api/consent/{token}` | The consent form behind a participant's consent link / submit it (`answers`, `typed_name`). No account, no session |
+| `GET /api/participant/{token}` · `POST …/consent` | A participant's own page behind their one personal link: the consent form or their copy, and each session's state (`not_scheduled` / `needs_consent` / `waiting` / `ready` / `in_progress` / `done` / `unavailable`, with the session's link as `start` when there is something to do) / submit the consent form. No account, no session; never the topic, condition, name or code |
+| `GET` / `POST /api/consent/{token}` | The consent form behind a consent link / submit it (`answers`, `typed_name`). No account, no session |
 | `POST /api/study/{token}` | Open (or resume) a session; `409` if a second link is opened early, or before the consent form is in |
 | `GET /api/study/session` | Current session, topic, clock (time on the task; `paused`) — ends an overdue task |
 | `GET /api/study/session/clock` | Where the clock stands — what the page asks every few seconds during the task; ends nothing |

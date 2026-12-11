@@ -131,14 +131,27 @@ def test_the_runbooks_practice_run_needs_only_an_admin_account():
     roster = _ok(admin.get("/api/admin/study/TRAINING/participants"))["participants"][0]
     assert roster["sessions"][1]["gate"]["reason"] == "first_not_started"
 
-    # 3. Session 2's link, too early: refused, with a message for the participant.
+    # 3. Their link — the one thing that is sent — opens a page of their
+    # own: session 1 can be started, session 2 says why it cannot, and
+    # nothing says what either session will be about.
+    their_link = f"/api/participant/{person['page_token']}"
+    assert roster["page_token"] == person["page_token"]
+
+    def their_page():
+        return _ok(TestClient(app).get(their_link))["sessions"]
+
+    one, two_ = their_page()
+    assert (one["state"], one["start"]) == ("ready", first["token"])
+    assert (two_["state"], two_["reason"]) == ("waiting", "first_not_started")
+    assert "Kinds of" not in TestClient(app).get(their_link).text
+    # (Session 2's own link, opened early, is refused with a message.)
     early = TestClient(app).post(f"/api/study/{second['token']}")
     assert early.status_code == 409 and early.json()["detail"]["user_message"]
 
     # 4–6. Session 1: tutorial, task on the short clock; the text survives a
     # reload and closing the window.
     window = TestClient(app)
-    _ok(window.post(f"/api/study/{first['token']}"))
+    _ok(window.post(f"/api/study/{one['start']}"))
     tutorial = _ok(window.post("/api/study/session/begin-tutorial"))
     # The conversation is locked until a first draft has opened it.
     assert tutorial["positum_done"] is False
@@ -170,7 +183,9 @@ def test_the_runbooks_practice_run_needs_only_an_admin_account():
     _ok(window.post("/api/study/session/positum"))
     assert "Tides rise" in _ok(window.get("/api/study/session/text"))["content"]
     reopened = TestClient(app)
-    _ok(reopened.post(f"/api/study/{first['token']}"))
+    again = their_page()[0]
+    assert again["state"] == "in_progress"  # the page offers Continue
+    _ok(reopened.post(f"/api/study/{again['start']}"))
     resumed = _ok(reopened.get("/api/study/session"))
     assert resumed["state"] == "active" and resumed["positum_done"] is True
     assert "Tides rise" in _ok(reopened.get("/api/study/session/text"))["content"]
@@ -198,7 +213,12 @@ def test_the_runbooks_practice_run_needs_only_an_admin_account():
             )
         )
     for state in ("surveyed", "complete"):
-        _ok(reopened.post("/api/study/session/advance", json={"to_state": state}))
+        last_screen = _ok(reopened.post("/api/study/session/advance", json={"to_state": state}))
+    # The last screen leads back to their page, where session 2 now starts.
+    assert last_screen["state"] == "complete"
+    assert last_screen["participant_page_token"] == person["page_token"]
+    one, two_ = their_page()
+    assert one["state"] == "done" and (two_["state"], two_["start"]) == ("ready", second["token"])
 
     # 9. The roster: session 1 complete with its text; session 2 no longer held.
     sessions = _ok(admin.get("/api/admin/study/TRAINING/participants"))["participants"][0][
@@ -215,7 +235,7 @@ def test_the_runbooks_practice_run_needs_only_an_admin_account():
     # page warns about the length; the server takes it), and the session
     # log is filled in.
     two = TestClient(app)
-    _ok(two.post(f"/api/study/{second['token']}"))
+    _ok(two.post(f"/api/study/{two_['start']}"))
     _ok(two.post("/api/study/session/begin-tutorial"))
     on_task = _ok(two.post("/api/study/session/begin-task"))
     clock_url = f"/api/admin/study/sessions/{on_task['id']}/clock"
@@ -451,9 +471,9 @@ def test_the_runbooks_practice_run_needs_only_an_admin_account():
     assert {"drift_probe", "model_check"} <= purposes
 
     # 17. Consent: upload the practice form from the documentation; the
-    # people enrolled before it show as not asked; a new person has a
-    # consent link at once; their session link refuses until the form is
-    # in; the staff read the form and make the researcher's statement.
+    # people enrolled before it show as not given; a new person's page
+    # has the form on it and no way to start a session until it is in;
+    # the staff read the form and make the researcher's statement.
     consent_url = "/api/admin/study/TRAINING/consent"
     assert _ok(admin.get(consent_url))["form"] is None
     practice_form = os.path.join(
@@ -473,23 +493,30 @@ def test_the_runbooks_practice_run_needs_only_an_admin_account():
     )
     assert newcomer["consent"]["state"] == "requested"
     visitor = TestClient(app)
+    newcomer_link = f"/api/participant/{newcomer['page_token']}"
+    opened_page = _ok(visitor.get(newcomer_link))
+    page = opened_page["consent"]
+    assert page["state"] == "open"
+    assert [s["state"] for s in opened_page["sessions"]] == ["needs_consent", "needs_consent"]
+    # (The session's own link, tried anyway, is held with a message.)
     held = visitor.post(f"/api/study/{newcomer['sessions'][0]['token']}")
     assert held.status_code == 409 and held.json()["detail"]["status"] == "consent_required"
-    page = _ok(visitor.get(f"/api/consent/{newcomer['consent']['token']}"))
-    assert page["state"] == "open"
     shown = [st for section in page["form"]["sections"] for st in section["statements"]]
     answers = {st["key"]: st["required"] or st["key"] == "open_publication" for st in shown}
     unsigned = visitor.post(
-        f"/api/consent/{newcomer['consent']['token']}", json={"answers": answers, "typed_name": ""}
+        f"{newcomer_link}/consent", json={"answers": answers, "typed_name": ""}
     )
     assert unsigned.status_code == 422
-    copy = _ok(
+    after = _ok(
         visitor.post(
-            f"/api/consent/{newcomer['consent']['token']}",
-            json={"answers": answers, "typed_name": "Consent Person"},
+            f"{newcomer_link}/consent", json={"answers": answers, "typed_name": "Consent Person"}
         )
     )
+    copy = after["consent"]
     assert copy["state"] == "given" and copy["typed_name"] == "Consent Person"
+    assert after["sessions"][0]["state"] == "ready"
+    todo = _ok(admin.get("/api/admin/study/TRAINING/participants"))["todo"]
+    assert any("researcher's statement" in t["text"] and t["who"] == "you" for t in todo)
 
     record_url = f"/api/admin/study/TRAINING/participants/{newcomer['id']}/consent"
     read = _ok(admin.get(record_url))
@@ -508,4 +535,4 @@ def test_the_runbooks_practice_run_needs_only_an_admin_account():
     )
     assert line["state"] == "given" and line["choices"]["open_publication"] is True
     assert line["researcher"]["name"] == "Practice Admin"
-    _ok(visitor.post(f"/api/study/{newcomer['sessions'][0]['token']}"))
+    _ok(visitor.post(f"/api/study/{after['sessions'][0]['start']}"))
