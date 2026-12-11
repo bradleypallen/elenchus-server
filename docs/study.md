@@ -387,13 +387,16 @@ of two things (`POST …/participants/{id}/withdraw`, body `data`,
   the to-do list stops asking for anything of theirs.
 - **`erased`** (admin only, with the participant's code typed out) —
   all of that, and then everything their sessions produced is removed:
-  the per-session databases (dialogue, drafts, capture logs), submitted
-  texts, questionnaire answers, session-log entries, deviations and clock
-  records, the panel's ratings, rankings and guesses about their texts,
-  the interview transcript's text, and the enrolment name and screening
-  answers. **Kept:** the participant row with its code and allocated cell
-  (the randomization record), the consent record, session and link rows
-  as tombstones, the cost rows, and the log. The study's export archives
+  the per-session databases (dialogue, drafts, capture logs), the content
+  of the submitted texts, questionnaire answers, session-log entries,
+  deviations and clock records, the interview transcript's text, and the
+  enrolment name and screening answers. **Kept:** the participant row
+  with its code and allocated cell (the randomization record), the
+  consent record, session and link rows as tombstones, the cost rows, the
+  log — and **the panel's ratings, justifications, rankings and guesses
+  about their texts**, which are the judges' work: each text keeps its
+  row (condition, topic, length) without its content, a pair no judge had
+  begun is taken out of the queues, and no judge is shown the pair again. The study's export archives
   held on the server are deleted with it — they were made before.
 
 A judge is withdrawn from *Panel progress* in the same two ways
@@ -413,7 +416,8 @@ audit log), and whether the backup retention keeps the 30-day promise.
 In the export: `participants.json` → `withdrawn` (`data`, `asked_on`,
 `recorded_at_utc`, or null), `withdrawals.json` (the flow, with the
 counts; the note stays on the server), and no session directory for an
-erased participant.
+erased participant — while `text_judging.json` still carries the panel's
+ratings of their texts under their code.
 
 ## 3. The participant's session
 

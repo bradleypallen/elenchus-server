@@ -245,16 +245,21 @@ records which one you chose:
 - **Your data is deleted.** An administrator removes from the server
   everything your sessions produced — your dialogues with the AI, your
   drafts and texts, your questionnaire answers, the notes the study team
-  made about your sessions, the text of your interview, and the panel's
-  ratings of your texts — together with the name you were enrolled under
-  and your screening answers. This cannot be undone.
+  made about your sessions, and the text of your interview — together
+  with the name you were enrolled under and your screening answers. This
+  cannot be undone.
 
 What stays after a deletion, and why: your **participant code and the
 order you were allocated** (the study registered its randomization, and
 has to be able to show it was followed); your **consent form** (the
 record that what was collected, was collected with your agreement);
 **that a session took place and when**, with nothing in it; **what the
-sessions cost** in AI usage (figures only); and **a log entry**: your
+sessions cost** in AI usage (figures only); **the expert panel's ratings
+of your texts** — the judges' scores, the sentence each gave for a score,
+their ranking and their guess, which are the judges' own work and are
+reported under your code, with a note of which text each belongs to (its
+topic and length) but not the text itself, which no judge is shown
+again; and **a log entry**: your
 code, the day you asked, who carried it out, and how many records of each
 kind were removed — never what was in them. Copies in backups go as the
 backups are replaced, and the export files held on the server are removed

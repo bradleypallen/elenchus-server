@@ -25,15 +25,22 @@ queue in the study closes; what they rated stays.
 **Data erased** (`DATA_ERASED`) — **the one place a study's records are
 deleted through the application.** For a participant: everything their
 sessions produced — the dialogues, drafts and capture logs (the
-per-session databases, removed by the caller), the submitted texts, the
-questionnaire answers, the session log, deviations and clock records,
-the panel's ratings, rankings and guesses *about their texts*, and the
-interview transcript's text — and what identifies them on the roster: the
-name they were enrolled under and their screening answers. For a judge:
-their ratings, justifications, rankings and guesses in the study, and
-their assignments.
+per-session databases, removed by the caller), the content of the
+submitted texts, the questionnaire answers, the session log, deviations
+and clock records, and the interview transcript's text — and what
+identifies them on the roster: the name they were enrolled under and
+their screening answers. For a judge: their ratings, justifications,
+rankings and guesses in the study, and their assignments.
 
 What an erasure deliberately leaves:
+
+- **the panel's ratings of the participant's texts** — ratings,
+  justifications, rankings and guesses — which are the judges' work and
+  are reported under the participant's code (the PI's decision,
+  2026-12-11). For them to mean anything, each submitted text keeps its
+  row (which text, condition, topic, length) with its content gone. A
+  pair no judge had begun is taken out of the queues; no judge is shown
+  an erased participant's pair again;
 
 - **the participant row itself — the code and the allocated cell** — so
   the randomization sequence the study registered can still be checked
@@ -335,7 +342,15 @@ def _delete(con, sql: str) -> int:
 def erase_participant_rows(con, participant: dict, *, actor_id: int) -> dict:
     """Remove a participant's study records from the platform database —
     one transaction — and return how many of each kind went. The
-    per-session databases are the caller's to remove, before this."""
+    per-session databases are the caller's to remove, before this.
+
+    **The panel's ratings of their texts stay** (the PI's decision,
+    2026-12-11): ratings, justifications, rankings and guesses are the
+    judges' work and are reported under the participant's code. So a
+    submitted text keeps its row — which text it was, its condition and
+    topic, its length — and loses its content; and a pair that no judge
+    had begun is taken out of the queues, since there is nothing left to
+    read."""
     sessions = _in(_session_ids(con, participant))
     actors = _in(session_actor_ids(con, participant))
     texts = _in(
@@ -346,20 +361,17 @@ def erase_participant_rows(con, participant: dict, *, actor_id: int) -> dict:
             ).fetchall()
         ]
     )
-    pairs = _in(
+    # Pairs nobody has started: no rating of either text, no ranking.
+    untouched = _in(
         [
             r[0]
             for r in con.execute(
-                "SELECT id FROM text_pair_assignments WHERE participant_id = ?",
+                "SELECT p.id FROM text_pair_assignments p WHERE p.participant_id = ? "
+                "AND p.status = 'pending' "
+                "AND NOT EXISTS (SELECT 1 FROM text_pair_rankings k WHERE k.pair_id = p.id) "
+                "AND NOT EXISTS (SELECT 1 FROM text_assignments a JOIN text_ratings r "
+                "ON r.assignment_id = a.id WHERE a.pair_id = p.id)",
                 [participant["id"]],
-            ).fetchall()
-        ]
-    )
-    assignments = _in(
-        [
-            r[0]
-            for r in con.execute(
-                f"SELECT id FROM text_assignments WHERE text_id IN {texts} OR pair_id IN {pairs}"
             ).fetchall()
         ]
     )
@@ -374,20 +386,16 @@ def erase_participant_rows(con, participant: dict, *, actor_id: int) -> dict:
     removed: dict[str, int] = {}
     con.execute("BEGIN")
     try:
-        removed["ratings"] = _delete(
-            con, f"DELETE FROM text_ratings WHERE assignment_id IN {assignments}"
+        _delete(con, f"DELETE FROM text_assignments WHERE pair_id IN {untouched}")
+        removed["pairs_unassigned"] = _delete(
+            con, f"DELETE FROM text_pair_assignments WHERE id IN {untouched}"
         )
-        removed["condition_guesses"] = _delete(
-            con, f"DELETE FROM text_condition_guesses WHERE text_id IN {texts}"
+        removed["texts"] = len(
+            con.execute(
+                f"UPDATE study_texts SET content = '' WHERE id IN {texts} AND content <> '' "
+                "RETURNING 1"
+            ).fetchall()
         )
-        removed["rankings"] = _delete(
-            con, f"DELETE FROM text_pair_rankings WHERE pair_id IN {pairs}"
-        )
-        _delete(con, f"DELETE FROM text_assignments WHERE id IN {assignments}")
-        removed["pairs_assigned"] = _delete(
-            con, f"DELETE FROM text_pair_assignments WHERE id IN {pairs}"
-        )
-        removed["texts"] = _delete(con, f"DELETE FROM study_texts WHERE id IN {texts}")
         removed["questionnaires"] = _delete(
             con, f"DELETE FROM survey_responses WHERE session_id IN {sessions}"
         )

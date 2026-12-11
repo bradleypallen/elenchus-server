@@ -4037,6 +4037,17 @@ def admin_list_judges(actor: dict = Depends(auth.require_researcher)):
     return {"judges": pdb.list_judges(get_registry().platform_con())}
 
 
+def _pairs_ready(con, study_id: str) -> list[dict]:
+    """Participants whose two texts can be given to a judge: both are in,
+    and they have not been erased (an erased text keeps its row — the
+    ratings of it stay — but there is nothing left to read)."""
+    return [
+        e
+        for e in pdb.list_participants_with_both_texts(con, study_id)
+        if not withdrawal.is_erased(con, e["participant"]["id"])
+    ]
+
+
 def _text_label(con, text: dict) -> dict:
     """The researcher's (unblinded) view of a submitted text."""
     session = pdb.find_study_session(con, text["session_id"]) or {}
@@ -4055,6 +4066,9 @@ def _text_label(con, text: dict) -> dict:
         "topic_title": text["topic_title"],
         "word_count": text["word_count"],
         "submitted_at": text["submitted_at"],
+        # The writer withdrew and the text's content was deleted; the
+        # panel's ratings of it are kept.
+        "erased": bool(participant and withdrawal.is_erased(con, participant["id"])),
     }
 
 
@@ -4080,6 +4094,8 @@ def admin_list_study_texts(study_id: str, actor: dict = Depends(auth.require_res
     judges = {j["id"]: j for j in pdb.list_judges(con)}
     progress = {}
     for pair in pairs:
+        if pair["status"] != "completed" and withdrawal.is_erased(con, pair["participant_id"]):
+            continue  # cannot be finished: the texts were erased
         row = progress.setdefault(
             pair["judge_actor_id"],
             {
@@ -4103,7 +4119,7 @@ def admin_list_study_texts(study_id: str, actor: dict = Depends(auth.require_res
             row["guesses"] += (
                 pdb.latest_condition_guess(con, pair["judge_actor_id"], text_id) is not None
             )
-    ready = pdb.list_participants_with_both_texts(con, study_id)
+    ready = _pairs_ready(con, study_id)
     return {
         "study_id": study_id,
         "texts": out,
@@ -4140,9 +4156,7 @@ def admin_assign_texts(
                 "assigned to them.",
             },
         )
-    ready = {
-        e["participant"]["id"]: e for e in pdb.list_participants_with_both_texts(con, study_id)
-    }
+    ready = {e["participant"]["id"]: e for e in _pairs_ready(con, study_id)}
     wanted = list(ready) if req.participant_ids is None else req.participant_ids
     unknown = [pid for pid in wanted if pid not in ready]
     if unknown:
@@ -4194,6 +4208,15 @@ def _judge_pair(con, pair_id: int, actor: dict) -> dict:
         raise HTTPException(404, "Pair not found")
     if pair["judge_actor_id"] != actor["id"] and actor.get("kind") != "admin":
         raise HTTPException(403, "Not your pair")
+    if withdrawal.is_erased(con, pair["participant_id"]):
+        raise HTTPException(
+            409,
+            detail={
+                "status": "erased",
+                "user_message": "This pair is no longer available: its writer withdrew from "
+                "the study and their texts were deleted. What you had rated is kept.",
+            },
+        )
     if pair["judge_actor_id"] == actor["id"] and withdrawal.judge_withdrawn(
         con, pair["study_id"], actor["id"]
     ):
@@ -4227,6 +4250,8 @@ def _judge_pairs(con, actor_id: int) -> list[dict]:
     held: dict[str, bool] = {}
     out = []
     for pair in pdb.list_text_pairs_for_judge(con, actor_id):
+        if withdrawal.is_erased(con, pair["participant_id"]):
+            continue  # the texts are gone; what was rated is kept, and not reopened
         study_id = pair["study_id"]
         if study_id not in held:
             held[study_id] = withdrawal.judge_withdrawn(

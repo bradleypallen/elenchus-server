@@ -353,35 +353,35 @@ class TestErasing:
         )
         removed = state["erased"]
         assert removed == {
+            "pairs_unassigned": 0,
             "texts": 2,
             "questionnaires": 0,
             "session_log_entries": 2,
             "deviations": 2,
             "clock_records": 2,
-            "ratings": 2,
-            "rankings": 1,
-            "condition_guesses": 2,
-            "pairs_assigned": 1,
             "interview_transcript": 1,
             "session_databases": 4,
             "stored_exports": 1,
             "sessions_closed": 0,
             "links_voided": 0,
         }
-        # Gone from the platform's tables — theirs, and only theirs.
+        # Their session records are gone — theirs, and only theirs — and
+        # the panel's work on their texts is all still there.
         after = {t: _count(t) for t in TABLES}
         assert after == {
             **before,
-            "study_texts": 2,
-            "text_ratings": 2,
-            "text_assignments": 2,
-            "text_condition_guesses": 2,
-            "text_pair_rankings": 1,
-            "text_pair_assignments": 1,
             "session_log_entries": 2,
             "session_deviations": 2,
             "session_clock_adjustments": 2,
         }
+        assert after["text_ratings"] == 4 and after["text_pair_rankings"] == 2
+        # Each of their texts keeps its row — which text it was — and has no content.
+        contents = con.execute("SELECT content FROM study_texts ORDER BY id").fetchall()
+        assert sorted(c[0] == "" for c in contents) == [False, False, True, True]
+        listing = admin.get("/api/admin/study/WDR/texts").json()
+        assert sorted(t["erased"] for t in listing["texts"]) == [False, False, True, True]
+        assert listing["pairs_available"] == 1  # nothing of theirs can be handed to a judge
+        assert listing["judges"][0]["completed"] == 2  # what was rated still counts
         # The per-session databases and the archive made before are off the disk.
         assert not any(os.path.exists(f) for f in base_files)
         assert [b for a in actors for b in pdb.list_bases_for_actor(con, a)] == []
@@ -396,11 +396,18 @@ class TestErasing:
         )  # fmt: skip
         assert NAME not in json.dumps(admin.get("/api/admin/study/WDR/participants").json())
         assert [s["session_state"] for s in row["sessions"]] == ["complete", "complete"]
-        # The other person is untouched, and the judge still has their pair.
+        # The other person is untouched, and the judge still has their pair —
+        # and is not shown the erased one again.
         other = _row(admin, stays["id"])
         assert other["display_name"] == "Somebody Else" and other["withdrawn"] is None
         assert all(s["text_submitted"] for s in other["sessions"])
-        assert len(judge.get("/api/judge/pairs").json()["pairs"]) == 1
+        (still,) = judge.get("/api/judge/pairs").json()["pairs"]
+        gone_pair = con.execute(
+            "SELECT id FROM text_pair_assignments WHERE participant_id = ?", [gone["id"]]
+        ).fetchone()[0]
+        assert still["pair_id"] != gone_pair
+        r = judge.get(f"/api/judge/pairs/{gone_pair}")
+        assert r.status_code == 409 and r.json()["detail"]["status"] == "erased"
         # Their page says so; the log has it; a second erasure has nothing to do.
         page = TestClient(app).get(f"/api/participant/{gone['page_token']}").json()
         assert page["withdrawn"] == {"data": "erased"} and page["sessions"] == []
@@ -410,6 +417,33 @@ class TestErasing:
         # Copies outside the server are named, so their holders can be told.
         (download,) = body["export_downloads"]
         assert download["by"] == "Brad" and archive in download["file"]
+
+    def test_a_pair_nobody_had_begun_leaves_the_queue_and_one_begun_is_kept(self, admin):
+        gone = _whole_participant(admin)
+        fresh, fresh_id = _as("judge", "Not Started")
+        begun, begun_id = _as("judge", "Half Way")
+        for judge_id in (fresh_id, begun_id):
+            r = admin.post(
+                "/api/admin/study/WDR/text-assignments", json={"judge_actor_id": judge_id}
+            )
+            assert r.status_code == 200, r.text
+        (pair,) = begun.get("/api/judge/pairs").json()["pairs"]
+        r = begun.post(
+            f"/api/judge/pairs/{pair['pair_id']}/rate",
+            json={"label": "A", "ratings": GOOD, "justifications": WHY},
+        )
+        assert r.status_code == 200, r.text
+        r = _withdraw(admin, gone["id"], data="erased", confirm="P01")
+        assert r.json()["participant"]["withdrawn"]["erased"]["pairs_unassigned"] == 1
+        # The judge who had not started has nothing left; the one who had keeps the rating.
+        assert _count("text_pair_assignments") == 1 and _count("text_ratings") == 1
+        for judge in (fresh, begun):
+            queue = judge.get("/api/judge/pairs").json()
+            assert queue["pairs"] == [] and queue["guessing"]["required"] == 0
+        # Panel progress does not wait on a pair that can never be finished.
+        assert admin.get("/api/admin/study/WDR/texts").json()["judges"] == []
+        r = admin.post("/api/admin/study/WDR/text-assignments", json={"judge_actor_id": fresh_id})
+        assert r.status_code == 200 and r.json()["created"] == 0
 
     def test_nothing_new_is_recorded_about_someone_erased(self, admin):
         """A deviation, a session log or a transcript added afterwards
@@ -498,6 +532,8 @@ class TestErasing:
     def test_the_export_afterwards_has_the_flow_and_none_of_their_data(self, admin, tmp_path):
         gone = _whole_participant(admin)
         _whole_participant(admin, "Somebody Else")
+        judge, judge_id = _as("judge", "Judge One")
+        _judged(admin, judge, judge_id)
         _withdraw(admin, gone["id"], data="erased", confirm="P01")
         admin_id = _con().execute("SELECT id FROM actors WHERE kind = 'admin'").fetchone()[0]
         result = study_export.export_study("WDR", output_dir=str(tmp_path), exported_by=admin_id)
@@ -511,6 +547,14 @@ class TestErasing:
 
             people = {p["participant_code"]: p for p in load("/participants.json")}
             flow = load("/withdrawals.json")
+            judging = load("text_judging.json")
+            texts_in_archive = [n for n in names if n.endswith("/text.json")]
+        assert len(texts_in_archive) == 2  # the other person's two; none of theirs
+        # The panel's ratings of their texts are reported under their code.
+        theirs = [t for t in judging["texts"] if t["participant_code"] == "P01"]
+        assert len(theirs) == 2
+        assert all(t["assignments"] and t["assignments"][0]["ratings"] for t in theirs)
+        assert [p["participant_code"] for p in judging["pairs"]].count("P01") == 1
         assert people["P01"]["withdrawn"]["data"] == "erased"
         assert people["P01"]["first_condition"] == gone["first_condition"]
         assert people["P02"]["withdrawn"] is None
@@ -519,6 +563,7 @@ class TestErasing:
             "participant", "P01", "erased",
         )  # fmt: skip
         assert entry["recorded_by"].startswith("R-") and entry["erased"]["texts"] == 2
+        assert "ratings" not in entry["erased"]
         assert "note" not in entry
 
 

@@ -12,10 +12,11 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   their data **kept** — a session under way is closed, their links stop
   offering sessions, nothing more is scheduled or chased — or, for an
   administrator with the code typed out, **erases** it: the per-session
-  databases, texts, questionnaire answers, session records, the panel's
-  ratings of their texts, the interview text, and their name and
-  screening answers. The code and allocated cell, the consent record,
-  session tombstones, cost rows and the log stay. Judges are withdrawn
+  databases, the content of their texts, questionnaire answers, session
+  records, the interview text, and their name and screening answers. The
+  code and allocated cell, the consent record, session tombstones, cost
+  rows, the log and **the panel's ratings of their texts** stay (each
+  text keeps its row without its content; no judge is shown it again). Judges are withdrawn
   from *Panel progress* the same two ways. Every withdrawal is logged
   (the *Withdrawals* box; `withdrawals.json` and `participants.json` →
   `withdrawn` in the export); an erasure is logged before it starts, and

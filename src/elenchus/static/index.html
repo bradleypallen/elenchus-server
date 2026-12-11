@@ -4890,9 +4890,9 @@ function AdminEnrolmentPanel({ fs, onChanged }) {
                     <input type="radio" disabled={!isAdmin} checked={wd.data === 'erased'} onChange={() => setWd({ ...wd, data: 'erased' })} style={{ marginTop: 4 }} />
                     <span>
                       <b style={{ color: 'var(--deny)' }}>They asked for their data to be deleted.</b>{' '}
-                      Their dialogues, drafts, texts, questionnaire answers, session records, interview text, and the panel's ratings of their texts are
-                      removed from the server, with their name and screening answers. Their code, their place in the randomization, their consent form
-                      and this log entry stay. <b>This cannot be undone.</b>
+                      Their dialogues, drafts, texts, questionnaire answers, session records and interview text are
+                      removed from the server, with their name and screening answers. Their code, their place in the randomization, their consent form,
+                      the panel's ratings of their texts and this log entry stay. <b>This cannot be undone.</b>
                       {!isAdmin && ' Only an administrator can do this — tell them.'}
                     </span>
                   </label>
@@ -4931,7 +4931,7 @@ function AdminEnrolmentPanel({ fs, onChanged }) {
                     <span>{se.condition}</span>
                     <span style={{ color: 'var(--text-muted)' }}>{se.topic_title}</span>
                     <span style={{ color: status === 'complete' ? 'var(--commit)' : live ? 'var(--tension)' : 'var(--text-muted)' }}>{status}</span>
-                    {se.text_submitted && <span style={{ color: 'var(--commit)' }}>text ✓</span>}
+                    {se.text_submitted && !erased && <span style={{ color: 'var(--commit)' }}>text ✓</span>}
                     {se.model && se.model.differs.length > 0 && (
                       <span title={`The provider reported ${se.model.differs.join(', ')} for a call in this session; the study's designated model is ${se.model.designated}. The protocol: end the session before the task starts if possible, and tell the PI the same day.`}
                             style={{ color: 'var(--deny)', fontWeight: 600 }}>
@@ -5651,7 +5651,9 @@ function AdminTextJudgingPanel({ fs }) {
                       <td style={td}>{t.period || '—'}</td>
                       <td style={td}>{t.condition}</td>
                       <td style={{ ...td, color: 'var(--text-dim)' }}>{t.topic_title}</td>
-                      <td style={td}>{t.word_count}</td>
+                      <td style={td}>{t.erased
+                        ? <span title="The writer withdrew and the text was deleted. The panel's ratings of it are kept." style={{ color: 'var(--deny)' }}>erased</span>
+                        : t.word_count}</td>
                       <td style={{ ...td, color: t.assigned && t.rated === t.assigned ? 'var(--commit)' : 'var(--text-dim)' }}>{t.rated} / {t.assigned}</td>
                     </tr>))}</tbody>
                 </table>}
