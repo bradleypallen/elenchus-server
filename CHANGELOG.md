@@ -5,6 +5,19 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Changed
+
+- **The coverage checklist is a pass of its own, after the ratings**
+  (platform migration `0039`). A judge who has read the checklist would
+  not rate coverage independently of it, so it is no longer on the rating
+  form. Judges rate and rank their whole queue first; a researcher then
+  **opens the checklist pass** — once, when no more pairs will be
+  assigned — and each judge whose queue is complete answers the checklist
+  for each of their texts. From that moment that judge's ratings and
+  rankings are locked and nothing more is assigned in the study. The
+  guess stays last. The To do list says when to open the pass and who has
+  texts left.
+
 ## [0.22.0] — 2026-12-11
 
 ### Added

@@ -370,13 +370,19 @@ red: tell the study lead the same day.
 The panel rates **pairs**: a participant's two texts, one per session.
 A pair can be handed out once **both** of a participant's texts are in.
 
-**First, once per study: the coverage checklist.** If the study has one
-(the study lead prepares the file), upload it on the **Judging** tab —
-*upload the checklist* — **before assigning any pairs**. From then on each
-judge completes it under each text's ratings, and you have nothing else
-to do about it. (If it is uploaded or replaced after judges have started,
-*Panel progress* shows the texts that lack it and the To do list names
-the judges to ask to reopen their pairs.)
+**The coverage checklist is a step of its own, after the ratings.** If
+the study has one (the study lead prepares the file), upload it on the
+**Judging** tab — *upload the checklist* — whenever it is ready. **The
+judges are not shown it while they rate**: their ratings must be their
+own judgement, not a count of points. When every pair has been assigned
+and every judge has finished — the To do list tells you — press **open
+the checklist pass…**. Do it **once, and only when no more pairs will be
+assigned**: from then on each judge is shown the checklist for each of
+their texts, their ratings and rankings can no longer be changed, and
+nothing more can be assigned in the study. It cannot be undone.
+
+In the real study this means: **assign pairs once, after the sessions are
+over**, rather than topping judges up along the way.
 
 **Judging** tab → choose the study → choose a judge → **Assign all
 complete pairs**.
@@ -614,13 +620,16 @@ takes about half an hour, and nothing in it needs anyone else's help.
 
 20. Practise **the coverage checklist**. Download the
     [practice checklist](coverage-checklist-example.json) and, on the
-    **Judging** tab, choose it and press *upload the checklist*. Because
-    your practice judge rated their pair before it was there, *Panel
-    progress* shows `checklists 0 / 2` in red and the To do list (Study
-    tab) names the judge — that is what uploading late looks like. As the
-    judge, in the private window, open the pair again: under each text's
-    ratings is the checklist for that text's topic. Answer every point
-    and press **Save revised pair**. *Panel progress* now shows `2 / 2`.
+    **Judging** tab, choose it and press *upload the checklist*. Nothing
+    changes for your practice judge: reload their queue and it says the
+    remaining steps open once the study team has closed the queue. In
+    your own window the To do list (Study tab) says to open the checklist
+    pass. Press **open the checklist pass…** and read the warning — in a
+    real study this is done once, when no more pairs will be assigned.
+    As the judge, reload: *a short checklist for each text* is at the top
+    of the queue. Open it, answer every point for both texts and save
+    each. Then try to reopen the pair and change a rating: it is locked.
+    *Panel progress* shows `checklists 2 / 2`.
 
 21. Practise **the participant's review and the open release**. Your
     "Consent Person" ticked the open-publication choice in step 17 and

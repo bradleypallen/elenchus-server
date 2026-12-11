@@ -568,9 +568,6 @@ class PairRatingRequest(BaseModel):
     label: str  # 'A' | 'B'
     ratings: dict  # dimension key → integer score; see text_judging.py
     justifications: dict  # dimension key → one sentence
-    # In a study with a coverage checklist: point key → the index of the
-    # option chosen, for every point of the text's topic.
-    checklist: dict | None = None
     seconds_spent: int | None = None  # how long the form was open
 
 
@@ -2519,21 +2516,42 @@ def _study_todo(con, study_id: str, views: list[dict]) -> list[dict]:
     checklist = coverage_checklist.current(con, study_id)
     if checklist is not None:
         judge_names = {j["id"]: j["display_name"] for j in pdb.list_judges(con)}
-        lacking: dict[int, int] = {}
-        for a in pdb.list_text_assignments_for_study(con, study_id):
-            if a["status"] != "completed" or withdrawal.judge_withdrawn(
-                con, study_id, a["judge_actor_id"]
-            ):
-                continue
-            if coverage_checklist.answered(con, a["id"], checklist) is None:
-                lacking[a["judge_actor_id"]] = lacking.get(a["judge_actor_id"], 0) + 1
-        for judge_id, count in sorted(lacking.items()):
-            add(
-                "judge",
-                f"Judge {judge_names.get(judge_id) or judge_id} rated {count} text"
-                f"{'' if count == 1 else 's'} without the current coverage checklist (it was "
-                "uploaded or replaced afterwards): ask them to reopen those pairs and complete it.",
-            )
+        live_pairs = [
+            p
+            for p in pdb.list_text_pairs_for_study(con, study_id)
+            if not withdrawal.judge_withdrawn(con, study_id, p["judge_actor_id"])
+            and not withdrawal.is_erased(con, p["participant_id"])
+        ]
+        all_rated = bool(live_pairs) and all(p["status"] == "completed" for p in live_pairs)
+        if coverage_checklist.pass_opening(con, study_id) is None:
+            if all_rated:
+                add(
+                    "you",
+                    "Every judge has rated and ranked everything assigned. When no more pairs "
+                    "will be assigned in this study, open the checklist pass (Judging tab): the "
+                    "judges are shown the coverage checklist only then.",
+                )
+        else:
+            # Only a judge whose queue is complete has the pass to do, and
+            # only for pairs they can still see.
+            pairs_of: dict[int, list[dict]] = {}
+            for pair in live_pairs:
+                pairs_of.setdefault(pair["judge_actor_id"], []).append(pair)
+            left: dict[int, int] = {}
+            for judge_id, pairs in pairs_of.items():
+                if any(pair["status"] != "completed" for pair in pairs):
+                    continue
+                for pair in pairs:
+                    for text_id in (pair["label_a_text_id"], pair["label_b_text_id"]):
+                        a = pdb.find_text_assignment_for_pair_text(con, pair["id"], text_id)
+                        if a and coverage_checklist.answered(con, a["id"], checklist) is None:
+                            left[judge_id] = left.get(judge_id, 0) + 1
+            for judge_id, count in sorted(left.items()):
+                add(
+                    "judge",
+                    f"Judge {judge_names.get(judge_id) or judge_id} has {count} text"
+                    f"{'' if count == 1 else 's'} still to do in the checklist pass.",
+                )
     order = {"you": 0, "platform": 1, "participant": 2, "judge": 3}
     todo.sort(key=lambda item: (not item["urgent"], order[item["who"]]))
     return todo
@@ -4420,6 +4438,7 @@ def admin_list_study_texts(study_id: str, actor: dict = Depends(auth.require_res
         "pairs_available": len(ready),
         "judges": list(progress.values()),
         "checklist": coverage_checklist.summary(con, study_id)["checklist"],
+        "checklist_pass": coverage_checklist.summary(con, study_id)["pass"],
     }
 
 
@@ -4460,6 +4479,25 @@ def admin_upload_checklist(
     return coverage_checklist.summary(reg.platform_con(), study_id)
 
 
+@app.post("/api/admin/study/{study_id}/checklist/open-pass")
+def admin_open_checklist_pass(study_id: str, actor: dict = Depends(auth.require_researcher)):
+    """Say that no more pairs will be assigned in this study, and so open
+    the checklist pass: each judge whose queue is complete is then shown
+    the checklist, and their ratings and rankings stand as they are. It
+    is done once and cannot be undone."""
+    reg = get_registry()
+    with reg.platform_lock:
+        try:
+            coverage_checklist.open_pass(
+                reg.platform_con(), study_id=study_id, actor_id=actor["id"]
+            )
+        except coverage_checklist.ChecklistConflict as e:
+            raise HTTPException(409, detail={"status": e.code, "user_message": str(e)}) from None
+        except LookupError as e:
+            raise HTTPException(404, str(e)) from None
+    return coverage_checklist.summary(reg.platform_con(), study_id)
+
+
 @app.post("/api/admin/study/{study_id}/text-assignments")
 def admin_assign_texts(
     study_id: str,
@@ -4486,6 +4524,16 @@ def admin_assign_texts(
                 "status": "withdrawn",
                 "user_message": "This judge has withdrawn from the study: nothing more is "
                 "assigned to them.",
+            },
+        )
+    if coverage_checklist.pass_opening(con, study_id) is not None:
+        raise HTTPException(
+            409,
+            {
+                "status": "checklist_pass_open",
+                "user_message": "The checklist pass is open in this study, so nothing more is "
+                "assigned: a judge who has seen the checklist cannot rate a new text as if "
+                "they had not.",
             },
         )
     ready = {e["participant"]["id"]: e for e in _pairs_ready(con, study_id)}
@@ -4614,9 +4662,74 @@ def _judge_pair_status(con, pair: dict) -> dict:
     return {"rated": rated, "ranked": ranking is not None, "preferred": preferred}
 
 
+def _checklist_pass(con, actor_id: int) -> dict:
+    """Where a judge stands with the coverage checklist. It is a pass of
+    its own, after the ratings: in each study that has a checklist it is
+    theirs to do once the study team has opened the pass (no more pairs
+    will be assigned) **and** every pair of theirs in that study is rated
+    and ranked. `texts` are the (pair, text id, assignment, checklist row)
+    they then answer for; `waiting_for_staff` says their ratings are in
+    and the pass has not been opened yet."""
+    by_study: dict[str, list[dict]] = {}
+    for pair in _judge_pairs(con, actor_id):
+        by_study.setdefault(pair["study_id"], []).append(pair)
+    texts, done, waiting, studies = [], 0, False, set()
+    for study_id, pairs in by_study.items():
+        checklist = coverage_checklist.current(con, study_id)
+        if checklist is None or any(p["status"] != "completed" for p in pairs):
+            continue
+        if coverage_checklist.pass_opening(con, study_id) is None:
+            waiting = True
+            continue
+        studies.add(study_id)
+        for pair in pairs:
+            for label in text_judging.LABELS:
+                text_id = _pair_text_id(pair, label)
+                assignment = pdb.find_text_assignment_for_pair_text(con, pair["id"], text_id)
+                if assignment is None:
+                    continue
+                answered = coverage_checklist.answered(con, assignment["id"], checklist)
+                done += answered is not None
+                texts.append(
+                    {"pair": pair, "label": label, "text_id": text_id, "assignment": assignment}
+                )
+    return {
+        "open": bool(studies),
+        "required": len(texts),
+        "done": done,
+        "waiting_for_staff": waiting,
+        "texts": texts,
+        "studies": studies,
+    }
+
+
+def _ratings_locked(con, pair: dict, actor_id: int) -> bool:
+    """A judge's ratings and rankings in a study stand as they are from
+    the moment the checklist pass is theirs to do: what they see in it
+    must not find its way back into the ratings."""
+    return pair["judge_actor_id"] == actor_id and (
+        pair["study_id"] in _checklist_pass(con, actor_id)["studies"]
+    )
+
+
+def _refuse_if_locked(con, pair: dict, actor: dict) -> None:
+    if _ratings_locked(con, pair, actor["id"]):
+        raise HTTPException(
+            409,
+            detail={
+                "status": "locked",
+                "user_message": "Your ratings and rankings are complete and the checklist step "
+                "has begun, so they can no longer be changed. If one of them is a mistake, "
+                "write to the study team.",
+            },
+        )
+
+
 def _guessing(con, actor_id: int) -> dict:
-    """The guessing pass: open once every pair in the judge's queue is
-    completed; how many of the texts have a guess."""
+    """The guessing pass, which comes last: open once every pair in the
+    judge's queue is completed and — where a study has a coverage
+    checklist — the checklist pass is done too; how many of the texts
+    have a guess."""
     pairs = _judge_pairs(con, actor_id)
     completed = [p for p in pairs if p["status"] == "completed"]
     guessed = sum(
@@ -4624,8 +4737,12 @@ def _guessing(con, actor_id: int) -> dict:
         for p in pairs
         for tid in (p["label_a_text_id"], p["label_b_text_id"])
     )
+    checklist = _checklist_pass(con, actor_id)
     return {
-        "open": bool(pairs) and len(completed) == len(pairs),
+        "open": bool(pairs)
+        and len(completed) == len(pairs)
+        and not checklist["waiting_for_staff"]
+        and checklist["done"] == checklist["required"],
         "required": 2 * len(pairs),
         "done": guessed,
     }
@@ -4651,8 +4768,11 @@ def judge_pair_queue(actor: dict = Depends(auth.require_judge)):
                 **_judge_pair_status(con, pair),
             }
         )
+    checklist = _checklist_pass(con, actor["id"])
     return {
         "pairs": queue,
+        # The coverage checklist, a pass of its own after the ratings.
+        "checklist": {k: checklist[k] for k in ("open", "required", "done", "waiting_for_staff")},
         "guessing": _guessing(con, actor["id"]),
         # How many consent forms stand between the judge and pairs not
         # shown here (GET /api/judge/consent has them).
@@ -4685,19 +4805,15 @@ def judge_view_pair(pair_id: int, actor: dict = Depends(auth.require_judge)):
             "content": text["content"],
             "word_count": text["word_count"],
             "rating": ({k: latest[k] for k in ("ratings", "justifications")} if latest else None),
-            # The coverage checklist for this text's topic (None in a
-            # study without one), with the judge's answers so far.
-            "checklist": coverage_checklist.judge_view(
-                con,
-                assignment["id"] if assignment else None,
-                coverage_checklist.for_text(con, pair["study_id"], text),
-            ),
         }
     return {
         "pair_id": pair_id,
         "status": pair["status"],
         "texts": texts,
         "rubric": text_judging.rubric(),
+        # Once the checklist pass has begun for this judge, their ratings
+        # and rankings stand as they are.
+        "locked": _ratings_locked(con, pair, actor["id"]),
         **_judge_pair_status(con, pair),
     }
 
@@ -4725,16 +4841,7 @@ def judge_rate_pair_text(
     assignment = pdb.find_text_assignment_for_pair_text(con, pair_id, text_id)
     if assignment is None:
         raise HTTPException(404, "The text for this pair is gone")
-    # In a study with a coverage checklist a text is not rated without it:
-    # the points of the text's topic are answered in the same submission.
-    text = pdb.find_study_text(con, text_id) or {}
-    checklist = coverage_checklist.for_text(con, pair["study_id"], text) if text else None
-    answers = None
-    if checklist is not None:
-        try:
-            answers = coverage_checklist.validate_answers(checklist, req.checklist)
-        except coverage_checklist.ChecklistError as e:
-            raise HTTPException(400, {"user_message": str(e)}) from None
+    _refuse_if_locked(con, pair, actor)
     with reg.platform_lock:
         rating_id = pdb.record_text_rating(
             con,
@@ -4744,20 +4851,14 @@ def judge_rate_pair_text(
             justifications=justifications,
             seconds_spent=req.seconds_spent,
         )
-        if checklist is not None:
-            coverage_checklist.record(
-                con, assignment_id=assignment["id"], checklist=checklist, answers=answers
-            )
         pdb.complete_pair_if_done(con, pair_id)
     logger.info(
-        "Text rated: pair=%d label=%s judge=%d rating_id=%d rubric=v%s checklist=%s "
-        "seconds_spent=%s",
+        "Text rated: pair=%d label=%s judge=%d rating_id=%d rubric=v%s seconds_spent=%s",
         pair_id,
         req.label,
         actor["id"],
         rating_id,
         text_judging.RUBRIC_VERSION,
-        f"v{checklist['version']}" if checklist else "none",
         req.seconds_spent,
     )
     return {"id": rating_id, "pair_id": pair_id, "label": req.label, "status": "submitted"}
@@ -4772,6 +4873,7 @@ def judge_rank_pair(
     reg = get_registry()
     con = reg.platform_con()
     pair = _judge_pair(con, pair_id, actor)
+    _refuse_if_locked(con, pair, actor)
     preferred_id = _pair_text_id(pair, req.preferred)
     status = _judge_pair_status(con, pair)
     if not all(status["rated"].values()):
@@ -4801,6 +4903,89 @@ def judge_rank_pair(
         "preferred": req.preferred,
         "completed": completed,
     }
+
+
+class ChecklistAnswersRequest(BaseModel):
+    """Body for `POST /api/judge/checklists`: one text of one pair, and
+    an answer — the index of the option chosen — for every point."""
+
+    pair_id: int
+    label: str
+    answers: dict
+
+
+@app.get("/api/judge/checklists")
+def judge_checklists(actor: dict = Depends(auth.require_judge)):
+    """The checklist pass — open only once the judge's ratings and
+    rankings are complete and the study team has closed the queue: each
+    text, as the judge knows it (pair and label, its topic and the text
+    itself), with the points of its topic and the judge's answers so far."""
+    con = get_registry().platform_con()
+    state = _checklist_pass(con, actor["id"])
+    items = []
+    for entry in state["texts"]:
+        text = pdb.find_study_text(con, entry["text_id"]) or {}
+        view = coverage_checklist.judge_view(
+            con,
+            entry["assignment"]["id"],
+            coverage_checklist.for_text(con, entry["pair"]["study_id"], text),
+        )
+        if view is None:
+            continue
+        items.append(
+            {
+                "pair_id": entry["pair"]["id"],
+                "label": entry["label"],
+                "topic_title": text.get("topic_title", ""),
+                "content": text.get("content", ""),
+                "word_count": text.get("word_count"),
+                "checklist": view,
+            }
+        )
+    return {
+        **{k: state[k] for k in ("open", "required", "done", "waiting_for_staff")},
+        "items": items,
+    }
+
+
+@app.post("/api/judge/checklists")
+def judge_checklist_answer(
+    req: ChecklistAnswersRequest, actor: dict = Depends(auth.require_judge)
+):
+    """A judge's answers to the coverage checklist for one text. Every
+    submission is kept; the newest counts."""
+    reg = get_registry()
+    con = reg.platform_con()
+    pair = _judge_pair(con, req.pair_id, actor)
+    if pair["study_id"] not in _checklist_pass(con, actor["id"])["studies"]:
+        raise HTTPException(
+            400,
+            {"user_message": "The checklist step opens once every pair in your queue is rated "
+             "and ranked and the study team has closed the queue."},
+        )  # fmt: skip
+    text_id = _pair_text_id(pair, req.label)
+    assignment = pdb.find_text_assignment_for_pair_text(con, req.pair_id, text_id)
+    text = pdb.find_study_text(con, text_id)
+    checklist = coverage_checklist.for_text(con, pair["study_id"], text) if text else None
+    if assignment is None or checklist is None:
+        raise HTTPException(404, "There is no checklist for this text")
+    try:
+        answers = coverage_checklist.validate_answers(checklist, req.answers)
+    except coverage_checklist.ChecklistError as e:
+        raise HTTPException(400, {"user_message": str(e)}) from None
+    with reg.platform_lock:
+        response_id = coverage_checklist.record(
+            con, assignment_id=assignment["id"], checklist=checklist, answers=answers
+        )
+    logger.info(
+        "Checklist answered: pair=%d label=%s judge=%d response_id=%d checklist=v%s",
+        req.pair_id,
+        req.label,
+        actor["id"],
+        response_id,
+        checklist["version"],
+    )
+    return {"id": response_id, "pair_id": req.pair_id, "label": req.label, "status": "submitted"}
 
 
 @app.get("/api/judge/guesses")

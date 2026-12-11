@@ -13,12 +13,18 @@ the four ratings, the ranking and the guess.
   to five labels, in order — by default *not covered* / *covered*) and a
   line of instructions. An upload is a new row with its SHA-256 and its
   audit-log entry in the same transaction; the newest is what judges see.
-- **A judge answers it with the ratings of a text** — the same form, the
-  same submission (`POST /api/judge/pairs/{id}/rate` carries
-  `checklist`): in a study with a checklist a text is not rated until
-  every point of its topic has an answer. Each response is stamped with
-  the checklist it answered (id, version, SHA-256); every submission is
-  kept and the newest counts, as for ratings.
+- **A judge answers it in a pass of its own, after the ratings** (the
+  PI's decision, 2026-12-11). A judge who has read the checklist knows
+  what "coverage" is supposed to mean, and their four ratings — the
+  study's primary outcome — would stop being independent of it. So a
+  judge rates and ranks every pair with no checklist in sight; the
+  checklist opens only once the study team has said that no more pairs
+  will be assigned (`open_pass`: one row in `checklist_passes`, platform
+  migration `0039`, written once), and only for a judge whose queue is
+  complete. From then on nothing more is assigned in that study and that
+  judge's ratings and rankings can no longer be changed. The guess still
+  comes last. Each response is stamped with the checklist it answered
+  (id, version, SHA-256); every submission is kept and the newest counts.
 - **Which topic a text is on** is read from the allocation, not from a
   title someone may have edited: the participant's first topic for their
   first session, the other for their second (`topic_of`).
@@ -405,14 +411,57 @@ def export_responses(con, assignment_id: int) -> list[dict]:
     ]
 
 
+def pass_opening(con, study_id: str | None) -> dict | None:
+    """When, and by whom, a study's checklist pass was opened — or None."""
+    if not study_id:
+        return None
+    row = con.execute(
+        "SELECT opened_by, opened_at_utc FROM checklist_passes WHERE study_id = ?", [study_id]
+    ).fetchone()
+    return {"opened_by": row[0], "opened_at_utc": row[1]} if row else None
+
+
+def open_pass(con, *, study_id: str, actor_id: int) -> dict:
+    """Say that no more pairs will be assigned in a study, and so open
+    its checklist pass. Once, and not undone: a judge who has seen the
+    checklist cannot rate a new text as if they had not."""
+    if pdb.find_study_config(con, study_id) is None:
+        raise LookupError("Study not found")
+    if current(con, study_id) is None:
+        raise ChecklistConflict(
+            "no_checklist", "This study has no coverage checklist: upload it first."
+        )
+    if pass_opening(con, study_id) is not None:
+        raise ChecklistConflict("already_open", "The checklist pass is already open.")
+    con.execute(
+        "INSERT INTO checklist_passes (study_id, opened_by, opened_at_utc) VALUES (?, ?, ?)",
+        [study_id, actor_id, now_utc()],
+    )
+    logger.warning(
+        "Checklist pass opened: study=%s by actor=%d — no more pairs are assigned in it",
+        study_id,
+        actor_id,
+    )
+    return pass_opening(con, study_id)
+
+
 def summary(con, study_id: str) -> dict:
     """The Judging tab's line about the checklist."""
     checklist = current(con, study_id)
-    if checklist is None:
-        return {"study_id": study_id, "checklist": None}
+    opening = pass_opening(con, study_id)
     names = {
         r[0]: r[1] or "" for r in con.execute("SELECT id, display_name FROM actors").fetchall()
     }
+    pass_view = (
+        {
+            "opened_by": names.get(opening["opened_by"], ""),
+            "opened_at_utc": _iso(opening["opened_at_utc"]),
+        }
+        if opening
+        else None
+    )
+    if checklist is None:
+        return {"study_id": study_id, "checklist": None, "pass": pass_view}
     return {
         "study_id": study_id,
         "checklist": {
@@ -424,4 +473,5 @@ def summary(con, study_id: str) -> dict:
             "uploaded_at_utc": _iso(checklist["uploaded_at_utc"]),
             "earlier_versions": len(list_all(con, study_id)) - 1,
         },
+        "pass": pass_view,
     }

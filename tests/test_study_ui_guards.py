@@ -257,20 +257,33 @@ def test_withdrawal_is_on_the_roster_and_erasure_needs_the_code_typed():
     assert "view.withdrawn" in page and "You have withdrawn from this study" in page
 
 
-def test_the_judges_form_carries_the_coverage_checklist():
-    """Under each text's ratings, the points of that text's topic; the
-    pair cannot be submitted with a point unanswered; the answers go in
-    the same request as the ratings. Staff upload the file on the
-    Judging tab and see it counted."""
+def test_the_coverage_checklist_is_a_step_of_its_own_after_the_ratings():
+    """The rating form has no checklist on it — a judge who has read the
+    checklist would not rate coverage independently of it. The checklist
+    is its own screen, reached from the queue once the pass is open; the
+    rating form goes read-only then; staff open the pass from the Judging
+    tab with a warning that it cannot be undone."""
     src = _source()
-    form = src[src.index("function JudgeRatePair(") : src.index("function JudgeGuesses(")]
-    assert "t.checklist.points.map" in form and "t.checklist.options.map" in form
-    assert "checklistComplete(label)" in form
-    assert "checklist: data.texts[label].checklist ? checks[label] : null" in form
-    assert "/api/admin" not in form
+    form = src[
+        src.index("function JudgeRatePair(") : src.index(
+            "// The checklist pass (coverage_checklist.py)"
+        )
+    ]
+    assert "checklist" not in form.replace("checklist step", "")
+    assert "const locked = !!data.locked;" in form and "LOCKED" in form
+    step = src[src.index("function JudgeChecklists(") : src.index("function JudgeGuesses(")]
+    assert "api('/api/judge/checklists')" in step and "SAVE THIS CHECKLIST" in step
+    assert "item.checklist.points.map" in step and "/api/admin" not in step
+    queue = src[src.index("function JudgePairQueue(") : src.index("function JudgeRatePair(")]
+    assert "checklist.waiting_for_staff" in queue and "onChecklist" in queue
+    # The checklist banner comes before the guess banner: the guess stays last.
+    assert queue.index("checklist.open && checklist.done < checklist.required") < queue.index(
+        "guessing && guessing.open"
+    )
     panel = src[
         src.index("function AdminTextJudgingPanel(") : src.index("function AdminJudgingTab(")
     ]
+    assert "/checklist/open-pass`" in panel and "This cannot be undone" in panel
     assert "/checklist`" in panel and "COVERAGE CHECKLIST" in panel
     assert "<th style={th}>checklists</th>" in panel
 
