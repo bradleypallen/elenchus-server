@@ -507,6 +507,8 @@ class TestExportLinkage:
                 "nominated_topic": False,
                 "enrolled_at": roster[0]["enrolled_at"],
                 "enrolled_by": "R-001",
+                # A study with no consent form: nothing was asked.
+                "consent": {"given": False},
             }
         ]
         config = json.load(

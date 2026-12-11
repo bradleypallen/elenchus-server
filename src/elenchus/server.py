@@ -33,6 +33,7 @@ from . import (
     audit_log,
     auth,
     backup_schedule,
+    consent,
     content_access,
     designated_model,
     drift_probe,
@@ -1867,6 +1868,9 @@ def _participant_view(con, participant: dict) -> dict:
             "concealed": True,
             "sessions": [],
             "window": None,
+            # Consent comes before the sequence is revealed, so the hidden
+            # row carries it too (it says nothing of the allocation).
+            "consent": consent.roster_view(con, participant),
         }
     sessions = []
     rows: dict[int, dict | None] = {1: None, 2: None}
@@ -1912,6 +1916,7 @@ def _participant_view(con, participant: dict) -> dict:
         "concealed": False,
         "sessions": sessions,
         "window": window,
+        "consent": consent.roster_view(con, participant),
         **_block_view(con, participant),
     }
 
@@ -2020,6 +2025,15 @@ def admin_schedule_participant(
         raise HTTPException(
             409, {"user_message": "This participant's session 1 is already scheduled"}
         )
+    # No consent, no session: in a study with a consent form, the
+    # sequence is not revealed and no link is issued before the form is in.
+    if consent.missing(con, study_id, participant_id):
+        logger.info(
+            "Scheduling held for consent: study=%s code=%s",
+            study_id,
+            participant["participant_code"],
+        )
+        raise HTTPException(409, _consent_required_for_staff(participant))
     config = pdb.find_study_config(con, study_id)
     cell = study_enrolment.Cell(participant["first_condition"], participant["first_topic"])
     with reg.platform_lock:
@@ -2117,6 +2131,14 @@ def admin_enrol_participant(
         if not concealed:
             participant = pdb.find_study_participant(con, participant_id)
             _issue_participant_links(con, config, participant, cell, actor["id"])
+        # In a study with a consent form, the participant's consent link
+        # is made with them: it is the first thing they are sent.
+        if consent.required(con, study_id):
+            consent.issue_link(
+                con,
+                participant=pdb.find_study_participant(con, participant_id),
+                actor_id=actor["id"],
+            )
     logger.info(
         "Enrolled participant: study=%s code=%s allocation=%s %s (by %d)",
         study_id,
@@ -2340,6 +2362,143 @@ def admin_give_back_session_time(
         task_seconds=_task_limit_seconds(session),
     )
     return _clock_view(session_id)
+
+
+# ── Consent (consent.py) ─────────────────────────────────────────────
+#
+# "Before the first session the participant completes an electronic
+# consent form. No session takes place without it, and the completed form
+# is stored with its version and date." The form is the study team's
+# file; the participant completes it through a personal link, with no
+# account and no session; the staff read it from the roster.
+
+
+class ConsentFormRequest(BaseModel):
+    """Body for `POST /api/admin/study/{id}/consent/form`: the file's text."""
+
+    content: str
+
+
+class ConsentLinkRequest(BaseModel):
+    """Body for `POST …/participants/{pid}/consent/link`. A reason is
+    needed to ask someone again who has already consented."""
+
+    reason: str = ""
+
+
+class ConsentGiveRequest(BaseModel):
+    """Body for `POST /api/consent/{token}`: a yes or no per statement,
+    and the typed name that stands for a signature."""
+
+    answers: dict
+    typed_name: str = ""
+
+
+def _consent_required_for_staff(participant: dict) -> dict:
+    return {
+        "status": "consent_required",
+        "user_message": f"{participant['participant_code']} has not completed the consent "
+        "form. No consent, no session: send them their consent link, and schedule once the "
+        "form is in.",
+    }
+
+
+def _consent_call(fn, **kwargs):
+    """Run a consent act under the platform lock and turn its refusals
+    into the responses the page shows."""
+    reg = get_registry()
+    with reg.platform_lock:
+        try:
+            return fn(reg.platform_con(), **kwargs)
+        except consent.ConsentError as e:
+            raise HTTPException(422, detail={"user_message": str(e)}) from None
+        except consent.ConsentConflict as e:
+            raise HTTPException(409, detail={"status": e.code, "user_message": str(e)}) from None
+        except LookupError as e:
+            raise HTTPException(404, str(e)) from None
+
+
+def _consent_participant(study_id: str, participant_id: int) -> dict:
+    participant = pdb.find_study_participant(get_registry().platform_con(), participant_id)
+    if participant is None or participant["study_id"] != study_id:
+        raise HTTPException(404, "Participant not found")
+    return participant
+
+
+@app.get("/api/consent/{token}")
+def consent_page(token: str):
+    """Public — reached by a participant's personal consent link. The
+    form to complete, or, once completed, what was agreed (their copy).
+    It needs no account and sets no session."""
+    return _consent_call(consent.public_view, token=token)
+
+
+@app.post("/api/consent/{token}")
+def consent_give(token: str, req: ConsentGiveRequest):
+    """Public — a participant submits their completed consent form."""
+    _consent_call(consent.give, token=token, answers=req.answers, typed_name=req.typed_name)
+    return _consent_call(consent.public_view, token=token)
+
+
+@app.get("/api/admin/study/{study_id}/consent")
+def admin_get_consent(study_id: str, actor: dict = Depends(auth.require_researcher)):
+    """The study's consent form, and how many participants have given
+    consent. A study without a form is not gated on consent."""
+    con = get_registry().platform_con()
+    if pdb.find_study_config(con, study_id) is None:
+        raise HTTPException(404, "Study not found")
+    return consent.summary(con, study_id)
+
+
+@app.post("/api/admin/study/{study_id}/consent/form")
+def admin_upload_consent_form(
+    study_id: str, req: ConsentFormRequest, actor: dict = Depends(auth.require_researcher)
+):
+    """Upload the study's consent form (the file's text). In the audit
+    log. From then on the study's sessions are gated on consent."""
+    _consent_call(
+        consent.upload_form, study_id=study_id, content=req.content, actor_id=actor["id"]
+    )
+    return consent.summary(get_registry().platform_con(), study_id)
+
+
+@app.post("/api/admin/study/{study_id}/participants/{participant_id}/consent/link")
+def admin_issue_consent_link(
+    study_id: str,
+    participant_id: int,
+    req: ConsentLinkRequest,
+    actor: dict = Depends(auth.require_researcher),
+):
+    """Make a participant's consent link — or, for someone who has
+    consented, ask again (with a reason): their consent is set aside
+    until they complete the form again."""
+    participant = _consent_participant(study_id, participant_id)
+    _consent_call(
+        consent.issue_link, participant=participant, actor_id=actor["id"], reason=req.reason
+    )
+    return _participant_view(get_registry().platform_con(), participant)
+
+
+@app.get("/api/admin/study/{study_id}/participants/{participant_id}/consent")
+def admin_get_consent_record(
+    study_id: str, participant_id: int, actor: dict = Depends(auth.require_researcher)
+):
+    """A participant's completed consent form, statement by statement —
+    what the session protocol has the administrator confirm before a
+    first session — and every time they were asked."""
+    participant = _consent_participant(study_id, participant_id)
+    return consent.detail(get_registry().platform_con(), participant)
+
+
+@app.post("/api/admin/study/{study_id}/participants/{participant_id}/consent/researcher-statement")
+def admin_make_researcher_statement(
+    study_id: str, participant_id: int, actor: dict = Depends(auth.require_researcher)
+):
+    """Add the researcher's statement to a participant's consent, under
+    the name of whoever is signed in."""
+    participant = _consent_participant(study_id, participant_id)
+    _consent_call(consent.researcher_statement, participant=participant, actor=actor)
+    return consent.detail(get_registry().platform_con(), participant)
 
 
 # ── The designated model and the probe set ───────────────────────────
@@ -2627,6 +2786,26 @@ def consume_participant_token(token: str, response: Response):
     # resuming a second session already under way is never blocked.
     pending = pdb.find_participant_token(reg.platform_con(), token)
     if pending is not None and pending["status"] == "scheduled":
+        # No consent, no session (consent.py): a session link is not
+        # opened for the first time until the participant's consent form
+        # is in. Never checked on a resume, and never for a hand-issued
+        # link, which has no participant behind it.
+        if consent.missing(reg.platform_con(), pending["study_id"], pending["participant_id"]):
+            logger.info(
+                "Session link held for consent: study=%s participant_id=%s period=%s",
+                pending["study_id"],
+                pending["participant_id"],
+                pending["period"],
+            )
+            raise HTTPException(
+                status_code=409,
+                detail={
+                    "status": "consent_required",
+                    "user_message": "Before this session can start, the study needs your "
+                    "consent form. Please complete it using the consent link the study team "
+                    "sent you — or write to them — and then open this link again.",
+                },
+            )
         gate = pdb.second_session_gate(reg.platform_con(), pending)
         if gate is not None:
             logger.info(

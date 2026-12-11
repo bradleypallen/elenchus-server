@@ -138,3 +138,45 @@ def test_the_documented_example_probe_set_is_a_valid_one():
     assert len(spec["items"]) == 4
     assert sum(1 for i in spec["items"] if not i["expect_tension"]) == 2
     assert "practice only" in spec["name"]
+
+
+def test_the_consent_page_is_reached_without_an_account_and_says_nothing_it_was_not_given():
+    """A consent link shows the consent form before any sign-in, and
+    stays in the address bar so the page can be reloaded and printed. The
+    page calls only the public consent routes; a session link held for
+    consent says so and does not fall through to an old cookie."""
+    src = _source()
+    assert "url.searchParams.get('consent')" in src
+    assert "if (phase === 'consent') {" in src and "<ConsentPage token={consentToken} />" in src
+    # The consent branch comes before the study link and the cookie check.
+    assert src.index("if (consentTok) {") < src.index("if (studyToken) {")
+    assert "e.detail.status === 'consent_required'" in src
+    page = src[src.index("function ConsentPage(") : src.index("function AuthGate()")]
+    assert "`/api/consent/${encodeURIComponent(token)}`" in page
+    assert "/api/admin" not in page and "/api/study" not in page and "/api/auth" not in page
+    assert "GIVE MY CONSENT" in page and 'htmlFor="consent-typed-name"' in page
+
+
+def test_the_study_tab_carries_consent():
+    src = _source()
+    assert "<StudyConsentPanel fs={fs} studyId={studyId}" in src
+    panel = src[src.index("function AdminEnrolmentPanel(") :]
+    for words in ("COPY CONSENT LINK", "READ THE FORM", "ASK AGAIN", "MAKE THEIR CONSENT LINK"):
+        assert words in panel, words
+    assert "No consent, no session" in panel
+    assert "I MAKE THIS STATEMENT" in src
+    assert "${window.location.origin}/?consent=${encodeURIComponent(token)}" in src
+
+
+def test_the_documented_practice_consent_form_is_a_valid_one():
+    """`docs/consent-form-example.json` is what the runbook's practice run
+    uploads and what the Study Guide points to: it has to parse, and to
+    exercise every kind of statement."""
+    from elenchus import consent
+
+    path = INDEX.parents[3] / "docs" / "consent-form-example.json"
+    spec = consent.parse_form(path.read_text(encoding="utf-8"))
+    statements = consent.statements(spec)
+    assert [st["required"] for st in statements] == [True, True, True, False, False, False]
+    assert {st["use"] for st in statements if st["use"]} == set(consent.USES)
+    assert spec["researcher_statement"] and "practice" in spec["title"].lower()

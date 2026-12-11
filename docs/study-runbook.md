@@ -9,8 +9,9 @@ G-2026-79650).
 
 For *why* the study is built this way — the design, counterbalancing,
 what is captured, blinding — read [Running a Study](study.md). For
-consent, recruitment, scheduling and what to say to participants, follow
-the study protocol; this runbook covers only the platform.
+recruitment, scheduling and what to say to participants, follow the study
+protocol; this runbook covers only the platform — including the consent
+form, which participants complete here.
 
 **You need:** the site address and an account — `researcher` or `admin`.
 You get one from an **invitation link**: open it, choose a display name
@@ -63,6 +64,19 @@ Press **Save study**.
 > later, people already enrolled keep the *old* wording; only later
 > enrollments get the new one.
 
+### The consent form — the study lead, once
+
+Below the *Study* box is **Consent form**. For the real study, before
+anyone is enrolled: choose the consent form file — a JSON file with the
+approved wording, which the study lead prepares (the
+[Study Guide](study.md#consent) has the format) — and press **Upload the
+consent form**. From then on the study will not schedule or open a
+participant's first session until they have completed it.
+
+If the approved wording changes, upload the new file the same way. People
+who have already consented keep the version they agreed to; the study
+lead decides whether any of them must be asked again.
+
 ### The model and the probe set — the study lead, once
 
 Below the *Study* box is **Model and probe set**. For the real study,
@@ -114,6 +128,23 @@ P03  Test Person Three    elenchus first · topic A first
 
 The name you typed is **never exported** — it is only for you. The code is
 what appears in the data. Keep your own record of who is which code.
+
+**In a study with a consent form** (the real study), each person's row
+also gets a *consent* line, with **Copy consent link**. That link is the
+first thing you send them — with the information letter, at least three
+days before their first session. It opens the consent form; they tick the
+statements, type their name and submit, and the line turns to *given*
+with what they chose. Before you schedule their first session:
+
+1. Press **Read the form** and check that every required statement is
+   ticked (the panel says so in one line) and that the name is theirs.
+2. Press **I make this statement** under the researcher's statement, if
+   you are the one who informed them and answered their questions. It is
+   recorded under your name.
+
+**No consent, no session:** until the form is in, *Schedule session 1*
+stays greyed out, and a session link they try to open tells them to
+complete the consent form first.
 
 **In a study with an allocation seed** (the real study), enrolling does not
 show the order or issue the links: the row says *sequence hidden until
@@ -230,6 +261,10 @@ filled in (section 8), and *log not filled in* until then.
 
 | What you hear or see | What's happening | What to do |
 |---|---|---|
+| "My session link says it needs my consent form." | Working as designed: no session opens before the consent form is in. | Send them their **consent link** again (*Copy consent link* on their row). When the line says *given*, the session link works. |
+| "I've lost my consent link" / "the link says it isn't valid." | They need the link again, or copied only part of it. | *Copy consent link* on their row gives the same link as before. |
+| A participant wants to **change an answer** on the consent form — or the form itself has changed and the study lead says they must consent again. | Asking again. Their consent is set aside until they complete the form again; what they gave before stays on record. | Press **Ask again** on their consent line, say why, and send them the new link. **Their sessions won't open until the form is back** — so not on the day of a session unless that is the point. |
+| A participant will not tick a required statement. | Then they cannot take part; the form can't be submitted without it. | Answer their questions if you can; otherwise tell the study lead. Don't schedule them. |
 | A session's row says **MODEL DIFFERS** in red. | A call in that session was answered by a model other than the study's designated one. A deviation has been logged on the session and an alert raised. | If the main task has not started, end the session there (**Close as interrupted**). **Tell the study lead the same day**, whichever it is. |
 | The *Model and probe set* line says **NOT ACTIVE** or **NOT VERIFIED**. | The application is set to another model, or the provider answers under another identifier, or it has not been asked since something changed. The line says which. | Don't run a session. An administrator sets the model in Settings (the gear icon); then press **Check now**. |
 | A probe run says **incomplete**. | One or more commitment sets got no answer (the AI was unreachable or busy). It doesn't count as a block's run. | Run it again. If it keeps happening, tell the admin. |
@@ -444,6 +479,21 @@ takes about half an hour, and nothing in it needs anyone else's help.
     runs — try **Run a baseline run** three times if you want to see
     that.) Each run costs a few cents; find it in **Costs** under
     *Probe-set runs*.
+
+17. Practise **consent**. Download the [practice consent form](consent-form-example.json),
+    and in the **Study** tab, under *Consent form*, choose it and press
+    **Upload the consent form**. Your practice people now have a *consent*
+    line saying *not asked yet*: that is how someone enrolled before the
+    form existed looks. Enroll "Consent Person" — their line has **Copy
+    consent link** straight away. Copy their **session 1** link first and
+    open it in a private window: it refuses, and says the consent form is
+    needed. Now open the **consent link** there: tick the three required
+    statements and one of the choices, type a name, and press **Give my
+    consent**. The page turns into their copy. Back in your window the
+    line says *given*, with the choices. Press **Read the form**, check
+    it, and press **I make this statement**. Open the session 1 link
+    again: it works. (From here on `TRAINING` asks for consent: every new
+    practice person needs their form in before a session opens.)
 
 Leave `TRAINING` in place — you can practise in it again, and it never
 mixes with the real study's data.

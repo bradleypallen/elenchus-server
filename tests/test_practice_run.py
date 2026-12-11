@@ -39,6 +39,8 @@ def _clean():
     con = reg.platform_con()
     with reg.platform_lock:
         for table in (
+            "consent_records",
+            "consent_forms",
             "probe_results",
             "probe_runs",
             "probe_sets",
@@ -447,3 +449,63 @@ def test_the_runbooks_practice_run_needs_only_an_admin_account():
     ]
     purposes = {p["purpose"] for p in _ok(admin.get("/api/admin/costs"))["by_purpose"]}
     assert {"drift_probe", "model_check"} <= purposes
+
+    # 17. Consent: upload the practice form from the documentation; the
+    # people enrolled before it show as not asked; a new person has a
+    # consent link at once; their session link refuses until the form is
+    # in; the staff read the form and make the researcher's statement.
+    consent_url = "/api/admin/study/TRAINING/consent"
+    assert _ok(admin.get(consent_url))["form"] is None
+    practice_form = os.path.join(
+        os.path.dirname(__file__), "..", "docs", "consent-form-example.json"
+    )
+    with open(practice_form, encoding="utf-8") as f:
+        info = _ok(admin.post(f"{consent_url}/form", json={"content": f.read()}))
+    assert info["form"]["version"] == "practice-1"
+    assert (info["form"]["statements"], info["form"]["required"]) == (6, 3)
+    earlier = _ok(admin.get("/api/admin/study/TRAINING/participants"))["participants"]
+    assert {p["consent"]["state"] for p in earlier} == {"none"}
+
+    newcomer = _ok(
+        admin.post(
+            "/api/admin/study/TRAINING/participants", json={"display_name": "Consent Person"}
+        )
+    )
+    assert newcomer["consent"]["state"] == "requested"
+    visitor = TestClient(app)
+    held = visitor.post(f"/api/study/{newcomer['sessions'][0]['token']}")
+    assert held.status_code == 409 and held.json()["detail"]["status"] == "consent_required"
+    page = _ok(visitor.get(f"/api/consent/{newcomer['consent']['token']}"))
+    assert page["state"] == "open"
+    shown = [st for section in page["form"]["sections"] for st in section["statements"]]
+    answers = {st["key"]: st["required"] or st["key"] == "open_publication" for st in shown}
+    unsigned = visitor.post(
+        f"/api/consent/{newcomer['consent']['token']}", json={"answers": answers, "typed_name": ""}
+    )
+    assert unsigned.status_code == 422
+    copy = _ok(
+        visitor.post(
+            f"/api/consent/{newcomer['consent']['token']}",
+            json={"answers": answers, "typed_name": "Consent Person"},
+        )
+    )
+    assert copy["state"] == "given" and copy["typed_name"] == "Consent Person"
+
+    record_url = f"/api/admin/study/TRAINING/participants/{newcomer['id']}/consent"
+    read = _ok(admin.get(record_url))
+    assert all(st["agreed"] for st in read["statements"] if st["required"])
+    assert [st["agreed"] for st in read["statements"] if not st["required"]] == [
+        True,
+        False,
+        False,
+    ]
+    made = _ok(admin.post(f"{record_url}/researcher-statement"))
+    assert made["researcher"]["name"] == "Practice Admin"
+    line = next(
+        p["consent"]
+        for p in _ok(admin.get("/api/admin/study/TRAINING/participants"))["participants"]
+        if p["id"] == newcomer["id"]
+    )
+    assert line["state"] == "given" and line["choices"]["open_publication"] is True
+    assert line["researcher"]["name"] == "Practice Admin"
+    _ok(visitor.post(f"/api/study/{newcomer['sessions'][0]['token']}"))
