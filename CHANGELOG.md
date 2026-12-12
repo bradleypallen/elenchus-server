@@ -5,6 +5,8 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.25.0] — 2026-12-12
+
 ### Changed
 
 - **No sampling temperature is sent to Anthropic any more.** Anthropic's
