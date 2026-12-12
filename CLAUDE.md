@@ -127,6 +127,13 @@ pytest -v
   sent to a provider is covered by it automatically. The startup log,
   the System tab (`libraries`, `sampling`) and each export's
   `versions.provider_libraries` say which library a process ran on.
+  **Only a real call proves a library move**: the suite, a signature
+  check and a call with a made-up key all passed on 2.x in an
+  environment where every *successful* reply then failed — a stray
+  `brotli` older than 1.2.0, which the library's HTTP layer (`httpx2`)
+  uses whenever it is installed. `server._check_reply_decoding` reports
+  that case at startup (alert `provider_library.brotli_too_old`); a
+  fresh install has no `brotli` and is not affected.
 - `ELENCHUS_LOG_LEVEL` — level for the app's own loggers (`INFO` when
   serving, `WARNING` for the one-off subcommands). `main()` calls
   `logging.basicConfig` because uvicorn configures only its own loggers;

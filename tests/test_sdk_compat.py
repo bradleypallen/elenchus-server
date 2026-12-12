@@ -74,6 +74,69 @@ class TestWhatWeSendIsAccepted:
         )
 
 
+class TestRepliesCanBeRead:
+    """`server._reply_decoding_problem`: an old `brotli` beside the 2.x
+    library makes every successful reply unreadable, and nothing but a
+    real call shows it."""
+
+    def _installed(self, monkeypatch, **versions):
+        import elenchus.server as srv
+
+        monkeypatch.setattr(srv, "_installed_version", lambda name: versions.get(name))
+        return srv
+
+    def test_an_old_brotli_beside_the_new_http_layer_is_a_problem(self, monkeypatch):
+        srv = self._installed(monkeypatch, brotli="1.1.0", httpx2="2.18.1")
+        problem = srv._reply_decoding_problem()
+        assert problem and "1.1.0" in problem and "1.2.0" in problem and problem.endswith(".")
+
+    @pytest.mark.parametrize(
+        "versions",
+        [
+            {"brotli": "1.2.0", "httpx2": "2.18.1"},
+            {"brotli": "1.3.5", "httpx2": "2.18.1"},
+            {"brotli": "2.0.0", "httpx2": "2.18.1"},
+            {"httpx2": "2.18.1"},  # no brotli at all: nothing compressed that way
+            {"brotli": "1.1.0"},  # the old HTTP layer reads it with an old brotli
+            {"brotli": "not-a-version", "httpx2": "2.18.1"},
+            {},
+        ],
+    )
+    def test_everything_else_is_fine(self, monkeypatch, versions):
+        assert self._installed(monkeypatch, **versions)._reply_decoding_problem() is None
+
+    def test_startup_reports_it_as_critical_and_carries_on(self, monkeypatch, caplog):
+        from elenchus import alerting
+
+        srv = self._installed(monkeypatch, brotli="1.1.0", httpx2="2.18.1")
+        seen = []
+        monkeypatch.setattr(alerting, "dispatch", lambda alert: seen.append(alert) or True)
+        with caplog.at_level("ERROR", logger="elenchus.server"):
+            assert srv._check_reply_decoding() is False
+        assert [r.levelname for r in caplog.records] == ["ERROR"]
+        assert [a.category for a in seen] == ["provider_library.brotli_too_old"]
+        assert seen[0].severity is alerting.Severity.CRITICAL
+
+        def boom(alert):
+            raise RuntimeError("no channel")
+
+        monkeypatch.setattr(alerting, "dispatch", boom)
+        assert srv._check_reply_decoding() is False
+
+    def test_startup_says_nothing_when_all_is_well(self, monkeypatch, caplog):
+        srv = self._installed(monkeypatch, httpx2="2.18.1")
+        with caplog.at_level("INFO", logger="elenchus.server"):
+            assert srv._check_reply_decoding() is True
+        assert not caplog.records
+
+    def test_this_environment_can_read_replies(self):
+        """The environment the suite runs in: if this fails, the message
+        says what to do about the `brotli` installed here."""
+        import elenchus.server as srv
+
+        assert srv._reply_decoding_problem() is None, srv._reply_decoding_problem()
+
+
 class TestTheRequirement:
     def test_one_major_of_the_anthropic_library_at_a_time(self):
         """A fresh install takes the newest library the project allows, so

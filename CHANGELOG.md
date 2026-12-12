@@ -34,6 +34,15 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- **A startup check for replies that cannot be read.** The 2.x library's
+  HTTP layer uses the `brotli` package whenever one is installed and
+  needs 1.2.0 or later; beside an older one every successful reply fails
+  as a "connection error", while a refused key still comes through. The
+  project requires no `brotli` and a fresh install has none, so only an
+  environment with a stray old copy is affected. The server now says so
+  at startup with an ERROR and the critical alert
+  `provider_library.brotli_too_old`. Found by the first real call on the
+  new library.
 - **Which provider library a process runs on** is in the startup log, on
   the System tab beside the AI model (with the sampling temperature in
   force) and in each study export's manifest

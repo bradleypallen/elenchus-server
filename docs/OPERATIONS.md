@@ -36,6 +36,14 @@ machine has (`pip freeze`) and install with it as a constraints file
 (`pip install -c constraints.txt elenchus==X.Y.Z`), so that the new
 machine runs the same libraries.
 
+**A real reply is the only proof.** After installing or upgrading, send
+one turn (or press *Check now* on a study's model card) before anyone
+depends on it. One known trap: the provider libraries read compressed
+replies with the `brotli` package whenever one is installed, and need
+1.2.0 or later. A fresh environment has none and is fine; an older copy
+left in a shared environment makes every reply fail as a "connection
+error". The server reports that case at startup.
+
 **Not under `/home`.** The unit in §4 runs with `ProtectHome=true`, which
 hides `/home` from the service, so a program installed there cannot be
 started (`status=203/EXEC`); with SELinux enforcing (RHEL, Alma, Rocky)

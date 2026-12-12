@@ -101,6 +101,7 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None]:
     _check_public_url()
     _apply_persisted_llm_settings()
     _log_provider_libraries()
+    _check_reply_decoding()
     _check_temperature()
     _settle_prompt_override()
     # Close per-base connections nobody has used for a while, so memory
@@ -237,20 +238,79 @@ def _settle_prompt_override() -> None:
         )
 
 
+def _installed_version(name: str) -> str | None:
+    """The installed version of a distribution, or None when it is not
+    installed."""
+    import importlib.metadata
+
+    try:
+        return importlib.metadata.version(name)
+    except importlib.metadata.PackageNotFoundError:
+        return None
+
+
 def _provider_libraries() -> dict:
     """The versions of the provider libraries this process runs on. The
     release pins a range, not a version, and the Anthropic library
     decides which API version every request carries — so the journal,
     the System tab and each export say which one it was."""
-    import importlib.metadata
+    return {name: _installed_version(name) or "unknown" for name in ("anthropic", "openai")}
 
-    out = {}
-    for name in ("anthropic", "openai"):
-        try:
-            out[name] = importlib.metadata.version(name)
-        except importlib.metadata.PackageNotFoundError:
-            out[name] = "unknown"
-    return out
+
+# The oldest `brotli` the provider libraries' HTTP layer can decode with.
+BROTLI_MINIMUM = (1, 2)
+
+
+def _reply_decoding_problem() -> str | None:
+    """A sentence when the model's replies cannot be read on this
+    machine, None otherwise.
+
+    The provider libraries' HTTP layer (`httpx2`) uses the `brotli`
+    package whenever one is installed, and needs 1.2.0 or later. With an
+    older one it asks the provider for compressed replies and then
+    cannot read them: every *successful* reply fails as "Connection
+    error", while a refused key still comes through — so the fault looks
+    like the network. Nothing in this project requires `brotli`; a stray
+    old copy in the environment is the whole cause, and `pip` does not
+    notice it. Found by the first real call on the 2.x library."""
+    brotli = _installed_version("brotli")
+    if brotli is None or _installed_version("httpx2") is None:
+        return None
+    try:
+        version = tuple(int(part) for part in brotli.split(".")[:2])
+    except ValueError:
+        return None
+    if version >= BROTLI_MINIMUM:
+        return None
+    return (
+        f"The `brotli` package installed here ({brotli}) is too old for the provider "
+        "libraries' HTTP layer, which needs 1.2.0 or later: replies from the model cannot "
+        "be read and every call will fail as a connection error. On the server, upgrade it "
+        "(`pip install 'brotli>=1.2.0'`) or remove it (`pip uninstall brotli`), then restart."
+    )
+
+
+def _check_reply_decoding() -> bool:
+    """Say so, loudly, at startup when the model's replies cannot be
+    read here (`_reply_decoding_problem`): an ERROR in the journal and an
+    alert on the System tab, because the calls themselves will only say
+    "connection error". Returns whether replies can be read."""
+    problem = _reply_decoding_problem()
+    if problem is None:
+        return True
+    logger.error("%s", problem)
+    try:
+        alerting_mod.dispatch(
+            alerting_mod.Alert(
+                severity=alerting_mod.Severity.CRITICAL,
+                category="provider_library.brotli_too_old",
+                subject="Replies from the model cannot be read on this server",
+                body=problem,
+            )
+        )
+    except Exception:
+        logger.exception("Could not raise the provider_library.brotli_too_old alert")
+    return False
 
 
 def _log_provider_libraries() -> None:
