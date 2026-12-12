@@ -134,6 +134,21 @@ pytest -v
   uses whenever it is installed. `server._check_reply_decoding` reports
   that case at startup (alert `provider_library.brotli_too_old`); a
   fresh install has no `brotli` and is not affected.
+  **The OpenAI library is held to one major as well** (`openai>=3.0.0,<4`;
+  it had no upper limit): `opponent.py` imports it at every start
+  whichever provider is configured, 3.x is on the same HTTP layer
+  (`httpx2` — its one breaking change from 2.x; the application passes
+  no HTTP client of its own), so `_check_reply_decoding` covers both
+  libraries, and **its minor releases carry breaking changes too** (so
+  far in parts of the API the application does not use) — the hold is on
+  the major, the tests are what watch the rest.
+  `tests/test_sdk_compat.py::TestARoundTripOverHttp` sends each
+  library's real client to a stand-in provider on 127.0.0.1 and reads
+  the reply (plain, gzip, and brotli where a `brotli` is installed — it
+  fails with brotli 1.1.0, as the real calls did): the nearest thing to
+  a real call the suite has, and still not one. A new call site that
+  reads another field of a reply, or sends another argument, gets a case
+  there.
 - `ELENCHUS_LOG_LEVEL` — level for the app's own loggers (`INFO` when
   serving, `WARNING` for the one-off subcommands). `main()` calls
   `logging.basicConfig` because uvicorn configures only its own loggers;

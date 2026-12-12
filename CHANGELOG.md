@@ -5,6 +5,40 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Changed
+
+- **The OpenAI library is held to one major as well** (`openai>=3.0.0,<4`;
+  the requirement was `>=1.0.0` with no upper limit, as the Anthropic
+  library's and DuckDB's were). 3.x is the current major — out since
+  August 2026, when 2.x stopped being released — and what a fresh install
+  and the automated checks had been taking unasked. A new major is moved
+  to on purpose. The library is used only with an OpenAI-compatible
+  provider, but it is loaded at every start whichever provider is
+  configured.
+- **What upgrading does to an instance.** Installing this release with
+  `pip` moves the OpenAI library to 3.x (and `jiter` to 0.16 or later
+  with it). Nothing the application does changed between 1.x, 2.x and
+  3.x: driven against a stand-in provider on the same machine, the
+  requests sent and the way replies and each kind of refusal are read
+  were identical on 1.99.6, 2.43.0 and 3.68.0. The one breaking change of
+  3.0 is the library's HTTP layer (`httpx2`, which the Anthropic library
+  already uses); the application passes no HTTP client of its own. The
+  startup check for a `brotli` package too old to read replies covers the
+  OpenAI library too: on 3.68.0 beside brotli 1.1.0 a compressed reply
+  could not be read, and the check said so.
+
+### Added
+
+- **A round trip over HTTP in the test suite**
+  (`tests/test_sdk_compat.py::TestARoundTripOverHttp`): the application's
+  own client and each installed provider library, sent to a stand-in
+  provider on 127.0.0.1 — a reply read back plain, gzip-compressed and,
+  where a `brotli` package is installed, brotli-compressed; what reaches
+  each kind of provider; a refused key and an over-long request named for
+  what they are. Every other test stands in for the library itself, which
+  is how a library move once passed the suite and failed every real call.
+  It is the nearest thing to a real call the suite has; it is not one.
+
 ## [0.26.0] — 2026-12-12
 
 ### Changed

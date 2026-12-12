@@ -36,11 +36,16 @@ machine has (`pip freeze`) and install with it as a constraints file
 (`pip install -c constraints.txt elenchus==X.Y.Z`), so that the new
 machine runs the same libraries.
 
-Two libraries are held to one major version by the project itself, because
-a new major of either is a change to plan, not to pick up: the Anthropic
-library (it decides the API version every request carries) and DuckDB (it
-reads and writes every record; see "DuckDB" in §7). The System tab's
-*Release* row and the startup log say which DuckDB an instance runs.
+Three libraries are held to one major version by the project itself,
+because a new major of any of them is a change to plan, not to pick up: the
+Anthropic library (it decides the API version every request carries), the
+OpenAI library (used only with an OpenAI-compatible provider, but loaded at
+every start whichever provider is configured) and DuckDB (it reads and
+writes every record; see "DuckDB" in §7). The startup log and the System
+tab say which of each an instance runs. Upgrading Elenchus with `pip`
+moves an instance to the majors the release is made for; an install that
+leaves the libraries alone (`pip install --no-deps`) does not, and
+`pip check` then names the one that is out of range.
 
 **A real reply is the only proof.** After installing or upgrading, send
 one turn (or press *Check now* on a study's model card) before anyone

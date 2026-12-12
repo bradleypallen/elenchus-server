@@ -30,7 +30,13 @@ dependencies = [
     # library to what the application sends.
     "anthropic>=2.0.0,<3",
     "httpx>=0.27",
-    "openai>=1.0.0",
+    # One major of this one too (it had no upper limit, and a fresh install
+    # had been taking 3.x since August 2026). It is used only with an
+    # OpenAI-compatible provider but imported at every start, and 3.x is on
+    # the HTTP layer the Anthropic library uses (httpx2), so one check of
+    # whether replies can be read covers both. tests/test_sdk_compat.py
+    # drives both libraries over HTTP against a stand-in on 127.0.0.1.
+    "openai>=3.0.0,<4",
     # One major at a time here too, and for a stronger reason: DuckDB reads
     # and writes every record, and a database file created under one major
     # cannot be opened by the one before (measured 2.0 -> 1.x; files that
