@@ -100,6 +100,9 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None]:
     _check_master_key()
     _check_public_url()
     _apply_persisted_llm_settings()
+    _log_provider_libraries()
+    _check_reply_decoding()
+    _check_temperature()
     _settle_prompt_override()
     # Close per-base connections nobody has used for a while, so memory
     # tracks the bases in use rather than every base ever opened
@@ -233,6 +236,113 @@ def _settle_prompt_override() -> None:
             info["sha256"][:12],
             f" (OVERRIDE from {prompts.override_dir()})" if info["overridden"] else "",
         )
+
+
+def _installed_version(name: str) -> str | None:
+    """The installed version of a distribution, or None when it is not
+    installed."""
+    import importlib.metadata
+
+    try:
+        return importlib.metadata.version(name)
+    except importlib.metadata.PackageNotFoundError:
+        return None
+
+
+def _provider_libraries() -> dict:
+    """The versions of the provider libraries this process runs on. The
+    release pins a range, not a version, and the Anthropic library
+    decides which API version every request carries — so the journal,
+    the System tab and each export say which one it was."""
+    return {name: _installed_version(name) or "unknown" for name in ("anthropic", "openai")}
+
+
+# The oldest `brotli` the provider libraries' HTTP layer can decode with.
+BROTLI_MINIMUM = (1, 2)
+
+
+def _reply_decoding_problem() -> str | None:
+    """A sentence when the model's replies cannot be read on this
+    machine, None otherwise.
+
+    The provider libraries' HTTP layer (`httpx2`) uses the `brotli`
+    package whenever one is installed, and needs 1.2.0 or later. With an
+    older one it asks the provider for compressed replies and then
+    cannot read them: every *successful* reply fails as "Connection
+    error", while a refused key still comes through — so the fault looks
+    like the network. Nothing in this project requires `brotli`; a stray
+    old copy in the environment is the whole cause, and `pip` does not
+    notice it. Found by the first real call on the 2.x library."""
+    brotli = _installed_version("brotli")
+    if brotli is None or _installed_version("httpx2") is None:
+        return None
+    try:
+        version = tuple(int(part) for part in brotli.split(".")[:2])
+    except ValueError:
+        return None
+    if version >= BROTLI_MINIMUM:
+        return None
+    return (
+        f"The `brotli` package installed here ({brotli}) is too old for the provider "
+        "libraries' HTTP layer, which needs 1.2.0 or later: replies from the model cannot "
+        "be read and every call will fail as a connection error. On the server, upgrade it "
+        "(`pip install 'brotli>=1.2.0'`) or remove it (`pip uninstall brotli`), then restart."
+    )
+
+
+def _check_reply_decoding() -> bool:
+    """Say so, loudly, at startup when the model's replies cannot be
+    read here (`_reply_decoding_problem`): an ERROR in the journal and an
+    alert on the System tab, because the calls themselves will only say
+    "connection error". Returns whether replies can be read."""
+    problem = _reply_decoding_problem()
+    if problem is None:
+        return True
+    logger.error("%s", problem)
+    try:
+        alerting_mod.dispatch(
+            alerting_mod.Alert(
+                severity=alerting_mod.Severity.CRITICAL,
+                category="provider_library.brotli_too_old",
+                subject="Replies from the model cannot be read on this server",
+                body=problem,
+            )
+        )
+    except Exception:
+        logger.exception("Could not raise the provider_library.brotli_too_old alert")
+    return False
+
+
+def _log_provider_libraries() -> None:
+    libs = _provider_libraries()
+    logger.info("Provider libraries: anthropic %s, openai %s", libs["anthropic"], libs["openai"])
+
+
+def _check_temperature() -> bool:
+    """Log what the sampling temperature is, and say so, loudly, when
+    `ELENCHUS_TEMPERATURE` asks for one that cannot be sent: Anthropic's
+    API takes none (`llm_client.py`), so the value would be ignored
+    without a word. The server keeps running on the provider's default.
+    Called at startup and whenever the LLM settings change, since a
+    change of protocol changes the answer. Returns whether the setting
+    is in force (unset counts)."""
+    problem = opponent.temperature_problem()
+    if problem is None:
+        logger.info("Sampling temperature: %s", opponent._temperature_note())
+        return True
+    logger.error("%s", problem)
+    try:
+        alerting_mod.dispatch(
+            alerting_mod.Alert(
+                severity=alerting_mod.Severity.HIGH,
+                category="temperature.not_settable",
+                subject="The configured sampling temperature is not in force",
+                body=problem,
+            )
+        )
+    except Exception:
+        logger.exception("Could not raise the temperature.not_settable alert")
+    return False
 
 
 def _check_public_url() -> bool:
@@ -1213,6 +1323,12 @@ def admin_system(request: Request, actor: dict = Depends(auth.require_admin)):
         "server_timezone": time.tzname[0],
         "network": _network_payload(request),
         "llm": _settings_payload(),
+        "sampling": {
+            "temperature_sent": opponent.temperature,
+            "temperature_configured": opponent.configured_temperature,
+            "problem": opponent.temperature_problem(),
+        },
+        "libraries": _provider_libraries(),
         "prompts": {
             "versions": prompts.versions(),
             "override_active": prompts.override_active(),
@@ -5852,6 +5968,7 @@ def update_settings(req: SettingsUpdate, actor: dict = Depends(auth.require_admi
         base_url=req.base_url,
         protocol=req.protocol,
     )
+    _check_temperature()
     key_persisted = _persist_llm_settings(
         model=req.model,
         base_url=req.base_url,

@@ -36,6 +36,14 @@ machine has (`pip freeze`) and install with it as a constraints file
 (`pip install -c constraints.txt elenchus==X.Y.Z`), so that the new
 machine runs the same libraries.
 
+**A real reply is the only proof.** After installing or upgrading, send
+one turn (or press *Check now* on a study's model card) before anyone
+depends on it. One known trap: the provider libraries read compressed
+replies with the `brotli` package whenever one is installed, and need
+1.2.0 or later. A fresh environment has none and is fine; an older copy
+left in a shared environment makes every reply fail as a "connection
+error". The server reports that case at startup.
+
 **Not under `/home`.** The unit in §4 runs with `ProtectHome=true`, which
 hides `/home` from the service, so a program installed there cannot be
 started (`status=203/EXEC`); with SELinux enforcing (RHEL, Alma, Rocky)
@@ -102,9 +110,11 @@ SMTP_FROM=elenchus@your-institution.edu
 #    priced from recorded tokens when read, so this fixes history too) ──
 # ELENCHUS_PRICING_JSON={"my-model":{"input_per_1m":1.0,"output_per_1m":2.0}}
 
-# ── Sampling temperature, sent on every AI call and recorded with it
-#    (the study freezes it; 1.0 is the providers' own default) ──
-# ELENCHUS_TEMPERATURE=1.0
+# ── Sampling temperature: only for an OpenAI-compatible provider.
+#    Anthropic's API takes none (nothing is sent; the provider's
+#    default, 1.0, applies), and a different value set here is
+#    reported at startup as an error, never used ──
+# ELENCHUS_TEMPERATURE=0.7
 
 # ── Logging: INFO records every LLM call, alert, ledger and study-setting
 #    change in the journal (the audit trail); WARNING only problems ──

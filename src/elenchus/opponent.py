@@ -17,7 +17,12 @@ from openai import AsyncOpenAI, OpenAI
 
 from . import prompts, turn_log
 from .dialectical_state import DialecticalState
-from .llm_client import DEFAULT_TEMPERATURE, ChatResult, LLMClient
+from .llm_client import (
+    PROVIDER_DEFAULT_TEMPERATURE,
+    ChatResult,
+    LLMClient,
+    sendable_temperature,
+)
 from .turn_log import EventContext
 
 logger = logging.getLogger(__name__)
@@ -221,25 +226,26 @@ DEFAULT_MODEL = "claude-opus-4-6"
 TEMPERATURE_ENV = "ELENCHUS_TEMPERATURE"
 
 
-def _env_temperature() -> float:
-    """`ELENCHUS_TEMPERATURE`, or `llm_client.DEFAULT_TEMPERATURE` when
-    unset, empty or not a number in [0, 2]. Always a number: the value
-    is sent on every call and recorded with it."""
+def _env_temperature() -> float | None:
+    """`ELENCHUS_TEMPERATURE` as a number in [0, 2], or None when it is
+    unset, empty or not such a number. None means nothing is configured:
+    no temperature is sent and the provider's default applies. Whether a
+    configured value *can* be sent depends on the provider
+    (`llm_client.sendable_temperature`)."""
     raw = (os.environ.get(TEMPERATURE_ENV) or "").strip()
     if not raw:
-        return DEFAULT_TEMPERATURE
+        return None
     try:
         value = float(raw)
         if not 0.0 <= value <= 2.0:
             raise ValueError(raw)
     except ValueError:
         logger.warning(
-            "%s=%r is not a number between 0 and 2; using %s",
+            "%s=%r is not a number between 0 and 2; no temperature is configured",
             TEMPERATURE_ENV,
             raw,
-            DEFAULT_TEMPERATURE,
         )
-        return DEFAULT_TEMPERATURE
+        return None
     return value
 
 
@@ -279,8 +285,10 @@ class Opponent:
         self.async_client = self._build_async_client()
         self._has_api_key = bool(api_key or self._env_api_key())
         self.enable_phase_b = enable_phase_b
-        # Sent on every call and recorded with it (the study freezes it).
-        self.temperature = temperature if temperature is not None else _env_temperature()
+        # What an operator asked for; `temperature` (below) is what is sent.
+        self.configured_temperature = (
+            temperature if temperature is not None else _env_temperature()
+        )
         self._llm_client = self._build_llm_client()
         logger.info(
             "Opponent initialized: protocol=%s, model=%s, base_url=%s, api_key_set=%s, "
@@ -290,8 +298,39 @@ class Opponent:
             base_url or "(default)",
             self._has_api_key,
             "ON" if enable_phase_b else "off (Sloan-default)",
-            self.temperature,
+            self._temperature_note(),
         )
+
+    @property
+    def temperature(self) -> float | None:
+        """The temperature each request carries now, which is also what
+        every turn and probe run records: None on the Anthropic protocol
+        (its API takes none — the provider's default applies), the
+        configured value on an OpenAI-compatible one."""
+        return sendable_temperature(self.protocol, self.configured_temperature)
+
+    def temperature_problem(self) -> str | None:
+        """A sentence when a temperature is configured that cannot be
+        sent and is not simply the provider's default; None otherwise."""
+        configured = self.configured_temperature
+        if (
+            configured is None
+            or self.temperature is not None
+            or configured == PROVIDER_DEFAULT_TEMPERATURE
+        ):
+            return None
+        return (
+            f"{TEMPERATURE_ENV} is set to {configured:g}, but Anthropic's API no longer takes "
+            f"a temperature. Nothing is sent and the provider's default "
+            f"({PROVIDER_DEFAULT_TEMPERATURE}) applies. Remove the setting."
+        )
+
+    def _temperature_note(self) -> str:
+        if self.temperature is not None:
+            return f"{self.temperature:g} (sent)"
+        if self.configured_temperature is None:
+            return "not sent (provider default)"
+        return f"not sent (provider default; {self.configured_temperature:g} is configured)"
 
     def reconfigure(
         self,
@@ -320,12 +359,13 @@ class Opponent:
         self._llm_client = self._build_llm_client()
         logger.info(
             "Opponent reconfigured: protocol=%s, model=%s, base_url=%s, "
-            "api_key_updated=%s, phase_b=%s",
+            "api_key_updated=%s, phase_b=%s, temperature=%s",
             self.protocol,
             self.model,
             self.base_url or "(default)",
             bool(api_key),
             "ON" if self.enable_phase_b else "off (Sloan-default)",
+            self._temperature_note(),
         )
 
     def _system_prompt(self) -> str:
@@ -401,7 +441,7 @@ class Opponent:
             model=self.model,
             sync_client=self.client,
             async_client=self.async_client,
-            temperature=self.temperature,
+            temperature=self.configured_temperature,
         )
 
     def _chat(

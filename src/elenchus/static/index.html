@@ -6976,6 +6976,14 @@ function AdminSystemTab({ fs }) {
                 {' '}<span style={{ fontFamily: 'var(--mono)' }}>{sys.llm.model}</span>
                 {sys.llm.has_api_key && !sys.llm.key_persisted && <span style={{ color: 'var(--tension)' }}> · the key will be lost when the server restarts</span>}
                 <div style={note_}>Change these with the gear icon on the home page. Don’t change the model while a study is running.</div>
+                {sys.sampling && <div style={note_}>
+                  Sampling temperature: {sys.sampling.temperature_sent == null
+                    ? 'not sent — the provider’s default applies'
+                    : `${sys.sampling.temperature_sent}, sent with every call`}
+                  {sys.libraries && <> · provider library <span style={{ fontFamily: 'var(--mono)' }}>anthropic {sys.libraries.anthropic}</span></>}
+                </div>}
+                {sys.sampling && sys.sampling.problem && <div style={{ ...note_, color: 'var(--deny)' }}>
+                  {sys.sampling.problem} Fixing it needs access to the server.</div>}
               </td></tr>
           {sys.prompts && (
             <tr style={{ borderTop: '1px solid var(--border)' }}><td style={{ ...td, color: 'var(--text-muted)' }}>Prompts</td>
