@@ -37,6 +37,16 @@ class TestScriptedSimulation:
         assert report.ok, f"simulation found problems: {report.problems}"
         assert report.problems == []
 
+    def test_it_passes_on_an_instance_set_up_for_production(self, monkeypatch):
+        """`SESSION_COOKIE_SECURE=true` marks every session cookie `Secure`.
+        The simulation is run on such instances before a pilot (Operations
+        Runbook §10), so its clients must speak https or every step after a
+        sign-in is a 401."""
+        monkeypatch.setenv("SESSION_COOKIE_SECURE", "true")
+        report = run_simulation(driver_mode="scripted", participants=2, judges=2)
+        assert report.ok, report.problems
+        assert report.participants_completed == 2
+
     def test_all_participants_complete_both_conditions(self):
         report = run_simulation(driver_mode="scripted", participants=3, judges=2)
         assert report.participants_total == 3

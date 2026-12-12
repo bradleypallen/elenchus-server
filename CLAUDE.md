@@ -107,7 +107,15 @@ pytest -v
   alert (default `25`; `0` = off). The Costs tab's setting overrides it.
 - `ELENCHUS_TEMPERATURE` — sampling temperature sent on **every** LLM call
   (default `1.0`, the providers' own default) and recorded with it; the
-  study freezes it. Unset/empty/nonsense = default.
+  study freezes it. Unset/empty/nonsense = default. **This is why
+  `pyproject.toml` keeps the Anthropic library below 1.0**: from 1.0 on
+  `messages.create` takes no `temperature`, so every call fails — found
+  on a fresh install, never by the suite, which stands in for the
+  library everywhere. `tests/test_sdk_compat.py` binds what
+  `_ProviderAdapter.build_kwargs` sends against the installed libraries'
+  own signatures; a new argument sent to a provider is covered by it
+  automatically. Lifting the cap means first deciding what becomes of
+  the study's frozen temperature.
 - `ELENCHUS_LOG_LEVEL` — level for the app's own loggers (`INFO` when
   serving, `WARNING` for the one-off subcommands). `main()` calls
   `logging.basicConfig` because uvicorn configures only its own loggers;

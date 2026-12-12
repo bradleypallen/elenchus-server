@@ -69,7 +69,11 @@ class SimClient:
 
     def __init__(self, name: str, app, recorder: Recorder):
         self.name = name
-        self._tc = TestClient(app)
+        # https, so that a session cookie marked `Secure` comes back:
+        # with `SESSION_COOKIE_SECURE=true` (any production instance) a
+        # plain-http client is signed out again by its very next request,
+        # and the whole run reads as a wall of 401s.
+        self._tc = TestClient(app, base_url="https://testserver")
         self._rec = recorder
 
     def set_session_cookie(self, token: str) -> None:

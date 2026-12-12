@@ -24,6 +24,29 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   page at, and where the application listens (`GET /api/admin/system` →
   `network`).
 
+### Fixed
+
+- **A fresh install could not get a reply from the model.** The Anthropic
+  library was allowed at any version from 0.40 up, and from 1.0 on its
+  `messages.create` takes no `temperature` — which the application sends
+  on every call — so an installation made today, taking the newest
+  library, failed every call with *unexpected keyword argument
+  'temperature'*. An existing installation that was never upgraded was
+  not affected. The library is now kept below 1.0, and a test
+  (`tests/test_sdk_compat.py`) holds the installed provider libraries to
+  what the application sends; no other test could see it, because every
+  other test puts a stand-in in the library's place.
+- **`elenchus sim` on an instance set up for production.** With
+  `SESSION_COOKIE_SECURE=true` the simulation's clients, which spoke plain
+  http, were signed out again by their next request, and the run failed
+  with a wall of 401s. They now speak https.
+- **The Operations Runbook's installation could not start.** It put the
+  program under `/home` and then ran it from a unit with
+  `ProtectHome=true`, which hides `/home` from the service; it now uses
+  `/opt/elenchus`, as the proof-of-concept recipe always did. The unit
+  also says that a directory backups are copied to must be named in
+  `ReadWritePaths`, or every copy fails.
+
 ## [0.23.0] — 2026-12-11
 
 ### Changed
