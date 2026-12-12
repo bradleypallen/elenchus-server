@@ -6969,7 +6969,9 @@ function AdminSystemTab({ fs }) {
         </div>
         <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: fs(11) }}><tbody>
           <tr><td style={{ ...td, width: 170, color: 'var(--text-muted)' }}>Release</td>
-              <td style={{ ...td, fontFamily: 'var(--mono)' }}>{sys.version} · database schema {sys.schema_version} · running since {when(sys.started_utc)}</td></tr>
+              <td style={{ ...td, fontFamily: 'var(--mono)' }}>{sys.version} · database schema {sys.schema_version}{sys.duckdb ? ` · DuckDB ${sys.duckdb.version}` : ''} · running since {when(sys.started_utc)}
+                {sys.duckdb && sys.duckdb.problem && <div style={{ ...note_, color: 'var(--deny)' }}>
+                  {sys.duckdb.problem} Fixing it needs access to the server.</div>}</td></tr>
           <tr style={{ borderTop: '1px solid var(--border)' }}><td style={{ ...td, color: 'var(--text-muted)' }}>AI model</td>
               <td style={td}>
                 {ok(sys.llm.has_api_key, 'API key set', 'NO API KEY — participants cannot get replies')} ·
