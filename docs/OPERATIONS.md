@@ -36,6 +36,12 @@ machine has (`pip freeze`) and install with it as a constraints file
 (`pip install -c constraints.txt elenchus==X.Y.Z`), so that the new
 machine runs the same libraries.
 
+Two libraries are held to one major version by the project itself, because
+a new major of either is a change to plan, not to pick up: the Anthropic
+library (it decides the API version every request carries) and DuckDB (it
+reads and writes every record; see "DuckDB" in §7). The System tab's
+*Release* row and the startup log say which DuckDB an instance runs.
+
 **A real reply is the only proof.** After installing or upgrading, send
 one turn (or press *Check now* on a study's model card) before anyone
 depends on it. One known trap: the provider libraries read compressed
@@ -409,6 +415,50 @@ have no manifest, and their per-dialectic dumps list a view before the
 view it reads, so a plain `IMPORT DATABASE` of one fails — `elenchus
 restore` repairs the order as it goes.
 
+### DuckDB
+
+Elenchus is held to **one major version of DuckDB** — 2.x since release
+0.26.0 (`pip` will not choose another). The reason is what a database
+file is: **one created under a newer major cannot be opened by an older
+one**, while files that already existed stay readable by both. (Measured
+between 2.0.1 and 1.5.6.) A new major is therefore moved to on purpose,
+in a release of its own, never picked up by a fresh install.
+
+**Upgrading from a release before 0.26.0** (DuckDB 1.x) installs DuckDB 2
+with it. What to know:
+
+- **Back up first** — *Back up now* on the System tab, and keep the copy
+  of the data directory you make before any upgrade.
+- The files open as before and keep their format. A dialectic created
+  after the upgrade is stored in DuckDB 2's format.
+- **Going back to the earlier release** is therefore not just
+  reinstalling it: the earlier release cannot open what was created
+  since. Either put back the copy of the data directory from before the
+  upgrade (nothing created since is in it), or take a backup under the
+  new release and `elenchus restore ARCHIVE --into NEW_DIR` under the old
+  one — a backup is a dump, not a copy of the files, and loads under
+  either. Both directions have been run.
+- An open dialectic takes somewhat more memory under DuckDB 2 (about 6 MB
+  against 4 MB); `ELENCHUS_MAX_OPEN_BASES` is sized for 10 MB each.
+
+The requirement stops an installer, not a person: `pip install -U duckdb`
+prints a warning and goes ahead, and an upgrade made with `--no-deps`
+leaves the old DuckDB in place. The server therefore checks at startup,
+and a DuckDB of another major is an ERROR in the journal, a critical
+alert (`duckdb.major_not_supported`) and a red line in the System tab's
+*Release* row. If you see it:
+
+- **An older DuckDB than the release is made for:** stop the server,
+  `pip install 'duckdb>=2,<3'`, start it. The data opens under either.
+- **A newer one**, and nothing has been created since it was installed
+  (no new dialectic, no session opened): stop the server, install the
+  DuckDB the release asks for, start it.
+- **A newer one, and something has been created**, or you cannot tell:
+  keep the server on the DuckDB it has, press *Back up now*, and then,
+  with the server stopped, install the DuckDB the release asks for and
+  `elenchus restore ARCHIVE --into NEW_DIR`; put the restored directory
+  in place of the data directory as described under "Restore".
+
 ## 8. Per-study data export
 
 At the end of a study, a researcher runs the export from the
@@ -478,6 +528,8 @@ Before the first participant session:
 - [ ] The System tab's *Address* row is green (a mailed link begins with
       the address people use) and says the application answers only on
       the server itself.
+- [ ] The System tab's *Release* row names a DuckDB 2.x and shows no red
+      line under it.
 - [ ] EEQ questionnaire wording reviewed and signed off (the eight
       items in `questionnaires.py` ship as a draft). Review packet with
       per-item construct/concern analysis + a decision sheet:

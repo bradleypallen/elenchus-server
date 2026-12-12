@@ -68,6 +68,8 @@ from typing import TYPE_CHECKING
 
 import duckdb
 
+from ..serialized_connection import BufferedResult, SerializedConnection
+
 if TYPE_CHECKING:
     from ..dialectical_state import DialecticalState
 
@@ -167,80 +169,11 @@ class BaseHandle:
         return (time.monotonic() if now is None else now) - self.last_used
 
 
-class _BufferedResult:
-    """Holds rows already fetched under the lock, so the caller's
-    `fetchone()` / `fetchall()` read from memory and never race another
-    thread's query on the shared connection."""
-
-    __slots__ = ("_rows", "_i")
-
-    def __init__(self, rows: list):
-        self._rows = rows
-        self._i = 0
-
-    def fetchone(self):
-        if self._i < len(self._rows):
-            row = self._rows[self._i]
-            self._i += 1
-            return row
-        return None
-
-    def fetchall(self) -> list:
-        rest = self._rows[self._i :]
-        self._i = len(self._rows)
-        return rest
-
-    def __iter__(self):
-        return iter(self.fetchall())
-
-
-class _SerializedConnection:
-    """Serializes every query against the single platform DuckDB
-    connection under a reentrant lock.
-
-    A bare DuckDB connection object is not safe for concurrent use across
-    threads: `execute()` and the follow-up `fetch*()` share result state
-    on the connection, so two threads interleaving clobber each other —
-    observed as intermittently-empty session lookups (→ random 401s) when
-    a browser fires several authenticated requests at once and FastAPI
-    services them on its threadpool. Each `execute()` here holds the lock
-    across the query *and eagerly buffers the rows*, so the returned
-    object can be drained later without contending. Platform code uses
-    only `fetchone`/`fetchall` and no explicit transactions (pure
-    autocommit), which is what makes buffering transparent.
-
-    Writers already wrap their mutations in `platform_lock`; the lock is
-    reentrant, so those nest without deadlock.
-    """
-
-    def __init__(self, con, lock: threading.RLock):
-        self._con = con
-        self._lock = lock
-
-    def execute(self, sql: str, parameters=None) -> _BufferedResult:
-        with self._lock:
-            rel = (
-                self._con.execute(sql, parameters)
-                if parameters is not None
-                else self._con.execute(sql)
-            )
-            try:
-                rows = rel.fetchall()
-            except Exception:
-                # DDL / statements with no result set — nothing to buffer.
-                rows = []
-            return _BufferedResult(rows)
-
-    def executemany(self, sql: str, parameters) -> _BufferedResult:
-        with self._lock:
-            self._con.executemany(sql, parameters)
-            return _BufferedResult([])
-
-    def __getattr__(self, name):
-        # Pass through everything else (close, etc.) to the real
-        # connection. Attribute reads aren't the concurrency hazard;
-        # interleaved execute/fetch is.
-        return getattr(self._con, name)
+# One call at a time on a connection that request threads share: the
+# class lives in `serialized_connection.py`, because every dialectic's
+# connection (`material_base.py`) needs it as much as the platform's.
+_BufferedResult = BufferedResult
+_SerializedConnection = SerializedConnection
 
 
 def sanitize_base_name(name: str) -> str:
@@ -283,6 +216,12 @@ class DBRegistry:
         # Guards _handles mutations and the closing of evicted handles.
         # Never held during connection use, LLM calls, or migrations.
         self._registry_lock = threading.Lock()
+        # One lock per base name, held while that base is opened from
+        # disk, so one thread opens and the others wait (`_acquire`).
+        # Kept for the registry's lifetime: a lock per name is a few
+        # bytes, and removing one while a thread waits on it would let a
+        # second opening start.
+        self._opening: dict[str, threading.Lock] = {}
         # Platform connection: lazily opened on first access and held
         # for the registry's lifetime. Guarded by its own lock since
         # writes to platform.duckdb happen from any actor's auth check.
@@ -453,44 +392,65 @@ class DBRegistry:
     def _acquire(self, name: str) -> tuple[BaseHandle, bool]:
         """Return `(handle, opened)` for `name`, opening it from disk on
         first access; `opened` is True only for the call that actually
-        inserted the handle. Raises FileNotFoundError / ValueError."""
+        inserted the handle. Raises FileNotFoundError / ValueError.
+
+        **One thread opens a base; the others wait for it.** A page that
+        loads fires several requests for the same dialectic at once, and
+        right after a restart (or an eviction) none of them finds it
+        open. Until 0.26.0 each of those threads opened the file for
+        itself and the loser's connection was closed afterwards — but
+        opening is not passive: `DialecticalState` drops and recreates
+        the id sequences, so two openings of one file collided ("Catalog
+        write-write conflict", "Sequence … already exists": a 500 for
+        that request), and a late one could reset a sequence under a
+        connection already in use. The opening is serialized per name,
+        not under the registry lock, so a slow open blocks nobody else's
+        base."""
         with self._registry_lock:
             handle = self._handles.get(name)
             if handle is not None:
                 handle.touch()
                 self._handles.move_to_end(name)
                 return handle, False
+            opening = self._opening.setdefault(name, threading.Lock())
 
-        # Slow path: open from disk. Do this outside the registry lock so
-        # the (potentially slow) DialecticalState.open() doesn't block
-        # other registry operations.
         from ..dialectical_state import DialecticalState
 
-        path = self.db_path(name)
-        if not os.path.exists(path):
-            raise FileNotFoundError(f"No dialectic file at {path}")
-        state = DialecticalState.open(path)  # may raise ValueError on corruption
+        with opening:
+            with self._registry_lock:
+                # Whoever held `opening` before us has put it there.
+                handle = self._handles.get(name)
+                if handle is not None:
+                    handle.touch()
+                    self._handles.move_to_end(name)
+                    return handle, False
 
-        with self._registry_lock:
-            # Re-check in case of a race: another thread may have opened
-            # the same name. Use the first winner; close the duplicate.
-            existing = self._handles.get(name)
-            if existing is not None:
-                try:
-                    state.base.con.close()
-                except Exception:
-                    logger.warning(
-                        "Failed to close duplicate connection for '%s'", name, exc_info=True
-                    )
-                existing.touch()
-                self._handles.move_to_end(name)
-                return existing, False
+            path = self.db_path(name)
+            if not os.path.exists(path):
+                raise FileNotFoundError(f"No dialectic file at {path}")
+            state = DialecticalState.open(path)  # may raise ValueError on corruption
 
-            handle = BaseHandle(state=state)
-            self._handles[name] = handle
-            logger.debug("Opened base %r (%d open)", name, len(self._handles))
-            self._sweep_locked(keep=name)
-            return handle, True
+            with self._registry_lock:
+                # `put()` does not take `opening`, so a base can still
+                # have arrived by that road. Use the one that is there;
+                # close ours.
+                existing = self._handles.get(name)
+                if existing is not None:
+                    try:
+                        state.base.con.close()
+                    except Exception:
+                        logger.warning(
+                            "Failed to close duplicate connection for '%s'", name, exc_info=True
+                        )
+                    existing.touch()
+                    self._handles.move_to_end(name)
+                    return existing, False
+
+                handle = BaseHandle(state=state)
+                self._handles[name] = handle
+                logger.debug("Opened base %r (%d open)", name, len(self._handles))
+                self._sweep_locked(keep=name)
+                return handle, True
 
     def get_handle(self, name: str) -> BaseHandle:
         """Return the `BaseHandle` for `name`, opening it from disk on

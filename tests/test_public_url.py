@@ -286,6 +286,22 @@ class TestSystemTab:
         assert body["sampling"]["temperature_sent"] == srv.opponent.temperature
         assert set(body["libraries"]) == {"anthropic", "openai"}
 
+    def test_the_page_is_told_which_duckdb(self, caplog, monkeypatch):
+        import duckdb
+
+        from elenchus import alerting
+
+        monkeypatch.setattr(alerting, "dispatch", lambda alert: True)
+        body = _admin().get("/api/admin/system").json()
+        assert body["duckdb"] == {"version": duckdb.__version__, "problem": srv._duckdb_problem()}
+        with caplog.at_level("INFO", logger="elenchus.server"):
+            assert srv._check_duckdb() is (srv._duckdb_problem() is None)
+        assert caplog.records[0].getMessage() == f"DuckDB {duckdb.__version__}"
+        html = INDEX.read_text(encoding="utf-8")
+        start = html.index("function AdminSystemTab(")
+        tab = html[start : html.index("\nfunction ", start + 10)]
+        assert "sys.duckdb.version" in tab and "sys.duckdb.problem" in tab
+
     def test_the_page_shows_the_sampling_and_the_library(self):
         html = INDEX.read_text(encoding="utf-8")
         start = html.index("function AdminSystemTab(")

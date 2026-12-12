@@ -5,6 +5,64 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Changed
+
+- **DuckDB 2, and held to one major** (`duckdb>=2.0.0,<3`; the
+  requirement had no upper limit, and every instance with real data ran
+  1.x). DuckDB 2.0 is the long-term-support line (until at least October
+  2027); 1.5 loses support on 1 March 2027 and 1.4 already has. A new
+  major is moved to on purpose, never picked up by a fresh install —
+  which is what had been happening since 2.0 came out on 21 October: a
+  fresh install, and the automated checks, ran on 2.x, and the
+  application was not ready for it (see *Fixed*).
+- **What upgrading does to an instance.** Installing this release
+  installs DuckDB 2. Existing files keep their format and open as before;
+  a dialectic created from then on is stored in DuckDB 2's format, which
+  **an earlier release cannot open**. So **take a backup before
+  upgrading** (*Back up now*), as for any upgrade: going back afterwards
+  is `elenchus restore` of a backup under the earlier release — a backup
+  is a dump, not a copy of the files, and loads under either. Both
+  directions were run (a backup made under 1.5.6 restored under 2.0.1,
+  and one made under 2.0.1 — with a dialectic created there — restored by
+  0.25.0 on 1.5.6), and so was the upgrade in place. An open dialectic
+  takes about 40% more memory under DuckDB 2 (6 MB against 4.3 MB
+  measured), inside the 10 MB the limits are sized for. The Operations
+  Runbook has the operator's side under "DuckDB".
+
+### Fixed
+
+- **Two requests reaching one dialectic in the same instant.** A
+  dialectic has one database connection and the server answers on a pool
+  of threads; nothing made the second request wait. On DuckDB 1.x the two
+  could read each other's rows — a server error, or a page handed an
+  empty or partial state with no error at all; on DuckDB 2 the second
+  request is refused outright. The test suite sends one request at a
+  time and showed neither. Measured over HTTP against a running server
+  (six people with two tabs each, a change every 0.3 s, three tight
+  loops on one dialectic, a backup every 1.5 s, for 25 s): 0.25.0 on
+  DuckDB 1.5.6 — 171 server errors and 248 wrong answers in 16,931
+  requests; 0.25.0 on DuckDB 2.0.1 — 2,467 server errors in 21,812, and
+  a backup that missed a dialectic; this release on DuckDB 2.0.1 — none
+  in 18,803, every backup complete. At an ordinary pace 1.x showed no
+  failures; DuckDB 2 failed one request in three. Every connection now
+  takes one call at a time (`serialized_connection.py`), as the platform
+  database's has since the same fault showed there as random sign-outs.
+- **A dialectic opened by several requests at once** — a page load right
+  after a restart. Each thread opened the file for itself, and opening
+  rebuilds the id counters, so the openings collided ("Sequence …
+  already exists", a server error for the requests that lost). One
+  thread now opens it and the others wait.
+
+### Added
+
+- **The DuckDB version in the startup log and on the System tab**
+  (`DuckDB 2.0.1` in the journal; beside the release in the *Release*
+  row; `duckdb` in `GET /api/admin/system`), **and a startup check**: a
+  DuckDB of another major than the release is made for is an ERROR, the
+  critical alert `duckdb.major_not_supported` and a red line in that row.
+  The requirement stops an installer from choosing another major, not a
+  person. An export's manifest and a backup's already carried the version.
+
 ## [0.25.0] — 2026-12-12
 
 ### Changed

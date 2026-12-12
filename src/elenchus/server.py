@@ -101,6 +101,7 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None]:
     _check_public_url()
     _apply_persisted_llm_settings()
     _log_provider_libraries()
+    _check_duckdb()
     _check_reply_decoding()
     _check_temperature()
     _settle_prompt_override()
@@ -316,6 +317,77 @@ def _check_reply_decoding() -> bool:
 def _log_provider_libraries() -> None:
     libs = _provider_libraries()
     logger.info("Provider libraries: anthropic %s, openai %s", libs["anthropic"], libs["openai"])
+
+
+# The one major of DuckDB this release is made for. `pyproject.toml` says
+# the same to the installer, and a test binds the two.
+DUCKDB_MAJOR = 2
+
+
+def _duckdb_version() -> str:
+    """The DuckDB this process reads and writes every record with. The
+    release allows one major (`pyproject.toml`), not one version, so the
+    journal and the System tab say which it was; an export's manifest and
+    a backup's already do."""
+    return _installed_version("duckdb") or "unknown"
+
+
+def _duckdb_problem() -> str | None:
+    """A sentence when the DuckDB installed is not of the major this
+    release is made for, None otherwise.
+
+    The requirement keeps an installer from choosing another major, but
+    not a person (`pip install -U duckdb` warns and goes ahead), and an
+    upgrade made with `--no-deps` leaves the old one. It matters because
+    of what was measured between 1.x and 2.0: a database file *created*
+    under the newer major cannot be opened by the older one, while files
+    that already existed stay readable by both — so every dialectic made
+    under a newer DuckDB is one that going back would lose sight of, and
+    the only way back is a restore from a backup."""
+    version = _duckdb_version()
+    major = version.split(".")[0]
+    if major == str(DUCKDB_MAJOR):
+        return None
+    made_for = (
+        f"DuckDB {version} is installed, and this release is made for DuckDB {DUCKDB_MAJOR}.x."
+    )
+    if major.isdigit() and int(major) < DUCKDB_MAJOR:
+        return (
+            f"{made_for} The older one is not what this release was tested on and is at or "
+            "near the end of its support. The data opens under either; install the DuckDB the "
+            f"release asks for (`pip install 'duckdb>={DUCKDB_MAJOR},<{DUCKDB_MAJOR + 1}'`) "
+            'and restart. See "DuckDB" in the Operations Runbook.'
+        )
+    return (
+        f"{made_for} A dialectic created under a newer DuckDB is stored in a form the older "
+        "one cannot open, so every one made from now on makes going back harder. See "
+        '"DuckDB" in the Operations Runbook before anything else is created.'
+    )
+
+
+def _check_duckdb() -> bool:
+    """Log which DuckDB the process runs on and say so, loudly, when it
+    is not of the major the release allows (`_duckdb_problem`): an ERROR
+    in the journal and an alert on the System tab. The server carries on
+    — the files are open already, and refusing would stop every session.
+    Returns whether the DuckDB is the one the release is made for."""
+    logger.info("DuckDB %s", _duckdb_version())
+    problem = _duckdb_problem()
+    if problem is None:
+        return True
+    logger.error("%s", problem)
+    try:
+        alerting_mod.dispatch(
+            alerting_mod.Alert(
+                severity=alerting_mod.Severity.CRITICAL,
+                category="duckdb.major_not_supported",
+                subject="The DuckDB installed is not the one this release is made for",
+                body=problem,
+            )
+        )
+    except Exception:
+        logger.exception("Could not raise the duckdb.major_not_supported alert")
+    return False
 
 
 def _check_temperature() -> bool:
@@ -1329,6 +1401,7 @@ def admin_system(request: Request, actor: dict = Depends(auth.require_admin)):
             "problem": opponent.temperature_problem(),
         },
         "libraries": _provider_libraries(),
+        "duckdb": {"version": _duckdb_version(), "problem": _duckdb_problem()},
         "prompts": {
             "versions": prompts.versions(),
             "override_active": prompts.override_active(),

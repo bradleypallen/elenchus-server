@@ -31,7 +31,16 @@ dependencies = [
     "anthropic>=2.0.0,<3",
     "httpx>=0.27",
     "openai>=1.0.0",
-    "duckdb>=1.0.0",
+    # One major at a time here too, and for a stronger reason: DuckDB reads
+    # and writes every record, and a database file created under one major
+    # cannot be opened by the one before (measured 2.0 -> 1.x; files that
+    # already existed stay readable). The major is the current one, 2.x
+    # (long-term support; 1.5 loses support on 1 March 2027), moved to on
+    # purpose in 0.26.0 once every connection took one call at a time -
+    # DuckDB 2 refuses a second call on a busy connection where 1.x let it
+    # through (serialized_connection.py). docs/OPERATIONS.md ("DuckDB") has
+    # the operator's side; server.DUCKDB_MAJOR is checked at startup.
+    "duckdb>=2.0.0,<3",
     "fastapi>=0.115.0",
     "uvicorn>=0.30.0",
     "fpdf2>=2.7.0",

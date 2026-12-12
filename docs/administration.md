@@ -414,7 +414,9 @@ Provider days are UTC, another reason to run the server with `TZ=UTC`.
 Everything an admin needs to keep the platform healthy without logging in
 to the server (`GET /api/admin/system`):
 
-- **Status** — the running release and database schema, and when the
+- **Status** — the running release, database schema and the DuckDB
+  version (with a red line if it is not of the major the release is made
+  for — see "DuckDB" in the Operations Runbook), and when the
   server started; whether an **AI key** is set (and whether it will
   survive a restart), the sampling temperature in force and the version
   of the provider's library the server runs on; whether the server is **set up to send email and

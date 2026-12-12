@@ -26,6 +26,7 @@ from pynmms import MaterialBase as NMMSBase
 from pynmms import NMMSReasoner, parse_sentence
 
 from .migrations import apply_migrations
+from .serialized_connection import serialized
 
 logger = logging.getLogger(__name__)
 
@@ -269,14 +270,18 @@ class DerivationResult:
 
 class MaterialBase:
     def __init__(self, con, name):
-        self.con = con
+        # One call at a time: request threads share this connection
+        # (`serialized_connection.py`). Wrapped here as well as where the
+        # connection is opened, so a base built around a bare connection
+        # is no exception.
+        self.con = serialized(con)
         self.name = name
         self._nmms_base: NMMSBase | None = None
         self._reasoner: NMMSReasoner | None = None
 
     @classmethod
     def create(cls, db_path, name):
-        con = duckdb.connect(db_path)
+        con = serialized(duckdb.connect(db_path))
         apply_migrations(con, "base")
         con.execute("INSERT OR REPLACE INTO meta VALUES ('name', ?)", [name])
         con.execute("INSERT OR REPLACE INTO meta VALUES ('version', '5')")
@@ -284,7 +289,7 @@ class MaterialBase:
 
     @classmethod
     def open(cls, db_path):
-        con = duckdb.connect(db_path)
+        con = serialized(duckdb.connect(db_path))
         # Validate that the file has the expected schema before letting
         # the migration runner touch it. An empty / non-Elenchus file
         # should not be silently "migrated" into one.
@@ -309,7 +314,7 @@ class MaterialBase:
 
     @classmethod
     def in_memory(cls, name="unnamed"):
-        con = duckdb.connect(":memory:")
+        con = serialized(duckdb.connect(":memory:"))
         apply_migrations(con, "base")
         con.execute("INSERT INTO meta VALUES ('name', ?)", [name])
         con.execute("INSERT INTO meta VALUES ('version', '5')")
