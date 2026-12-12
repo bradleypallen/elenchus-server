@@ -122,10 +122,19 @@ def _versions(con) -> dict:
         pynmms = importlib.metadata.version("pynmms")
     except importlib.metadata.PackageNotFoundError:
         pynmms = "unknown"
+    provider_libraries = {}
+    for name in ("anthropic", "openai"):
+        try:
+            provider_libraries[name] = importlib.metadata.version(name)
+        except importlib.metadata.PackageNotFoundError:
+            provider_libraries[name] = "unknown"
     return {
         "elenchus": elenchus_version,
         "pynmms": pynmms,
         "duckdb": duckdb.__version__,
+        # As installed when the archive was made. The Anthropic library
+        # decides the API version each request carries (2.x: 2026-10-21).
+        "provider_libraries": provider_libraries,
         "platform_schema": current_schema_version(con),
         "rubric": RUBRIC_VERSION,
         "export_format": EXPORT_FORMAT_VERSION,

@@ -100,6 +100,8 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None]:
     _check_master_key()
     _check_public_url()
     _apply_persisted_llm_settings()
+    _log_provider_libraries()
+    _check_temperature()
     _settle_prompt_override()
     # Close per-base connections nobody has used for a while, so memory
     # tracks the bases in use rather than every base ever opened
@@ -233,6 +235,54 @@ def _settle_prompt_override() -> None:
             info["sha256"][:12],
             f" (OVERRIDE from {prompts.override_dir()})" if info["overridden"] else "",
         )
+
+
+def _provider_libraries() -> dict:
+    """The versions of the provider libraries this process runs on. The
+    release pins a range, not a version, and the Anthropic library
+    decides which API version every request carries — so the journal,
+    the System tab and each export say which one it was."""
+    import importlib.metadata
+
+    out = {}
+    for name in ("anthropic", "openai"):
+        try:
+            out[name] = importlib.metadata.version(name)
+        except importlib.metadata.PackageNotFoundError:
+            out[name] = "unknown"
+    return out
+
+
+def _log_provider_libraries() -> None:
+    libs = _provider_libraries()
+    logger.info("Provider libraries: anthropic %s, openai %s", libs["anthropic"], libs["openai"])
+
+
+def _check_temperature() -> bool:
+    """Log what the sampling temperature is, and say so, loudly, when
+    `ELENCHUS_TEMPERATURE` asks for one that cannot be sent: Anthropic's
+    API takes none (`llm_client.py`), so the value would be ignored
+    without a word. The server keeps running on the provider's default.
+    Called at startup and whenever the LLM settings change, since a
+    change of protocol changes the answer. Returns whether the setting
+    is in force (unset counts)."""
+    problem = opponent.temperature_problem()
+    if problem is None:
+        logger.info("Sampling temperature: %s", opponent._temperature_note())
+        return True
+    logger.error("%s", problem)
+    try:
+        alerting_mod.dispatch(
+            alerting_mod.Alert(
+                severity=alerting_mod.Severity.HIGH,
+                category="temperature.not_settable",
+                subject="The configured sampling temperature is not in force",
+                body=problem,
+            )
+        )
+    except Exception:
+        logger.exception("Could not raise the temperature.not_settable alert")
+    return False
 
 
 def _check_public_url() -> bool:
@@ -1213,6 +1263,12 @@ def admin_system(request: Request, actor: dict = Depends(auth.require_admin)):
         "server_timezone": time.tzname[0],
         "network": _network_payload(request),
         "llm": _settings_payload(),
+        "sampling": {
+            "temperature_sent": opponent.temperature,
+            "temperature_configured": opponent.configured_temperature,
+            "problem": opponent.temperature_problem(),
+        },
+        "libraries": _provider_libraries(),
         "prompts": {
             "versions": prompts.versions(),
             "override_active": prompts.override_active(),
@@ -5852,6 +5908,7 @@ def update_settings(req: SettingsUpdate, actor: dict = Depends(auth.require_admi
         base_url=req.base_url,
         protocol=req.protocol,
     )
+    _check_temperature()
     key_persisted = _persist_llm_settings(
         model=req.model,
         base_url=req.base_url,

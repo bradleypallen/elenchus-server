@@ -280,6 +280,19 @@ class TestSystemTab:
         assert net["public_url"] is None and net["mail_links_base"] == "http://testserver"
         assert public_url.ENV in net["public_url_problem"]
 
+    def test_the_page_is_told_the_sampling_and_the_libraries(self):
+        body = _admin().get("/api/admin/system").json()
+        assert set(body["sampling"]) == {"temperature_sent", "temperature_configured", "problem"}
+        assert body["sampling"]["temperature_sent"] == srv.opponent.temperature
+        assert set(body["libraries"]) == {"anthropic", "openai"}
+
+    def test_the_page_shows_the_sampling_and_the_library(self):
+        html = INDEX.read_text(encoding="utf-8")
+        start = html.index("function AdminSystemTab(")
+        tab = html[start : html.index("\nfunction ", start + 10)]
+        assert "sys.sampling.temperature_sent" in tab and "sys.sampling.problem" in tab
+        assert "sys.libraries.anthropic" in tab
+
     def test_the_page_is_told_where_the_server_listens(self, monkeypatch):
         monkeypatch.setattr(
             srv, "_LISTENING", {"host": "127.0.0.1", "port": 8080, "every_interface": False}

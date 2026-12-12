@@ -76,10 +76,24 @@ RETRYABLE = frozenset(
 )
 
 
-# Sent on every call unless the client is built with another value. The
-# providers' own default is 1.0; sending it explicitly is what lets the
-# study freeze and record it (`ELENCHUS_TEMPERATURE`).
-DEFAULT_TEMPERATURE = 1.0
+# Sampling temperature. The Anthropic API takes none: on API version
+# 2026-10-21 a request that carries `temperature`, `top_p` or `top_k` is
+# refused on every model, even at the default value, and the library
+# (2.0 and later) has no such argument. The provider's own default
+# applies — 1.0, which is also what this application sent explicitly
+# while it could, so nothing about the output changed when it stopped.
+# An OpenAI-compatible provider still takes one; it is sent only when an
+# operator configured it (`ELENCHUS_TEMPERATURE`).
+#
+# A `ChatResult.temperature` is what was *sent*: None means not sent,
+# the provider's default.
+PROVIDER_DEFAULT_TEMPERATURE = 1.0  # what "not sent" amounts to; never sent itself
+
+
+def sendable_temperature(protocol: str, configured: float | None) -> float | None:
+    """The temperature a request on `protocol` carries: the configured
+    one for an OpenAI-compatible provider, none at all for Anthropic."""
+    return configured if protocol == "openai" else None
 
 
 @dataclass
@@ -259,6 +273,8 @@ class _ProviderAdapter:
             kwargs = {"model": model, "max_tokens": max_tokens, "messages": messages}
             if system:
                 kwargs["system"] = system
+        # Anthropic: no sampling parameter, whatever the caller passed.
+        temperature = sendable_temperature(self.protocol, temperature)
         if temperature is not None:
             kwargs["temperature"] = temperature
         return kwargs
@@ -323,7 +339,7 @@ class LLMClient:
         max_attempts: int = 3,
         base_backoff_s: float = 1.0,
         max_backoff_s: float = 8.0,
-        temperature: float | None = DEFAULT_TEMPERATURE,
+        temperature: float | None = None,
     ):
         if max_attempts < 1:
             raise ValueError("max_attempts must be >= 1")
@@ -336,7 +352,8 @@ class LLMClient:
         self.max_attempts = max_attempts
         self.base_backoff_s = base_backoff_s
         self.max_backoff_s = max_backoff_s
-        self.temperature = temperature
+        # What a request will carry — and so what each result records.
+        self.temperature = sendable_temperature(protocol, temperature)
         self._adapter = _ProviderAdapter(protocol=protocol)
 
     # ── Sync entry point ─────────────────────────────────────────────

@@ -232,6 +232,14 @@ default 1.0); `integrity.json` lists a session's `requested_models` and
 `models_seen`; the export manifest's `versions` block is the "frozen as"
 table (Elenchus, pyNMMS, DuckDB, platform schema, rubric, export format).
 
+*Changed (2026-12-12, 0.25.0).* The temperature can no longer be sent to
+Anthropic: API version `2026-10-21` refuses a request that carries one on
+every model, even at the default, and the library has no such argument
+from 1.0 on. Nothing is sent, the provider's default (1.0, the value sent
+explicitly until then) applies, and `turn_log.temperature` is NULL for
+those calls — "not sent" is what is recorded. The manifest's `versions`
+block also names the provider libraries in use.
+
 ### D6 — End of session: automatic export, no later edits, cutoff (§2.4)
 
 *Manuscript.* The exported base is the dialogue state "at the moment the

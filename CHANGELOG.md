@@ -5,6 +5,40 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Changed
+
+- **No sampling temperature is sent to Anthropic any more.** Anthropic's
+  API version `2026-10-21` refuses a request that carries `temperature`,
+  `top_p` or `top_k` on every model, even at the default value, and its
+  library has no such argument from 1.0 on. The application sent
+  `temperature = 1.0` — the provider's default — on every call; it now
+  sends none, so the output is sampled exactly as before. What is recorded
+  is what was sent: `turn_log.temperature` and a probe run's temperature
+  are NULL for these calls. `ELENCHUS_TEMPERATURE` now applies to an
+  OpenAI-compatible provider only (sent only when set); on the Anthropic
+  protocol a value other than 1.0 is never used and is reported at startup
+  and after a settings change as an ERROR and the alert
+  `temperature.not_settable`.
+- **The Anthropic library moves to 2.x** (`anthropic>=2.0.0,<3`; it was
+  held below 1.0 in 0.24.0). Requests now carry API version `2026-10-21`.
+  Two things an operator may notice: the API key is sent as
+  `Authorization: Bearer` instead of `X-Api-Key` — the Claude API takes
+  either, but **a proxy or gateway behind a custom Anthropic-protocol
+  endpoint (`ELENCHUS_BASE_URL`) that reads only `X-Api-Key` must be
+  changed to read `Authorization`** — and the library's HTTP layer is
+  `httpx2`, the maintained fork of `httpx` by its original author
+  (published by Pydantic), which arrives as its dependency. The library
+  is licensed under Apache 2.0 from 2.0.0 (earlier versions: MIT). The
+  requirement stays within one major on purpose: a new major is moved to
+  deliberately, not picked up by a fresh install.
+
+### Added
+
+- **Which provider library a process runs on** is in the startup log, on
+  the System tab beside the AI model (with the sampling temperature in
+  force) and in each study export's manifest
+  (`versions.provider_libraries`).
+
 ## [0.24.0] — 2026-12-12
 
 ### Added
