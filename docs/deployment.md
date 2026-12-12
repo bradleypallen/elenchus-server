@@ -64,6 +64,8 @@ runbook):
 | `ELENCHUS_DATA` | data directory (platform DB, bases, backups, exports) |
 | `ELENCHUS_MODEL` | model (default `claude-opus-4-6`) |
 | `SESSION_COOKIE_SECURE` | `true` behind HTTPS |
+| `ELENCHUS_HOST` | `127.0.0.1` behind a reverse proxy on the same machine, so the proxy is the only way in (default: every network interface) |
+| `ELENCHUS_PUBLIC_URL` | the address people use, for links in mail — only when the proxy does not pass on the visitor's address |
 | `BCRYPT_ROUNDS` | password cost (12 in production) |
 | `ELENCHUS_SECRET_KEY` | master key to encrypt the admin-set API key at rest (so a UI-set key survives restarts) |
 | `ELENCHUS_BACKUP_KEY` | encrypts every backup archive; keep a copy off the server ([Operations Runbook §7](OPERATIONS.md)) |

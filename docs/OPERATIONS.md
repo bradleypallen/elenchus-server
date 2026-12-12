@@ -58,6 +58,14 @@ PORT=8741
 # ── Recommended in production ──
 ELENCHUS_MODEL=claude-opus-4-6
 SESSION_COOKIE_SECURE=true           # required behind HTTPS
+# Listen only on this machine, so that the reverse proxy (§5) is the
+# only way in. Without it the plain-HTTP port answers on every network
+# interface and a firewall has to cover it.
+ELENCHUS_HOST=127.0.0.1
+# The address people use. Needed only when the proxy does not pass on
+# the visitor's Host and X-Forwarded-Proto (§5): links in invitations,
+# login links and password resets then begin with this.
+# ELENCHUS_PUBLIC_URL=https://elenchus.your-institution.edu
 BCRYPT_ROUNDS=12                     # production default; never lower
 # Master key for encrypting the admin-set LLM API key at rest. Set once
 # (e.g. `openssl rand -base64 36`); lets an admin set/rotate the key from
@@ -233,6 +241,17 @@ server {
     return 301 https://$host$request_uri;
 }
 ```
+
+The `Host` and `X-Forwarded-Proto` lines also decide what the links the
+server writes into mail begin with (an invitation, a login link, a
+password reset): the server trusts them from a proxy on the same machine
+and builds the link from them. **If you do not configure the proxy
+yourself** — a web server managed by your institution — check the System
+tab's *Address* row after the first sign-in: it shows what a mailed link
+would begin with, in red when that is not the address in your browser.
+If it is wrong, set `ELENCHUS_PUBLIC_URL` (§2) and restart. A proxy on
+*another* machine must also be named in uvicorn's `FORWARDED_ALLOW_IPS`,
+and the application must then listen on an address that proxy can reach.
 
 ```bash
 sudo ln -s /etc/nginx/sites-available/elenchus /etc/nginx/sites-enabled/
@@ -417,6 +436,9 @@ Before the first participant session:
       the API key for one turn) and confirm an alert email lands.
 - [ ] Backup cron has run once and produced a readable archive.
 - [ ] TLS valid; `SESSION_COOKIE_SECURE=true`; cookies flow.
+- [ ] The System tab's *Address* row is green (a mailed link begins with
+      the address people use) and says the application answers only on
+      the server itself.
 - [ ] EEQ questionnaire wording reviewed and signed off (the eight
       items in `questionnaires.py` ship as a draft). Review packet with
       per-item construct/concern analysis + a decision sheet:

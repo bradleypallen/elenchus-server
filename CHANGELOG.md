@@ -5,6 +5,25 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Added
+
+- **`ELENCHUS_HOST` / `--host`: where the server listens.** Behind a
+  reverse proxy on the same machine, `ELENCHUS_HOST=127.0.0.1` makes the
+  proxy the only way in; until now the plain-HTTP port answered on every
+  network interface and a firewall had to cover it. The default is
+  unchanged (`0.0.0.0`).
+- **`ELENCHUS_PUBLIC_URL`: the address in mailed links** (`public_url.py`).
+  Invitations, login links and password resets begin with it when it is
+  set. Without it they begin with the address the request arrived at, as
+  before — right only when the proxy passes on the visitor's `Host` and
+  `X-Forwarded-Proto`. A value that cannot be the start of a link is
+  never used: the server logs an ERROR at startup and raises the alert
+  `public_url.invalid`.
+- **The System tab's *Address* row** shows what a mailed link would begin
+  with, in red when that is not the address the admin is reading the
+  page at, and where the application listens (`GET /api/admin/system` →
+  `network`).
+
 ## [0.23.0] — 2026-12-11
 
 ### Changed

@@ -263,6 +263,10 @@ Environment variables:
 - `ELENCHUS_PROTOCOL`: API protocol — `anthropic` or `openai` (auto-detected from base URL)
 - `ELENCHUS_DATA`: Directory for `.duckdb` files (default: `./dialectics`)
 - `PORT`: Server port (default: `8741`)
+- `ELENCHUS_HOST`: Address to listen on (default: `0.0.0.0`, every network
+  interface). Behind a reverse proxy on the same machine set `127.0.0.1`.
+- `ELENCHUS_PUBLIC_URL`: The address people reach the server at, used for
+  links in mail when the proxy does not pass on the visitor's address.
 - `SESSION_COOKIE_SECURE`: Set to `true` in production behind HTTPS so the
   auth cookie carries the `Secure` flag.
 - `BCRYPT_ROUNDS`: bcrypt cost factor for password hashing (default 12).
