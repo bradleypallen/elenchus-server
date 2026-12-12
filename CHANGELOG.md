@@ -5,6 +5,8 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.26.0] — 2026-12-12
+
 ### Changed
 
 - **DuckDB 2, and held to one major** (`duckdb>=2.0.0,<3`; the
