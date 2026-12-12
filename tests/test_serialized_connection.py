@@ -117,16 +117,24 @@ class TestTheWrapper:
 
 class TestSeveralThreadsOneConnection:
     def test_every_reader_gets_its_own_answer(self):
-        """Six readers and a writer, no pause. On a bare connection this
-        is another thread's rows or an error on DuckDB 1.x, and a refusal
-        on DuckDB 2."""
+        """Six readers and a writer, started together, a fixed number of
+        calls each. On a bare connection this is another thread's rows
+        or an error on DuckDB 1.x, and a refusal on DuckDB 2.
+
+        A number of calls, not a stretch of time: the lock is not a
+        fair one — a thread in a tight loop can keep the others waiting
+        — so how many calls each thread gets in within a second says
+        nothing about whether the answers were right. (The first version
+        of this test asked for fifty reads in a second and a half, and
+        failed one run in forty with every answer correct.)"""
         con = _con()
-        stop = time.monotonic() + 1.5
+        calls = 400
+        start = threading.Barrier(7)
         failures: list[str] = []
 
         def reader(k: int) -> int:
-            n = 0
-            while time.monotonic() < stop:
+            start.wait()
+            for n in range(calls):
                 tag = k * 1000 + n
                 try:
                     row = con.execute(
@@ -138,27 +146,25 @@ class TestSeveralThreadsOneConnection:
                 if row is None or row[1] != tag:
                     failures.append(f"reader {k} was handed {row!r}")
                     return n
-                n += 1
-            return n
+            return calls
 
         def writer(_: int) -> int:
-            n = 0
-            while time.monotonic() < stop:
+            start.wait()
+            for n in range(calls):
                 try:
                     con.execute("INSERT INTO t VALUES (?, 'w')", [10_000 + n])
                 except Exception as e:
                     failures.append(f"{type(e).__name__}: {e}")
                     return n
-                n += 1
-            return n
+            return calls
 
         with ThreadPoolExecutor(max_workers=7) as ex:
             reads = [ex.submit(reader, k) for k in range(6)]
             writes = ex.submit(writer, 0)
             done = [f.result() for f in reads], writes.result()
         assert failures == []
-        assert sum(done[0]) > 50 and done[1] > 50  # it did happen at once
-        assert con.execute("SELECT count(*) FROM t WHERE s = 'w'").fetchone() == (done[1],)
+        assert done == ([calls] * 6, calls)
+        assert con.execute("SELECT count(*) FROM t WHERE s = 'w'").fetchone() == (calls,)
 
 
 class TestEveryDialecticIsSerialized:
