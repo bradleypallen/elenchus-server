@@ -46,6 +46,7 @@ from . import (
     open_release,
     participant_page,
     prompts,
+    public_url,
     research_export,
     secretbox,
     session_clock,
@@ -97,6 +98,7 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None]:
     # Apply any admin-persisted LLM settings (model / endpoint / key),
     # overriding the env-derived config the opponent booted with.
     _check_master_key()
+    _check_public_url()
     _apply_persisted_llm_settings()
     _settle_prompt_override()
     # Close per-base connections nobody has used for a while, so memory
@@ -231,6 +233,45 @@ def _settle_prompt_override() -> None:
             info["sha256"][:12],
             f" (OVERRIDE from {prompts.override_dir()})" if info["overridden"] else "",
         )
+
+
+def _check_public_url() -> bool:
+    """Log where the links the server writes into mail will point, and
+    say so, loudly, when `ELENCHUS_PUBLIC_URL` is set to something that
+    cannot be the start of a link (`public_url.py`). The server keeps
+    running on the request's own address — but a wrong link in an
+    invitation is found by the person who cannot sign in, so the journal
+    gets an ERROR and the System tab an alert. Returns whether the
+    setting is usable (unset counts)."""
+    state = public_url.status()
+    if state["problem"] is None:
+        if state["configured"]:
+            logger.info("Links in mail begin with %s (%s)", state["configured"], public_url.ENV)
+        else:
+            logger.info(
+                "Links in mail begin with the address each request arrives at (%s is not set)",
+                public_url.ENV,
+            )
+        return True
+    logger.error(
+        "%s Links in mail use the address each request arrives at instead.", state["problem"]
+    )
+    try:
+        alerting_mod.dispatch(
+            alerting_mod.Alert(
+                severity=alerting_mod.Severity.HIGH,
+                category="public_url.invalid",
+                subject="The address for links in mail is not usable",
+                body=(
+                    f"{state['problem']} Until it is corrected on the server, links in "
+                    "invitations, login links and password resets begin with the address "
+                    "each request arrives at, which may not be the address people use."
+                ),
+            )
+        )
+    except Exception:
+        logger.exception("Could not raise the public_url.invalid alert")
+    return False
 
 
 def _check_master_key() -> bool:
@@ -760,7 +801,7 @@ def request_magic_link(req: MagicLinkRequest, request: Request):
     be a way to make the server email strangers."""
     actor = auth.magic_link_recipient(req.email)
     if actor is not None:
-        base_url = str(request.base_url).rstrip("/")
+        base_url = public_url.base_url(request)
         token = auth.issue_magic_link(actor["email"])
         try:
             from . import email_service
@@ -872,7 +913,7 @@ def forgot_password(req: ForgotPasswordRequest, request: Request):
     ):
         ip = request.client.host if request.client else None
         token = auth.issue_password_reset(actor["id"], request_ip=ip)
-        base_url = str(request.base_url).rstrip("/")
+        base_url = public_url.base_url(request)
         try:
             email_service.send_password_reset_email(token, actor["email"], base_url)
         except Exception:
@@ -939,7 +980,7 @@ def admin_create_invite(
     backend)."""
     from datetime import timedelta
 
-    base_url = str(request.base_url).rstrip("/")
+    base_url = public_url.base_url(request)
     ttl = timedelta(days=req.ttl_days) if req.ttl_days else None
     issued = invites.issue_invite_with_outcome(
         role=req.role,
@@ -1139,10 +1180,10 @@ _SERVER_STARTED_AT = datetime.now(UTC)
 
 
 @app.get("/api/admin/system")
-def admin_system(actor: dict = Depends(auth.require_admin)):
+def admin_system(request: Request, actor: dict = Depends(auth.require_admin)):
     """One read for the System tab: release and schema, LLM and email
-    configuration (never a secret), disk space, backups, and the newest
-    alerts."""
+    configuration (never a secret), where the server listens and where
+    its mailed links point, disk space, backups, and the newest alerts."""
     import shutil
 
     reg = get_registry()
@@ -1170,6 +1211,7 @@ def admin_system(actor: dict = Depends(auth.require_admin)):
         "schema_version": int(row[0]) if row and row[0] else None,
         "started_utc": _SERVER_STARTED_AT.strftime("%Y-%m-%dT%H:%M:%SZ"),
         "server_timezone": time.tzname[0],
+        "network": _network_payload(request),
         "llm": _settings_payload(),
         "prompts": {
             "versions": prompts.versions(),
@@ -1192,6 +1234,22 @@ def admin_system(actor: dict = Depends(auth.require_admin)):
         "alerts": alerts,
         "alerts_last_24h": sum(1 for a in alerts if a["at_utc"] >= day_ago),
         "phase_b_enabled": opponent.enable_phase_b,
+    }
+
+
+def _network_payload(request: Request) -> dict:
+    """Where the server listens and where the links it writes into mail
+    point, for the System tab. `mail_links_base` is what a mailed link
+    would begin with if this very request sent one — the page compares
+    it with the address in the admin's own browser, which is the address
+    that works. `listen` is None when the server was not started by
+    `elenchus serve` (a bare `uvicorn elenchus.server:app`)."""
+    state = public_url.status()
+    return {
+        "listen": dict(_LISTENING) if _LISTENING else None,
+        "public_url": state["configured"],
+        "public_url_problem": state["problem"],
+        "mail_links_base": public_url.base_url(request),
     }
 
 
@@ -1512,7 +1570,7 @@ def admin_reset_password(
     token = auth.issue_password_reset(user_id, ttl=auth.ADMIN_RESET_TTL, created_by=actor["id"])
     with reg.platform_lock:
         pdb.revoke_actor_sessions(con, user_id)  # admin reset = force logout now
-    base_url = str(request.base_url).rstrip("/")
+    base_url = public_url.base_url(request)
     emailed = email_service.active_backend() == "smtp"
     try:
         email_service.send_password_reset_email(token, target["email"], base_url)
@@ -6908,6 +6966,14 @@ def index():
 
 def _add_serve_args(parser) -> None:
     parser.add_argument("--port", "-p", type=int, default=None, help="Server port (default: 8741)")
+    parser.add_argument(
+        "--host",
+        default=None,
+        help=(
+            "Address to listen on (default: every network interface; behind a reverse "
+            "proxy use 127.0.0.1 so that only the proxy reaches the application)"
+        ),
+    )
     parser.add_argument("--api-key", default=None, help="LLM API key")
     parser.add_argument(
         "--base-url", default=None, help="LLM API base URL (e.g. https://openrouter.ai/api/v1)"
@@ -6923,6 +6989,28 @@ def _add_serve_args(parser) -> None:
 
 
 LOG_LEVEL_ENV = "ELENCHUS_LOG_LEVEL"
+
+# Where the server listens. The default — every network interface — is
+# what `elenchus` has always done, and is what a laptop on a LAN or a
+# container needs. Behind a reverse proxy on the same machine it leaves
+# the plain-HTTP port reachable by anything that can reach the machine,
+# around the proxy and its TLS; there, `ELENCHUS_HOST=127.0.0.1` (or
+# `--host`) makes the proxy the only way in.
+LISTEN_HOST_ENV = "ELENCHUS_HOST"
+DEFAULT_LISTEN_HOST = "0.0.0.0"
+_EVERY_INTERFACE = ("0.0.0.0", "::")
+
+# Set by `elenchus serve` for the System tab; None under a bare
+# `uvicorn elenchus.server:app`, whose own flags decide.
+_LISTENING: dict | None = None
+
+
+def _listen_host(flag: str | None = None) -> str:
+    """The address to listen on: `--host`, else `ELENCHUS_HOST`, else
+    every interface."""
+    return (
+        (flag or "").strip() or os.environ.get(LISTEN_HOST_ENV, "").strip() or DEFAULT_LISTEN_HOST
+    )
 
 
 def _configure_logging(command: str | None) -> None:
@@ -6971,10 +7059,24 @@ def _run_serve(args) -> None:
         protocol=args.protocol,
     )
 
+    global _LISTENING
     port = args.port or int(os.environ.get("PORT", 8741))
+    host = _listen_host(getattr(args, "host", None))
+    every_interface = host in _EVERY_INTERFACE
+    _LISTENING = {"host": host, "port": port, "every_interface": every_interface}
     logger.info("Elenchus server starting on http://localhost:%d", port)
+    if every_interface:
+        logger.info(
+            "Listening on every network interface (%s), port %d. Behind a reverse proxy, "
+            "set %s=127.0.0.1 so that only the proxy reaches the application.",
+            host,
+            port,
+            LISTEN_HOST_ENV,
+        )
+    else:
+        logger.info("Listening on %s only, port %d", host, port)
     logger.info("Data directory: %s", os.path.abspath(DATA_DIR))
-    uvicorn.run(app, host="0.0.0.0", port=port)
+    uvicorn.run(app, host=host, port=port)
 
 
 def _run_admin_create(args) -> None:

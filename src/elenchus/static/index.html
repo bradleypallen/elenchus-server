@@ -7017,6 +7017,39 @@ function AdminSystemTab({ fs }) {
                 </div>}
                 <div style={note_}>Alerts {sys.email.alert_email_to ? 'are also emailed.' : 'are not emailed — they appear below.'}</div>
               </td></tr>
+          {sys.network && (() => {
+            // Where mailed links point and where the server listens
+            // (public_url.py, ELENCHUS_HOST). The address in this
+            // browser is the one that works, so it is the yardstick.
+            const here = window.location.origin;
+            const net = sys.network;
+            const base = net.mail_links_base;
+            const wrong = !net.public_url && base !== here;
+            const local = net.listen && ['127.0.0.1', 'localhost', '::1'].includes(net.listen.host);
+            return (
+              <tr style={{ borderTop: '1px solid var(--border)' }}><td style={{ ...td, color: 'var(--text-muted)' }}>Address</td>
+                <td style={td}>
+                  {ok(!wrong && !net.public_url_problem, <>links in mail begin with <span style={{ fontFamily: 'var(--mono)' }}>{base}</span></>,
+                      <>links in mail begin with <span style={{ fontFamily: 'var(--mono)' }}>{base}</span></>)}
+                  {net.public_url_problem && <div style={{ ...note_, color: 'var(--deny)' }}>
+                    {net.public_url_problem} Fixing it needs access to the server.</div>}
+                  {wrong && <div style={{ ...note_, color: 'var(--deny)' }}>
+                    You are reading this at {here}, so a link in an invitation, login or password-reset
+                    mail would point to the wrong place. Until it is fixed, copy links from these pages
+                    instead of mailing them. Fixing it needs access to the server: the web server in
+                    front must pass on the address people use, or the address must be set there.</div>}
+                  {net.public_url && base !== here && <div style={note_}>
+                    That address is set on the server. You are reading this at {here}.</div>}
+                  {net.listen && <div style={note_}>
+                    {local
+                      ? `The application answers only on the server itself (${net.listen.host}, port ${net.listen.port}): the web server in front is the only way in.`
+                      : net.listen.every_interface
+                        ? `The application answers on every network connection of its machine (port ${net.listen.port}). With a web server in front, that port should be closed to the outside, or the application set to answer only on the server itself. Both need access to the server.`
+                        : `The application answers on ${net.listen.host}, port ${net.listen.port}.`}
+                  </div>}
+                </td></tr>
+            );
+          })()}
           <tr style={{ borderTop: '1px solid var(--border)' }}><td style={{ ...td, color: 'var(--text-muted)' }}>Disk</td>
               <td style={td}>{ok(sys.disk.free_bytes > 2e9, `${gb(sys.disk.free_bytes)} free`, `only ${gb(sys.disk.free_bytes)} free`)} of {gb(sys.disk.total_bytes)}</td></tr>
           <tr style={{ borderTop: '1px solid var(--border)' }}><td style={{ ...td, color: 'var(--text-muted)' }}>Server clock</td>

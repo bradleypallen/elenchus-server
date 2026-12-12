@@ -22,21 +22,33 @@ participants) with a public hostname and TLS.
 ## 1. Install
 
 ```bash
-# As a dedicated unprivileged user, e.g. `elenchus`.
-sudo useradd --system --create-home --shell /usr/sbin/nologin elenchus
-sudo -u elenchus -H bash
-cd ~
-python3 -m venv venv
-./venv/bin/pip install --upgrade pip
-./venv/bin/pip install elenchus    # or: pip install -e . from a checkout
+# As a dedicated unprivileged user, e.g. `elenchus`, living under /opt.
+sudo useradd --system --create-home --home-dir /opt/elenchus --shell /usr/sbin/nologin elenchus
+sudo -u elenchus python3 -m venv /opt/elenchus/venv     # Python 3.11 or newer
+sudo -u elenchus env HOME=/opt/elenchus /opt/elenchus/venv/bin/pip install --upgrade pip
+sudo -u elenchus env HOME=/opt/elenchus /opt/elenchus/venv/bin/pip install elenchus
 ```
+
+**Install the versions you tested.** `pip install elenchus` takes the
+newest version of every library the project allows, which on a new machine
+is not what an older machine runs. For a study, write down what the tested
+machine has (`pip freeze`) and install with it as a constraints file
+(`pip install -c constraints.txt elenchus==X.Y.Z`), so that the new
+machine runs the same libraries.
+
+**Not under `/home`.** The unit in §4 runs with `ProtectHome=true`, which
+hides `/home` from the service, so a program installed there cannot be
+started (`status=203/EXEC`); with SELinux enforcing (RHEL, Alma, Rocky)
+systemd may not run a program from a home directory at all. `/opt` works
+on both. On those systems the default `python3` is too old: install
+`python3.12` and make the environment with it.
 
 The data directory (`$ELENCHUS_DATA`, default `./dialectics`) holds
 everything stateful: `platform.duckdb`, `bases/{actor_id}/*.duckdb`,
 `backups/`, and `exports/`. Put it on persistent, backed-up storage.
 
 ```bash
-sudo -u elenchus mkdir -p /var/lib/elenchus
+sudo install -d -o elenchus -g elenchus -m 750 /var/lib/elenchus
 ```
 
 ## 2. Environment
@@ -58,6 +70,14 @@ PORT=8741
 # ── Recommended in production ──
 ELENCHUS_MODEL=claude-opus-4-6
 SESSION_COOKIE_SECURE=true           # required behind HTTPS
+# Listen only on this machine, so that the reverse proxy (§5) is the
+# only way in. Without it the plain-HTTP port answers on every network
+# interface and a firewall has to cover it.
+ELENCHUS_HOST=127.0.0.1
+# The address people use. Needed only when the proxy does not pass on
+# the visitor's Host and X-Forwarded-Proto (§5): links in invitations,
+# login links and password resets then begin with this.
+# ELENCHUS_PUBLIC_URL=https://elenchus.your-institution.edu
 BCRYPT_ROUNDS=12                     # production default; never lower
 # Master key for encrypting the admin-set LLM API key at rest. Set once
 # (e.g. `openssl rand -base64 36`); lets an admin set/rotate the key from
@@ -137,7 +157,7 @@ One-time, before first launch:
 
 ```bash
 sudo -u elenchus env $(grep -v '^#' /etc/elenchus/elenchus.env | xargs) \
-  /home/elenchus/venv/bin/elenchus admin create \
+  /opt/elenchus/venv/bin/elenchus admin create \
   --email admin@local --name "Study Admin"
 ```
 
@@ -167,7 +187,7 @@ EnvironmentFile=/etc/elenchus/elenchus.env
 # zone; the capture log's `at_utc` fields are always UTC; and the study
 # export records this setting as `server_timezone`.)
 Environment=TZ=UTC
-ExecStart=/home/elenchus/venv/bin/elenchus
+ExecStart=/opt/elenchus/venv/bin/elenchus
 Restart=on-failure
 RestartSec=5
 
@@ -184,6 +204,15 @@ LimitNOFILE=4096
 NoNewPrivileges=true
 ProtectSystem=strict
 ProtectHome=true
+# Everything else is read-only to the service. If backups are copied off
+# the machine (§7), add that directory here too — without it every copy
+# fails and the System tab shows `backup.copy_failed` — and put a `-` in
+# front of it: a directory named plainly must exist when the service
+# starts, so storage that is not attached at that moment would keep the
+# whole application from starting (`status=226/NAMESPACE`). With the `-`
+# the application starts, backs up locally, and copies what is missing
+# as soon as the storage is back:
+#   ReadWritePaths=/var/lib/elenchus -/mnt/backup-share/elenchus
 ReadWritePaths=/var/lib/elenchus
 PrivateTmp=true
 
@@ -233,6 +262,17 @@ server {
     return 301 https://$host$request_uri;
 }
 ```
+
+The `Host` and `X-Forwarded-Proto` lines also decide what the links the
+server writes into mail begin with (an invitation, a login link, a
+password reset): the server trusts them from a proxy on the same machine
+and builds the link from them. **If you do not configure the proxy
+yourself** — a web server managed by your institution — check the System
+tab's *Address* row after the first sign-in: it shows what a mailed link
+would begin with, in red when that is not the address in your browser.
+If it is wrong, set `ELENCHUS_PUBLIC_URL` (§2) and restart. A proxy on
+*another* machine must also be named in uvicorn's `FORWARDED_ALLOW_IPS`,
+and the application must then listen on an address that proxy can reach.
 
 ```bash
 sudo ln -s /etc/nginx/sites-available/elenchus /etc/nginx/sites-enabled/
@@ -305,6 +345,12 @@ Three rules are built in:
   the "copy" is on the same filesystem as the data.
 - **The newest archive in each place is never deleted**, so a schedule
   that has stopped can't remove the last backup.
+
+The service has to be allowed to write to the copy directory: it must be
+owned by (or writable for) the service user, and with the unit of §4 it
+must be named in `ReadWritePaths` — with a `-` in front, as the unit's
+comment explains — because that unit makes the rest of the file system
+read-only to the service.
 
 **The key.** `ELENCHUS_BACKUP_KEY` is a different secret from
 `ELENCHUS_SECRET_KEY`. Keep a copy of it somewhere that is not the server
@@ -394,7 +440,9 @@ sudo mkdir -p /var/log/elenchus && sudo chown elenchus:elenchus /var/log/elenchu
 
 Before the first participant session:
 
-- [ ] `elenchus sim` (scripted) passes — the full study flow runs green
+- [ ] `elenchus sim` (scripted) passes, run as the service user with the
+      service's own settings (it works in a temporary directory of its
+      own and leaves the live data alone) — the full study flow runs green
       end-to-end through every role, **including the access/auth probe
       phase** (tenant isolation, privilege gating, single-use tokens,
       session revocation, judge-view blinding). Then `elenchus sim
@@ -417,6 +465,9 @@ Before the first participant session:
       the API key for one turn) and confirm an alert email lands.
 - [ ] Backup cron has run once and produced a readable archive.
 - [ ] TLS valid; `SESSION_COOKIE_SECURE=true`; cookies flow.
+- [ ] The System tab's *Address* row is green (a mailed link begins with
+      the address people use) and says the application answers only on
+      the server itself.
 - [ ] EEQ questionnaire wording reviewed and signed off (the eight
       items in `questionnaires.py` ship as a draft). Review packet with
       per-item construct/concern analysis + a decision sheet:

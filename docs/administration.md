@@ -418,7 +418,10 @@ to the server (`GET /api/admin/system`):
   server started; whether an **AI key** is set (and whether it will
   survive a restart); whether the server is **set up to send email and
   whether its last message was accepted** (with the reason, in plain
-  words, when it wasn't); free disk;
+  words, when it wasn't); the **address** a link in mail would begin
+  with — red when it is not the address you are reading the page at,
+  because an invitation sent then points to the wrong place — and where
+  the application listens; free disk;
   and whether the **server clock** is UTC. Anything wrong is red, and says
   whether you can fix it from the dashboard or it needs server access.
 - **Alerts** — the newest alerts the platform has raised, with their
@@ -556,6 +559,8 @@ an admin sees alerts with no log access and no mail set up. Set
 | `ALERT_DEDUP_MINUTES` | dedup window per severity+category | `5` |
 | `ELENCHUS_DAILY_SPEND_ALERT_USD` | a day's LLM spend that triggers an alert; `0` = off. The Costs tab's setting overrides it | `25` |
 | `ELENCHUS_TEMPERATURE` | the sampling temperature sent on every AI call and recorded with it; the study freezes this | `1.0` |
+| `ELENCHUS_HOST` | the address the server listens on; behind a reverse proxy on the same machine use `127.0.0.1`, so that the proxy is the only way in | `0.0.0.0` (every network interface) |
+| `ELENCHUS_PUBLIC_URL` | the address people use (`https://…`): the start of every link the server writes into mail. Needed when the proxy does not pass on the visitor's address | the address the request arrived at |
 | `ELENCHUS_LOG_LEVEL` | how much the server writes to its log: `INFO` records every LLM call, every alert, every change to the ledger and to study settings; `WARNING` only problems | `INFO` |
 | `ELENCHUS_MAX_OPEN_BASES` | how many dialectics' database files the server keeps open at once; each costs ~10 MB of memory, and one nobody is using is closed to make room (never one with a turn in progress) | `32` |
 | `ELENCHUS_BASE_IDLE_SECONDS` | how long an unused dialectic stays open before it is closed; it reopens on its next use | `900` |
@@ -620,7 +625,7 @@ All routes require `require_admin` unless marked *(researcher)*.
 | `GET /api/admin/usage?days=N` | Older cost/usage rollup (same read-time pricing) |
 | `GET /api/admin/integrity` · `/{base_id}` | Per-base integrity summary / detail |
 | `GET /api/admin/audit` | Platform ↔ filesystem drift |
-| `GET /api/admin/system` | System tab: release, AI/email configuration (no secrets), disk, backups, recent alerts |
+| `GET /api/admin/system` | System tab: release, AI/email configuration (no secrets), the address in mailed links and where the server listens, disk, backups, recent alerts |
 | `GET /api/admin/audit-log?group=&limit=&before_id=` | The audit log: sign-ins, exports, views of the key, uploads (`group` = `logins` / `exports` / `key_views` / `uploads`) |
 | `POST /api/admin/backup` · `GET` | Run a backup / list archives |
 | `PUT`/`GET /api/admin/study/{study_id}/config` *(researcher)* | Set up / read a study (topics, session gap, task length) |

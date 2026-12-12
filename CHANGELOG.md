@@ -5,6 +5,48 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Added
+
+- **`ELENCHUS_HOST` / `--host`: where the server listens.** Behind a
+  reverse proxy on the same machine, `ELENCHUS_HOST=127.0.0.1` makes the
+  proxy the only way in; until now the plain-HTTP port answered on every
+  network interface and a firewall had to cover it. The default is
+  unchanged (`0.0.0.0`).
+- **`ELENCHUS_PUBLIC_URL`: the address in mailed links** (`public_url.py`).
+  Invitations, login links and password resets begin with it when it is
+  set. Without it they begin with the address the request arrived at, as
+  before — right only when the proxy passes on the visitor's `Host` and
+  `X-Forwarded-Proto`. A value that cannot be the start of a link is
+  never used: the server logs an ERROR at startup and raises the alert
+  `public_url.invalid`.
+- **The System tab's *Address* row** shows what a mailed link would begin
+  with, in red when that is not the address the admin is reading the
+  page at, and where the application listens (`GET /api/admin/system` →
+  `network`).
+
+### Fixed
+
+- **A fresh install could not get a reply from the model.** The Anthropic
+  library was allowed at any version from 0.40 up, and from 1.0 on its
+  `messages.create` takes no `temperature` — which the application sends
+  on every call — so an installation made today, taking the newest
+  library, failed every call with *unexpected keyword argument
+  'temperature'*. An existing installation that was never upgraded was
+  not affected. The library is now kept below 1.0, and a test
+  (`tests/test_sdk_compat.py`) holds the installed provider libraries to
+  what the application sends; no other test could see it, because every
+  other test puts a stand-in in the library's place.
+- **`elenchus sim` on an instance set up for production.** With
+  `SESSION_COOKIE_SECURE=true` the simulation's clients, which spoke plain
+  http, were signed out again by their next request, and the run failed
+  with a wall of 401s. They now speak https.
+- **The Operations Runbook's installation could not start.** It put the
+  program under `/home` and then ran it from a unit with
+  `ProtectHome=true`, which hides `/home` from the service; it now uses
+  `/opt/elenchus`, as the proof-of-concept recipe always did. The unit
+  also says that a directory backups are copied to must be named in
+  `ReadWritePaths`, or every copy fails.
+
 ## [0.23.0] — 2026-12-11
 
 ### Changed
