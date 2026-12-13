@@ -39,10 +39,23 @@ fits `max_total_wait_s`, and a `ChatResult` says what happened:
 `attempts` is the number of requests made, `waited_ms` the time spent
 between them, `retry_after_s` what the provider last asked for.
 
-What is *not* bounded here is one request: no timeout is passed to the
-libraries, so theirs applies — ten minutes — and a provider that
-accepts a request and never answers holds the caller that long, once
-per attempt.
+**And a call has an end.** One request to the provider is given
+`request_timeout_s` (60 s; the libraries' own limit is ten minutes), and
+the whole call — every request and every wait — `max_call_s` (90 s):
+each request gets what is left of the call or its own limit, whichever
+is less, and no further request is begun with less than
+`MIN_ATTEMPT_S` left. The numbers come from what this model has taken
+in use (the longest of 102 calls: 21 s; the longest reply the
+application asks for, at the slowest speed seen: 55 s) and from the
+reverse proxy, which stops waiting at 120 s while the request runs on —
+the application must have answered first. Both are settings
+(`ELENCHUS_LLM_REQUEST_SECONDS`, `ELENCHUS_LLM_CALL_SECONDS`), because
+the proxy's patience is the deployment's.
+
+On the async path the limit on a request is a wall-clock one
+(`asyncio.wait_for` behind the library's own timeout). On the sync path
+it is the library's: the provider may not be silent for that long, which
+for a reply that arrives whole is the same thing.
 """
 
 from __future__ import annotations
@@ -58,6 +71,49 @@ from enum import StrEnum
 from typing import Any
 
 logger = logging.getLogger(__name__)
+
+
+# ── How long a call may take ─────────────────────────────────────────
+
+REQUEST_SECONDS = 60.0  # one request to the provider
+CALL_SECONDS = 90.0  # a whole call: every request and every wait between them
+REQUEST_SECONDS_ENV = "ELENCHUS_LLM_REQUEST_SECONDS"
+CALL_SECONDS_ENV = "ELENCHUS_LLM_CALL_SECONDS"
+# A request is not begun with less than this left of the call.
+MIN_ATTEMPT_S = 5.0
+# How far behind the library's own timeout the async wall clock stands.
+_ASYNC_GRACE_S = 1.0
+
+
+def configured_limits(environ=None) -> dict:
+    """The two limits as configured: `request_seconds`, `call_seconds`,
+    and `problems` — a sentence for each variable that is set to
+    something that is not a positive number (it is not used; the default
+    is). A request limit above the call's is no problem: the call's is
+    the one that bites."""
+    import os
+
+    env = os.environ if environ is None else environ
+    out: dict = {"problems": []}
+    for key, name, default in (
+        ("request_seconds", REQUEST_SECONDS_ENV, REQUEST_SECONDS),
+        ("call_seconds", CALL_SECONDS_ENV, CALL_SECONDS),
+    ):
+        raw = (env.get(name) or "").strip()
+        value = default
+        if raw:
+            try:
+                value = float(raw)
+            except ValueError:
+                value = float("nan")
+            if not math.isfinite(value) or value <= 0:
+                out["problems"].append(
+                    f"{name} is set to {raw!r}, which is not a number of seconds above zero: "
+                    f"it is not used, and the limit stays {default:.0f} seconds."
+                )
+                value = default
+        out[key] = value
+    return out
 
 
 # ── Result shape ─────────────────────────────────────────────────────
@@ -414,9 +470,14 @@ class LLMClient:
       the result says how long the provider asked for. So does a reply
       that carries `x-should-retry: false`.
 
-    With no `Retry-After` that is 7 s of waiting; never more than 30 s.
-    The time the requests themselves take is on top of it, and nothing
-    here bounds that (see the module docstring).
+    * One request is given `request_timeout_s` (60 s) or what is left
+      of the call, whichever is less; the whole call `max_call_s` (90 s),
+      and no request is begun with less than `MIN_ATTEMPT_S` of it left.
+      `chat(..., max_call_s=…)` gives one call a shorter end (the
+      rolling summary's is 20 s).
+
+    With no `Retry-After` that is 7 s of waiting; never more than 30 s;
+    and the caller hears within `max_call_s` whatever the provider does.
     """
 
     def __init__(
@@ -430,6 +491,8 @@ class LLMClient:
         base_backoff_s: float = 1.0,
         max_backoff_s: float = 8.0,
         max_total_wait_s: float = 30.0,
+        request_timeout_s: float = REQUEST_SECONDS,
+        max_call_s: float = CALL_SECONDS,
         temperature: float | None = None,
     ):
         if max_attempts < 1:
@@ -438,6 +501,8 @@ class LLMClient:
             raise ValueError("base_backoff_s must be >= 0")
         if max_total_wait_s < 0:
             raise ValueError("max_total_wait_s must be >= 0")
+        if request_timeout_s <= 0 or max_call_s <= 0:
+            raise ValueError("request_timeout_s and max_call_s must be > 0")
         self.protocol = protocol
         self.model = model
         self.sync_client = sync_client
@@ -446,6 +511,9 @@ class LLMClient:
         self.base_backoff_s = base_backoff_s
         self.max_backoff_s = max_backoff_s
         self.max_total_wait_s = max_total_wait_s
+        self.request_timeout_s = request_timeout_s
+        self.max_call_s = max_call_s
+        self.min_attempt_s = MIN_ATTEMPT_S
         # What a request will carry — and so what each result records.
         self.temperature = sendable_temperature(protocol, temperature)
         self._adapter = _ProviderAdapter(protocol=protocol)
@@ -459,9 +527,11 @@ class LLMClient:
         system: str | None = None,
         max_tokens: int = 2000,
         model: str | None = None,
+        max_call_s: float | None = None,
     ) -> ChatResult:
         """Synchronous chat call. Retries internally on retryable
-        categories. Always returns a `ChatResult` — never raises."""
+        categories. Always returns a `ChatResult` — never raises.
+        `max_call_s` gives this call an earlier end than the client's."""
         if self.sync_client is None:
             return ChatResult(
                 category=ChatCategory.BAD_REQUEST,
@@ -478,12 +548,12 @@ class LLMClient:
             max_tokens=max_tokens,
             temperature=self.temperature,
         )
-        call = _Call(model=use_model, max_tokens=max_tokens)
+        call = _Call(model=use_model, max_tokens=max_tokens, limit_s=self._limit_for(max_call_s))
 
         for attempt in range(1, self.max_attempts + 1):
             call.attempts = attempt
             try:
-                response = self._sync_send(kwargs)
+                response = self._sync_send(kwargs, self._request_timeout(call))
                 return self._succeeded(call, response)
             except Exception as exc:  # noqa: BLE001 — we classify it
                 wait = self._after_failure(call, exc)
@@ -503,6 +573,7 @@ class LLMClient:
         system: str | None = None,
         max_tokens: int = 2000,
         model: str | None = None,
+        max_call_s: float | None = None,
     ) -> ChatResult:
         """Async chat call — same contract as `chat()`, but awaitable
         and uses `asyncio.sleep` for backoff so the event loop stays
@@ -523,12 +594,12 @@ class LLMClient:
             max_tokens=max_tokens,
             temperature=self.temperature,
         )
-        call = _Call(model=use_model, max_tokens=max_tokens)
+        call = _Call(model=use_model, max_tokens=max_tokens, limit_s=self._limit_for(max_call_s))
 
         for attempt in range(1, self.max_attempts + 1):
             call.attempts = attempt
             try:
-                response = await self._async_send(kwargs)
+                response = await self._async_send(kwargs, self._request_timeout(call))
                 return self._succeeded(call, response)
             except Exception as exc:  # noqa: BLE001 — we classify it
                 wait = self._after_failure(call, exc)
@@ -541,15 +612,32 @@ class LLMClient:
 
     # ── Internals ────────────────────────────────────────────────────
 
-    def _sync_send(self, kwargs: dict):
-        if self.protocol == "openai":
-            return self.sync_client.chat.completions.create(**kwargs)
-        return self.sync_client.messages.create(**kwargs)
+    def _limit_for(self, max_call_s: float | None) -> float:
+        """The end of one call: the client's, or an earlier one asked for."""
+        if max_call_s is None or max_call_s <= 0:
+            return self.max_call_s
+        return min(self.max_call_s, max_call_s)
 
-    async def _async_send(self, kwargs: dict):
+    def _request_timeout(self, call: _Call) -> float:
+        """What the next request is given: its own limit, or what is
+        left of the call when that is less."""
+        left = call.limit_s - (time.monotonic() - call.started)
+        return max(0.001, min(self.request_timeout_s, left))
+
+    def _sync_send(self, kwargs: dict, timeout: float):
         if self.protocol == "openai":
-            return await self.async_client.chat.completions.create(**kwargs)
-        return await self.async_client.messages.create(**kwargs)
+            return self.sync_client.chat.completions.create(**kwargs, timeout=timeout)
+        return self.sync_client.messages.create(**kwargs, timeout=timeout)
+
+    async def _async_send(self, kwargs: dict, timeout: float):
+        """The library is given the limit, and the wall clock stands a
+        second behind it: a reply that trickles in keeps a read timeout
+        from ever firing, and this ends it all the same."""
+        if self.protocol == "openai":
+            sending = self.async_client.chat.completions.create(**kwargs, timeout=timeout)
+        else:
+            sending = self.async_client.messages.create(**kwargs, timeout=timeout)
+        return await asyncio.wait_for(sending, timeout + _ASYNC_GRACE_S)
 
     def _backoff_for(self, attempt: int) -> float:
         """Exponential backoff capped at `max_backoff_s`. attempt is
@@ -616,6 +704,12 @@ class LLMClient:
                     f"not retried: a call waits at most {self.max_total_wait_s:.0f} s in all"
                 )
             return None
+        used = time.monotonic() - call.started
+        if call.limit_s - used - wait < self.min_attempt_s:
+            call.stopped = (
+                f"not retried: {used:.0f} s of the {call.limit_s:.0f} s a call may take were used"
+            )
+            return None
         logger.warning(
             "LLM call failed (%s); request %d of at most %d, next in %.1fs%s: %s",
             call.category.value,
@@ -665,7 +759,8 @@ class _Call:
 
     model: str
     max_tokens: int
-    started: float = field(default_factory=time.monotonic)
+    limit_s: float = CALL_SECONDS
+    started: float = field(default_factory=lambda: time.monotonic())
     attempts: int = 0
     waited_s: float = 0.0
     category: ChatCategory = ChatCategory.UNKNOWN

@@ -68,9 +68,9 @@ from .db import get_registry, init_registry
 from .db import platform as pdb
 from .db.registry import SWEEP_INTERVAL_SECONDS
 from .dialectical_state import DialecticalState
-from .llm_client import ChatCategory
+from .llm_client import ChatCategory, configured_limits
 from .material_base import QuerySyntaxError
-from .opponent import DEFAULT_MODEL, LLMCallError, Opponent
+from .opponent import DEFAULT_MODEL, SUMMARY_CALL_SECONDS, LLMCallError, Opponent
 from .pdf_report import generate_pdf_report
 from .turn_log import EventContext
 
@@ -104,6 +104,7 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None]:
     _check_duckdb()
     _check_reply_decoding()
     _check_temperature()
+    _check_llm_limits()
     _settle_prompt_override()
     # Close per-base connections nobody has used for a while, so memory
     # tracks the bases in use rather than every base ever opened
@@ -414,6 +415,54 @@ def _check_temperature() -> bool:
         )
     except Exception:
         logger.exception("Could not raise the temperature.not_settable alert")
+    return False
+
+
+def _llm_limits() -> dict:
+    """How long a model call may take here: the limits the client was
+    built with, the rolling summary's own, and what is wrong with the
+    two settings if anything is."""
+    client = getattr(opponent, "_llm_client", None)
+    configured = configured_limits()
+    call_seconds = getattr(client, "max_call_s", configured["call_seconds"])
+    return {
+        "request_seconds": getattr(client, "request_timeout_s", configured["request_seconds"]),
+        "call_seconds": call_seconds,
+        "summary_seconds": min(SUMMARY_CALL_SECONDS, call_seconds),
+        "problems": configured["problems"],
+    }
+
+
+def _check_llm_limits() -> bool:
+    """Log how long a model call may take, and say so, loudly, when
+    `ELENCHUS_LLM_REQUEST_SECONDS` or `ELENCHUS_LLM_CALL_SECONDS` is set
+    to something that is not a number of seconds: the value is not used
+    and the default is, which may be longer than the reverse proxy waits
+    — the very thing the setting was for. Returns whether both settings
+    are usable (unset counts)."""
+    limits = _llm_limits()
+    logger.info(
+        "Model calls: one request at most %.0f s, a whole call (retries and waits "
+        "included) at most %.0f s, a rolling summary at most %.0f s",
+        limits["request_seconds"],
+        limits["call_seconds"],
+        limits["summary_seconds"],
+    )
+    if not limits["problems"]:
+        return True
+    for problem in limits["problems"]:
+        logger.error("%s", problem)
+    try:
+        alerting_mod.dispatch(
+            alerting_mod.Alert(
+                severity=alerting_mod.Severity.HIGH,
+                category="llm_limits.invalid",
+                subject="A limit on model calls is set to something that is not a number",
+                body=" ".join(limits["problems"]),
+            )
+        )
+    except Exception:
+        logger.exception("Could not raise the llm_limits.invalid alert")
     return False
 
 
@@ -1424,6 +1473,7 @@ def admin_system(request: Request, actor: dict = Depends(auth.require_admin)):
             "problem": opponent.temperature_problem(),
         },
         "libraries": _provider_libraries(),
+        "llm_limits": _llm_limits(),
         "duckdb": {"version": _duckdb_version(), "problem": _duckdb_problem()},
         "prompts": {
             "versions": prompts.versions(),
@@ -5742,7 +5792,7 @@ _POSITUM_REQUIRED = {
 
 
 @app.post("/api/study/session/positum")
-async def study_positum(actor: dict = Depends(auth.current_actor)):
+async def study_positum(background: BackgroundTasks, actor: dict = Depends(auth.current_actor)):
     """Begin the dialogue from the draft as saved: the participant's
     first draft is the positum (design-notes/text-as-positum.md). The
     latest saved text must meet the minimum; it is stored as a `positum`
@@ -5797,6 +5847,7 @@ async def study_positum(actor: dict = Depends(auth.current_actor)):
             previous_draft=None,
             positum=True,
             draft_snapshot_id=snapshot["id"],
+            background=background,
         )
     return {**result, "session": _study_session_payload(session)}
 
@@ -6207,6 +6258,7 @@ def get_dialectic(name: str, actor: dict = Depends(auth.current_actor)):
 async def send_message(
     name: str,
     req: MessageRequest,
+    background: BackgroundTasks,
     actor: dict = Depends(auth.current_actor),
 ):
     """
@@ -6239,7 +6291,61 @@ async def send_message(
     # pinned handle is never closed by the registry's sweep.
     with get_registry().hold(name) as handle:
         draft_kwargs = _draft_for_turn(handle, name, actor)
-        return await _send_message_held(handle, name, req, actor, is_baseline, **draft_kwargs)
+        return await _send_message_held(
+            handle, name, req, actor, is_baseline, background=background, **draft_kwargs
+        )
+
+
+def _record_takes_no_more(name: str) -> bool:
+    """Whether `name` is a study record whose session has left the state
+    that uses it, or whose task time is up: the archived base is the
+    state at submission and nothing is added to it afterwards. (A pause
+    is not that — the session is still on the base.)"""
+    session = _study_session_for_base(get_registry().platform_con(), name)
+    if session is None:
+        return False
+    open_state = "tutorial" if name.startswith("practice-") else "active"
+    return session["state"] != open_state or (open_state == "active" and _time_is_up(session))
+
+
+async def _rolling_summary(name: str, actor: dict) -> None:
+    """Make a dialectic's rolling summary and store it — after the turn
+    that made it due has been answered. Until 0.27.0 the summary was made
+    inside that turn, on the event loop, under the base's lock, with the
+    blocking client: the tenth turn waited for it, and so did every other
+    request to the server (a 4-second summary made an unrelated health
+    check take 3.95 s).
+
+    The model is asked without the lock (the base is pinned, so it stays
+    open); the summary is stored under it, and only if the base still
+    takes changes — a study record that was submitted in the meantime is
+    left as it was. It never raises: a dialectic goes on without a
+    summary, as it always could."""
+    try:
+        with get_registry().hold(name) as handle:
+            started = time.monotonic()
+            summary = await opponent.async_summary(
+                handle.state, actor_id=actor.get("id"), base_id=name
+            )
+            if not summary:
+                return
+            async with handle.lock:
+                if _record_takes_no_more(name):
+                    logger.info(
+                        "Rolling summary for %r not stored: the record was closed meanwhile", name
+                    )
+                    return
+                handle.state.set_summary(summary)
+            logger.info(
+                "Rolling summary stored for %r: %d characters, %d ms after the turn",
+                name,
+                len(summary),
+                int((time.monotonic() - started) * 1000),
+            )
+    except FileNotFoundError:
+        logger.info("Rolling summary for %r not made: the dialectic was deleted meanwhile", name)
+    except Exception:
+        logger.exception("Rolling summary for %r failed (the dialectic goes on without it)", name)
 
 
 def _draft_for_turn(handle, name: str, actor: dict) -> dict:
@@ -6278,6 +6384,7 @@ async def _send_message_held(
     previous_draft: str | None = None,
     positum: bool = False,
     draft_snapshot_id: int | None = None,
+    background: BackgroundTasks | None = None,
 ) -> dict:
     draft_kwargs = {
         "draft": draft,
@@ -6305,6 +6412,10 @@ async def _send_message_held(
                 base_id=name,
                 **draft_kwargs,
             )
+            # The rolling summary, every tenth turn: after the reply has
+            # gone out, not inside the turn.
+            if background is not None and opponent.summary_due(handle.state):
+                background.add_task(_rolling_summary, name, dict(actor))
         return {
             "response": result.get("response", ""),
             "speech_acts": result.get("speech_acts", []),
@@ -7017,9 +7128,12 @@ def get_session_route(session_id: int, actor: dict = Depends(auth.current_actor)
 
 @app.post("/api/sessions/{session_id}/message")
 async def session_message_route(
-    session_id: int, req: MessageRequest, actor: dict = Depends(auth.current_actor)
+    session_id: int,
+    req: MessageRequest,
+    background: BackgroundTasks,
+    actor: dict = Depends(auth.current_actor),
 ):
-    return await send_message(_resolve_session_base(session_id, actor), req, actor)
+    return await send_message(_resolve_session_base(session_id, actor), req, background, actor)
 
 
 @app.post("/api/sessions/{session_id}/tensions/{tid}")

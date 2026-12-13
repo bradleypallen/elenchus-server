@@ -6986,6 +6986,13 @@ function AdminSystemTab({ fs }) {
                 </div>}
                 {sys.sampling && sys.sampling.problem && <div style={{ ...note_, color: 'var(--deny)' }}>
                   {sys.sampling.problem} Fixing it needs access to the server.</div>}
+                {sys.llm_limits && <div style={note_}>
+                  A request to the model is given up after {Math.round(sys.llm_limits.request_seconds)} seconds;
+                  a whole call, with its retries, after {Math.round(sys.llm_limits.call_seconds)}.
+                  The person then sees a message and can send again.</div>}
+                {sys.llm_limits && sys.llm_limits.problems.map((problem, i) => (
+                  <div key={i} style={{ ...note_, color: 'var(--deny)' }}>
+                    {problem} Fixing it needs access to the server.</div>))}
               </td></tr>
           {sys.prompts && (
             <tr style={{ borderTop: '1px solid var(--border)' }}><td style={{ ...td, color: 'var(--text-muted)' }}>Prompts</td>

@@ -21,6 +21,7 @@ from .llm_client import (
     PROVIDER_DEFAULT_TEMPERATURE,
     ChatResult,
     LLMClient,
+    configured_limits,
     sendable_temperature,
 )
 from .turn_log import EventContext
@@ -122,6 +123,20 @@ def _make_usage_recorder(
                 logger.exception("alert dispatch failed; continuing")
 
     return _record
+
+
+# The rolling summary: when it is made, and how long its call may take.
+# Its two real runs took 5 s; its longest reply (500 tokens) at the
+# slowest speed seen is 14 s.
+SUMMARY_EVERY_MESSAGES = 20
+SUMMARY_CALL_SECONDS = 20.0
+
+
+def _earlier_end(max_call_s: float | None) -> dict:
+    """The keyword for a call that must end sooner than the client's
+    own limit — passed only when asked for, so a stand-in for the client
+    that predates it is not handed an argument it does not know."""
+    return {} if max_call_s is None else {"max_call_s": max_call_s}
 
 
 class LLMCallError(RuntimeError):
@@ -429,12 +444,15 @@ class Opponent:
         """Build the LLMClient wrapper that owns classification +
         retry. Re-created on every reconfigure since the model name
         and underlying SDK clients can change."""
+        limits = configured_limits()
         return LLMClient(
             protocol=self.protocol,
             model=self.model,
             sync_client=self.client,
             async_client=self.async_client,
             temperature=self.configured_temperature,
+            request_timeout_s=limits["request_seconds"],
+            max_call_s=limits["call_seconds"],
         )
 
     def _chat(
@@ -443,6 +461,7 @@ class Opponent:
         system: str | None = None,
         max_tokens: int = 2000,
         on_result: "Callable[[ChatResult], None] | None" = None,
+        max_call_s: float | None = None,
     ) -> str:
         """Sync chat call. Delegates to the LLMClient for
         classification + retry; on failure surfaces an exception so
@@ -456,7 +475,9 @@ class Opponent:
         spent. Errors raised inside the callback are caught and
         logged — usage recording should never break the user-facing
         path."""
-        result = self._llm_client.chat(messages, system=system, max_tokens=max_tokens)
+        result = self._llm_client.chat(
+            messages, system=system, max_tokens=max_tokens, **_earlier_end(max_call_s)
+        )
         if on_result is not None:
             try:
                 on_result(result)
@@ -472,13 +493,16 @@ class Opponent:
         system: str | None = None,
         max_tokens: int = 2000,
         on_result: "Callable[[ChatResult], None] | None" = None,
+        max_call_s: float | None = None,
     ) -> str:
         """Async chat call. See `_chat` for the result-vs-exception
         contract and the `on_result` semantics. Async callers in
         particular benefit because the LLMClient uses `asyncio.sleep`
         for retry backoff, so the event loop stays responsive while
         we wait out a rate-limit."""
-        result = await self._llm_client.achat(messages, system=system, max_tokens=max_tokens)
+        result = await self._llm_client.achat(
+            messages, system=system, max_tokens=max_tokens, **_earlier_end(max_call_s)
+        )
         if on_result is not None:
             try:
                 on_result(result)
@@ -768,10 +792,18 @@ Retracted:{self._fmt_list(s["retracted"], atom_ids)}"""
                 async with lock:
                     self._record_failed_turn("elenchus", user_message, state, turn)
             raise
+        # No summary here: on this path it would be made on the event loop,
+        # under the base's lock, with the blocking client — and the whole
+        # server would answer nobody until the provider had. The caller
+        # asks `summary_due` afterwards and makes it with `async_summary`.
         if lock is None:
-            return self._record_and_apply(user_message, raw_text, state, turn=turn)
+            return self._record_and_apply(
+                user_message, raw_text, state, turn=turn, summarize=False
+            )
         async with lock:
-            return self._record_and_apply(user_message, raw_text, state, turn=turn)
+            return self._record_and_apply(
+                user_message, raw_text, state, turn=turn, summarize=False
+            )
 
     async def async_baseline_respond(
         self,
@@ -989,10 +1021,12 @@ Retracted:{self._fmt_list(s["retracted"], atom_ids)}"""
         state: DialecticalState,
         *,
         turn: dict | None = None,
+        summarize: bool = True,
     ) -> dict:
         """Common post-LLM bookkeeping: store conversation, parse, apply
         state transitions, write the turn log, periodically update the
-        rolling summary.
+        rolling summary (`summarize=False`: the caller does that itself,
+        off the request — the server's path).
 
         `turn` carries what the request side knows for the turn log (see
         `_build_request` / `_capturing`); without it the row is still
@@ -1051,8 +1085,7 @@ Retracted:{self._fmt_list(s["retracted"], atom_ids)}"""
                 logger.exception("Rollback failed in _record_and_apply")
             raise
 
-        total_turns = len(state.get_conversation())
-        if total_turns > 0 and total_turns % 20 == 0:
+        if summarize and self.summary_due(state):
             self._update_summary(
                 state,
                 actor_id=(turn or {}).get("actor_id"),
@@ -1169,20 +1202,22 @@ Write 1-3 short paragraphs. Be concise and precise. Describe the position as it 
             logger.error("Failed to generate summary for '%s': %s", s["name"], e)
             return f"Summary generation failed: {e}"
 
-    def _update_summary(
-        self,
-        state: DialecticalState,
-        *,
-        actor_id: int | None = None,
-        base_id: str | None = None,
-    ):
-        """Ask the LLM to summarize the dialectic so far."""
+    @staticmethod
+    def summary_due(state: DialecticalState) -> bool:
+        """Every twenty stored messages — every tenth turn."""
+        total = len(state.get_conversation())
+        return total > 0 and total % SUMMARY_EVERY_MESSAGES == 0
+
+    @staticmethod
+    def _summary_prompt(state: DialecticalState) -> str:
+        """What the model is asked for a rolling summary. The text is as
+        it has always been; only where and when the call is made changed."""
         s = state.to_dict()
         history = state.get_conversation()
         # Take a sample of the history for summarization
         sample = history[:20] if len(history) > 20 else history
 
-        prompt = f"""Summarize this Elenchus dialectic concisely (3-5 sentences).
+        return f"""Summarize this Elenchus dialectic concisely (3-5 sentences).
 Focus on: the main commitments, key tensions that were resolved,
 any retractions or refinements, and the current trajectory.
 
@@ -1193,17 +1228,59 @@ Material implications: {len(s["implications"])}
 Recent exchanges:
 """ + "\n".join(f"{m['role']}: {m['content'][:200]}" for m in sample[-10:])
 
+    def _update_summary(
+        self,
+        state: DialecticalState,
+        *,
+        actor_id: int | None = None,
+        base_id: str | None = None,
+    ):
+        """Ask the LLM to summarize the dialectic so far, and store it —
+        inside the turn, with the blocking client. The command-line
+        program's way; the server uses `async_summary`."""
         try:
             summary = self._chat(
-                [{"role": "user", "content": prompt}],
+                [{"role": "user", "content": self._summary_prompt(state)}],
                 max_tokens=500,
                 on_result=_make_usage_recorder(
                     actor_id=actor_id, base_id=base_id, purpose="rolling_summary"
                 ),
+                max_call_s=SUMMARY_CALL_SECONDS,
             )
             state.set_summary(summary)
         except Exception:
-            logger.debug("Summary update failed (non-critical)")
+            logger.warning("Rolling summary not made (the dialectic goes on without it)")
+
+    async def async_summary(
+        self,
+        state: DialecticalState,
+        *,
+        actor_id: int | None = None,
+        base_id: str | None = None,
+    ) -> str | None:
+        """The rolling summary's text, asked for without holding up
+        anything: the awaitable client, no lock, and an end of its own
+        (`SUMMARY_CALL_SECONDS`). Nothing is stored here — the caller
+        stores it under the base's lock, if the base still takes changes.
+        None when the model gave none; the dialectic goes on without it."""
+        try:
+            return await self._async_chat(
+                [{"role": "user", "content": self._summary_prompt(state)}],
+                max_tokens=500,
+                on_result=_make_usage_recorder(
+                    actor_id=actor_id, base_id=base_id, purpose="rolling_summary"
+                ),
+                max_call_s=SUMMARY_CALL_SECONDS,
+            )
+        except LLMCallError as exc:
+            logger.warning(
+                "Rolling summary not made for %r: %s after %d request(s), %d ms",
+                base_id,
+                exc.result.category.value,
+                exc.result.attempts,
+                exc.result.latency_ms,
+            )
+            return None
 
     def _parse_response(self, text: str) -> dict:
         """Parse the LLM's response into the opponent's expected payload

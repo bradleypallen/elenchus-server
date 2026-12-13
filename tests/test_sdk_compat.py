@@ -24,6 +24,7 @@ import inspect
 import json
 import re
 import threading
+import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
@@ -259,6 +260,8 @@ class _StandIn(BaseHTTPRequestHandler):
         api = "anthropic" if self.path.endswith("/messages") else "openai"
         case = body.get("model", "")
         type(self).seen.append({"path": self.path, "body": body})
+        if case == "slow":  # longer than the limit the test gives a request
+            time.sleep(1.5)
         status, payload = _REFUSALS.get((api, case), (200, _REPLY[api]))
         wait_header = None
         if case.startswith("busy-"):  # busy-N: the first N requests are turned away
@@ -281,13 +284,22 @@ class _StandIn(BaseHTTPRequestHandler):
             data = brotli.compress(data)
             self.send_header("Content-Encoding", "br")
         self.send_header("Content-Length", str(len(data)))
-        self.end_headers()
-        self.wfile.write(data)
+        try:
+            self.end_headers()
+            self.wfile.write(data)
+        except OSError:  # the client stopped waiting — the point of the slow case
+            pass
+
+
+class _QuietServer(ThreadingHTTPServer):
+    def handle_error(self, request, client_address):
+        """A client that stopped waiting resets its connection; that is
+        a case under test, not something to print a traceback about."""
 
 
 @pytest.fixture(scope="module")
 def stand_in():
-    server = ThreadingHTTPServer(("127.0.0.1", 0), _StandIn)
+    server = _QuietServer(("127.0.0.1", 0), _StandIn)
     thread = threading.Thread(target=server.serve_forever, daemon=True)
     thread.start()
     try:
@@ -390,11 +402,48 @@ class TestARoundTripOverHttp:
     def test_a_long_wait_the_provider_asks_for_is_not_waited(self, stand_in, protocol):
         """`Retry-After: 300`. The Anthropic library, left to itself,
         waits the five minutes, twice per attempt."""
-        import time
-
         began = time.monotonic()
         result = self._ask(protocol, stand_in, "busy-long")
         assert time.monotonic() - began < 5
         assert result.category is ChatCategory.RATE_LIMIT
         assert result.attempts == len(_StandIn.seen) == 1
         assert result.retry_after_s == 300.0 and result.waited_ms == 0
+
+    @pytest.mark.parametrize("protocol", ["anthropic", "openai"])
+    @pytest.mark.parametrize("awaited", [False, True])
+    def test_a_provider_that_does_not_answer_is_given_up_on(self, stand_in, protocol, awaited):
+        """The stand-in takes a second and a half over each request; a
+        request is given 0.3 s and the whole call 1 s. Left to the
+        libraries' own limit a request waits ten minutes."""
+        import asyncio
+
+        opponent = Opponent(
+            model="slow",
+            api_key="sk-made-up-for-the-stand-in",
+            base_url=f"{stand_in}/v1" if protocol == "openai" else stand_in,
+            protocol=protocol,
+        )
+        llm = opponent._llm_client
+        llm.base_backoff_s, llm.min_attempt_s = 0.0, 0.0
+        llm.request_timeout_s, llm.max_call_s = 0.3, 1.0
+        began = time.monotonic()
+        if awaited:
+            result = asyncio.run(llm.achat(MESSAGES, max_tokens=8))
+        else:
+            result = llm.chat(MESSAGES, max_tokens=8)
+        took = time.monotonic() - began
+        assert result.category is ChatCategory.TIMEOUT, result.error_message
+        assert took < 3.0, took
+        assert 1 <= result.attempts <= 4
+        assert result.attempts == len(_StandIn.seen)
+
+
+class TestALimitIsTakenByTheLibraries:
+    @pytest.mark.parametrize(
+        "method",
+        [Messages.create, AsyncMessages.create, Completions.create, AsyncCompletions.create],
+    )
+    def test_a_request_can_be_given_a_time_limit(self, method):
+        """`LLMClient` passes `timeout=` with every request; a library
+        that stopped taking one would fail every call."""
+        assert not _refused(method, {"timeout": 60.0})

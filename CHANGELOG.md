@@ -5,6 +5,49 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Added
+
+- **A model call has an end.** One request to the provider is given up
+  after 60 seconds, and a whole call — every request and every wait
+  between them — after 90; the person then sees the application's own
+  message and can send again. Until now the only limit was the provider
+  libraries' own, ten minutes for each request: a provider that accepted
+  a request and never answered could hold a participant for forty minutes
+  (four requests of ten; nine of them before 0.26.1). Measured now, with
+  both libraries against a stand-in that never answers: two requests,
+  90.0 seconds. The
+  numbers come from use — of the first 102 calls on the study's machine
+  the longest took 21 seconds (median 8.7; none over 30), and the longest
+  reply the application asks for, at the slowest speed seen, would take
+  55 — and from the reverse proxy, which waits 120 seconds while the
+  request runs on: the application now always answers first. A request
+  that hangs once is cut at 60 seconds and tried again with what is left,
+  which a normal turn fits in.
+- **`ELENCHUS_LLM_REQUEST_SECONDS` and `ELENCHUS_LLM_CALL_SECONDS`** set
+  the two limits, for a machine whose reverse proxy waits less than 120
+  seconds (nginx's own default is 60). The System tab's *AI model* row
+  shows the limits in force; a value that is not a number of seconds is
+  not used and is reported at startup, as an alert and on that row.
+
+### Fixed
+
+- **Every tenth turn of a dialectic held up the whole server.** The
+  rolling summary — asked of the model every twenty stored messages, in
+  the Elenchus condition — was made inside the turn's request, in a way
+  that let the server answer nobody until the provider had: measured, a
+  4-second summary made the tenth turn take 4 seconds and an unrelated
+  health check 3.95. On the study's machine the two real summaries took 5
+  seconds each; a provider that hung there would have frozen every
+  participant's page. The turn is now answered first and the summary made
+  afterwards, without holding up anything (the tenth turn: 0.01 seconds;
+  health checks meanwhile: 0.03 at most), with a limit of 20 seconds on
+  its call. It is stored only if the dialectic still takes changes — a
+  study text submitted in the meantime is left exactly as it was
+  submitted. What the model is asked for the summary is unchanged, and
+  pinned by a test. A turn sent within the few seconds the summary takes
+  is built on the previous summary; before, it could not be sent until
+  the summary was in.
+
 ## [0.26.1] — 2026-12-12
 
 ### Changed
