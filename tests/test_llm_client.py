@@ -16,6 +16,10 @@ from unittest.mock import MagicMock
 import pytest
 
 from elenchus.llm_client import (
+    CALL_SECONDS,
+    CALL_SECONDS_ENV,
+    REQUEST_SECONDS,
+    REQUEST_SECONDS_ENV,
     RETRYABLE,
     ChatCategory,
     ChatResult,
@@ -23,6 +27,7 @@ from elenchus.llm_client import (
     _classify_bad_request_message,
     _classify_status_code,
     classify_exception,
+    configured_limits,
     provider_forbids_retry,
     provider_retry_after,
 )
@@ -688,3 +693,202 @@ class TestTheLibrariesMakeNoRetriesOfTheirOwn:
         opponent.reconfigure(model="another")  # a settings change builds them again
         assert opponent.client.max_retries == 0
         assert opponent.async_client.max_retries == 0
+
+
+# ─── How long a call may take ─────────────────────────────────────────
+
+
+class _Clock:
+    """A clock a test moves: requests take what a test says they take,
+    and sleeping passes the time without spending it."""
+
+    def __init__(self):
+        self.now = 1000.0
+
+    def monotonic(self) -> float:
+        return self.now
+
+    def sleep(self, seconds: float) -> None:
+        self.now += seconds
+
+
+class _TimedClient:
+    """A provider client whose requests each take a given time and then
+    reply or fail; it keeps the `timeout` each one was given."""
+
+    def __init__(self, clock: _Clock, steps: list[tuple[float, object]]):
+        self.clock = clock
+        self.steps = list(steps)
+        self.given: list[float] = []
+        self.messages = self
+        self.chat = self
+        self.completions = self
+
+    def create(self, *, timeout, **kwargs):
+        self.given.append(round(timeout, 3))
+        took, outcome = self.steps.pop(0)
+        self.clock.now += took
+        if isinstance(outcome, BaseException):
+            raise outcome
+        return outcome
+
+
+def _timed_out():
+    import anthropic
+
+    exc = anthropic.APITimeoutError.__new__(anthropic.APITimeoutError)
+    Exception.__init__(exc, "Request timed out.")
+    return exc
+
+
+class TestHowLongACallMayTake:
+    """One request: 60 seconds. A whole call, every request and every
+    wait: 90. The numbers are from use — the longest of 102 real calls
+    took 21 s — and from the reverse proxy, which waits 120."""
+
+    @pytest.fixture
+    def clock(self, monkeypatch):
+        import elenchus.llm_client as mod
+
+        c = _Clock()
+        monkeypatch.setattr(mod.time, "monotonic", c.monotonic)
+        monkeypatch.setattr(mod.time, "sleep", c.sleep)
+        return c
+
+    def _llm(self, clock, steps, protocol="anthropic", **kwargs):
+        client = _TimedClient(clock, steps)
+        return LLMClient(protocol=protocol, model="m", sync_client=client, **kwargs), client
+
+    def test_the_defaults(self):
+        llm = LLMClient(protocol="anthropic", model="m")
+        assert (llm.request_timeout_s, llm.max_call_s) == (60.0, 90.0)
+        assert (REQUEST_SECONDS, CALL_SECONDS) == (60.0, 90.0)
+
+    @pytest.mark.parametrize("protocol", ["anthropic", "openai"])
+    def test_a_request_is_given_its_limit(self, clock, protocol):
+        reply = _anthropic_response("ok") if protocol == "anthropic" else _openai_response("ok")
+        llm, client = self._llm(clock, [(8.0, reply)], protocol=protocol)
+        assert llm.chat([{"role": "user", "content": "hi"}]).ok
+        assert client.given == [60.0]
+
+    def test_a_request_that_hangs_is_cut_and_the_next_gets_what_is_left(self, clock):
+        """Cut at 60 s, a 1-second wait, and the second request has the
+        other 29 — a normal turn takes about 9, so it is answered at 70."""
+        llm, client = self._llm(clock, [(60.0, _timed_out()), (9.0, _anthropic_response("ok"))])
+        result = llm.chat([{"role": "user", "content": "hi"}])
+        assert result.ok and result.attempts == 2
+        assert client.given == [60.0, 29.0]
+        assert (result.latency_ms, result.waited_ms) == (70000, 1000)
+
+    def test_a_provider_that_never_answers_is_given_up_on_at_ninety_seconds(self, clock):
+        llm, client = self._llm(clock, [(60.0, _timed_out()), (29.0, _timed_out())] * 2)
+        result = llm.chat([{"role": "user", "content": "hi"}])
+        assert result.category == ChatCategory.TIMEOUT
+        assert (result.attempts, client.given) == (2, [60.0, 29.0])
+        assert result.latency_ms == 90000
+        assert "90 s of the 90 s a call may take were used" in result.error_message
+
+    def test_no_request_is_begun_with_only_seconds_left(self, clock):
+        llm, client = self._llm(clock, [(86.0, _refusal("InternalServerError"))] * 4)
+        result = llm.chat([{"role": "user", "content": "hi"}])
+        assert (result.attempts, client.given) == (1, [60.0])
+        assert "86 s of the 90 s" in result.error_message
+
+    def test_quick_failures_are_still_four_requests_and_seven_seconds(self, clock):
+        llm, client = self._llm(clock, [(0.2, _refusal())] * 4)
+        result = llm.chat([{"role": "user", "content": "hi"}])
+        assert result.attempts == 4 and result.waited_ms == 7000
+        assert client.given == [60.0, 60.0, 60.0, 60.0]
+        assert result.error_message == "429"  # ran out of requests, not of time
+
+    def test_one_call_can_be_given_an_earlier_end(self, clock):
+        """The rolling summary's: 20 seconds."""
+        llm, client = self._llm(clock, [(20.0, _timed_out())] * 4)
+        result = llm.chat([{"role": "user", "content": "hi"}], max_call_s=20.0)
+        assert (result.attempts, client.given, result.latency_ms) == (1, [20.0], 20000)
+        # ... never a later one than the client's own
+        llm, client = self._llm(clock, [(1.0, _anthropic_response("ok"))])
+        llm.chat([{"role": "user", "content": "hi"}], max_call_s=500.0)
+        assert client.given == [60.0]
+
+    def test_the_limits_are_the_clients_own(self, clock):
+        llm, client = self._llm(
+            clock,
+            [(30.0, _timed_out()), (14.0, _timed_out())] * 2,
+            request_timeout_s=30.0,
+            max_call_s=45.0,
+        )
+        result = llm.chat([{"role": "user", "content": "hi"}])
+        assert (client.given, result.latency_ms) == ([30.0, 14.0], 45000)
+
+    def test_the_awaited_path_has_a_wall_clock_behind_the_librarys_timeout(self, monkeypatch):
+        """A reply that trickles in keeps a read timeout from ever firing.
+        Here the "library" ignores its timeout altogether."""
+        import asyncio
+        import time
+
+        import elenchus.llm_client as mod
+
+        monkeypatch.setattr(mod, "_ASYNC_GRACE_S", 0.05)
+
+        class _Deaf:
+            def __init__(self):
+                self.messages = self
+                self.given = []
+
+            async def create(self, *, timeout, **kwargs):
+                self.given.append(timeout)
+                await asyncio.sleep(30)
+
+        client = _Deaf()
+        llm = LLMClient(
+            protocol="anthropic",
+            model="m",
+            async_client=client,
+            request_timeout_s=0.1,
+            max_call_s=0.4,
+            base_backoff_s=0,
+        )
+        llm.min_attempt_s = 0.0
+        began = time.monotonic()
+        result = asyncio.run(llm.achat([{"role": "user", "content": "hi"}]))
+        assert time.monotonic() - began < 2.0
+        assert result.category == ChatCategory.TIMEOUT
+        assert 1 <= result.attempts <= 4 and len(client.given) == result.attempts
+
+    @pytest.mark.parametrize("bad", [(0, 90), (60, 0), (-1, 90)])
+    def test_a_limit_must_be_above_zero(self, bad):
+        with pytest.raises(ValueError):
+            LLMClient(protocol="anthropic", model="x", request_timeout_s=bad[0], max_call_s=bad[1])
+
+
+class TestTheLimitsAsConfigured:
+    def test_unset_is_the_defaults(self):
+        assert configured_limits({}) == {
+            "request_seconds": 60.0,
+            "call_seconds": 90.0,
+            "problems": [],
+        }
+
+    def test_a_shorter_proxy_needs_shorter_limits(self):
+        """A reverse proxy that waits 60 seconds (nginx's own default)."""
+        got = configured_limits({REQUEST_SECONDS_ENV: "30", CALL_SECONDS_ENV: " 50 "})
+        assert (got["request_seconds"], got["call_seconds"], got["problems"]) == (30.0, 50.0, [])
+
+    @pytest.mark.parametrize("value", ["soon", "0", "-5", "nan", "inf", "60s"])
+    def test_what_is_not_a_number_of_seconds_is_not_used(self, value):
+        got = configured_limits({CALL_SECONDS_ENV: value})
+        assert got["call_seconds"] == 90.0 and got["request_seconds"] == 60.0
+        (problem,) = got["problems"]
+        assert CALL_SECONDS_ENV in problem and repr(value) in problem and "90 seconds" in problem
+
+    def test_the_opponent_builds_its_client_with_them(self, monkeypatch):
+        from elenchus.opponent import Opponent
+
+        monkeypatch.setenv(REQUEST_SECONDS_ENV, "30")
+        monkeypatch.setenv(CALL_SECONDS_ENV, "50")
+        opponent = Opponent(model="m", api_key="sk-made-up", base_url="http://127.0.0.1:9")
+        assert (opponent._llm_client.request_timeout_s, opponent._llm_client.max_call_s) == (
+            30.0,
+            50.0,
+        )

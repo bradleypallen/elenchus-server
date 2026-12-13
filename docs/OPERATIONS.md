@@ -127,6 +127,13 @@ SMTP_FROM=elenchus@your-institution.edu
 #    reported at startup as an error, never used ──
 # ELENCHUS_TEMPERATURE=0.7
 
+# ── How long a model call may take, in seconds: one request to the
+#    provider (60), and a whole call with its retries and waits (90).
+#    The second must stay below what the reverse proxy waits (§5: 120);
+#    behind a proxy that waits 60 seconds, set e.g. 30 and 50 ──
+# ELENCHUS_LLM_REQUEST_SECONDS=60
+# ELENCHUS_LLM_CALL_SECONDS=90
+
 # ── Logging: INFO records every LLM call, alert, ledger and study-setting
 #    change in the journal (the audit trail); WARNING only problems ──
 # ELENCHUS_LOG_LEVEL=INFO
@@ -298,13 +305,18 @@ and the application must then listen on an address that proxy can reach.
 **What `proxy_read_timeout` decides.** When the proxy stops waiting, the
 application does not: the request goes on, and if the model's reply then
 arrives the turn is recorded — the person saw an error and finds the reply
-on the next reload. So the proxy's patience must stay well above what a
-turn can take. The application itself bounds only the *waiting between
-attempts* of a model call: at most four requests and 30 seconds of
-waiting in all, and when the provider asks for a longer wait than fits
-(`Retry-After`), the call ends at once and the person is told how long.
-One request to the provider is not bounded by the application: the
-provider libraries' own limit applies, ten minutes.
+on the next reload. So the application must always have answered first,
+and it does, as long as the proxy waits longer than a model call may
+take: one request to the provider is given up after 60 seconds, and a
+whole call — at most four requests, at most 30 seconds of waiting between
+them — after 90 (`ELENCHUS_LLM_REQUEST_SECONDS`,
+`ELENCHUS_LLM_CALL_SECONDS`, §2; the System tab's *AI model* row shows
+both). The person then sees the application's own message and can send
+again. **If you do not configure the proxy yourself**, find out how long
+it waits — nginx's own default is 60 seconds — and set the two limits
+below it. The numbers are from use: the longest of the first hundred
+calls took 21 seconds, and the longest reply the application ever asks
+for, at the slowest speed seen, 55.
 
 ```bash
 sudo ln -s /etc/nginx/sites-available/elenchus /etc/nginx/sites-enabled/

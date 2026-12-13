@@ -109,10 +109,14 @@ class CannedLLMClient:
             model=self.model,
         )
 
-    def chat(self, messages, *, system=None, max_tokens=2000, model=None) -> ChatResult:
+    def chat(
+        self, messages, *, system=None, max_tokens=2000, model=None, max_call_s=None
+    ) -> ChatResult:
         return self._respond(messages, system)
 
-    async def achat(self, messages, *, system=None, max_tokens=2000, model=None) -> ChatResult:
+    async def achat(
+        self, messages, *, system=None, max_tokens=2000, model=None, max_call_s=None
+    ) -> ChatResult:
         return self._respond(messages, system)
 
 

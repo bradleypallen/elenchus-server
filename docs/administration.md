@@ -420,8 +420,9 @@ to the server (`GET /api/admin/system`):
   version (with a red line if it is not of the major the release is made
   for — see "DuckDB" in the Operations Runbook), and when the
   server started; whether an **AI key** is set (and whether it will
-  survive a restart), the sampling temperature in force and the version
-  of the provider's library the server runs on; whether the server is **set up to send email and
+  survive a restart), the sampling temperature in force, the version
+  of the provider's library the server runs on, and how long a model call
+  may take before the person is told to send again; whether the server is **set up to send email and
   whether its last message was accepted** (with the reason, in plain
   words, when it wasn't); the **address** a link in mail would begin
   with — red when it is not the address you are reading the page at,
@@ -564,6 +565,8 @@ an admin sees alerts with no log access and no mail set up. Set
 | `ALERT_DEDUP_MINUTES` | dedup window per severity+category | `5` |
 | `ELENCHUS_DAILY_SPEND_ALERT_USD` | a day's LLM spend that triggers an alert; `0` = off. The Costs tab's setting overrides it | `25` |
 | `ELENCHUS_TEMPERATURE` | a sampling temperature for an **OpenAI-compatible provider** only, sent and recorded with each call. **Anthropic's API takes none**: nothing is sent, the provider's default (1.0) applies, and a different value set here is reported as an error and an alert, never used | (none sent) |
+| `ELENCHUS_LLM_REQUEST_SECONDS` | how long one request to the model's provider may take before it is given up | `60` |
+| `ELENCHUS_LLM_CALL_SECONDS` | how long a whole model call may take, retries and waits included; must stay below what the reverse proxy waits | `90` |
 | `ELENCHUS_HOST` | the address the server listens on; behind a reverse proxy on the same machine use `127.0.0.1`, so that the proxy is the only way in | `0.0.0.0` (every network interface) |
 | `ELENCHUS_PUBLIC_URL` | the address people use (`https://…`): the start of every link the server writes into mail. Needed when the proxy does not pass on the visitor's address | the address the request arrived at |
 | `ELENCHUS_LOG_LEVEL` | how much the server writes to its log: `INFO` records every LLM call, every alert, every change to the ledger and to study settings; `WARNING` only problems | `INFO` |

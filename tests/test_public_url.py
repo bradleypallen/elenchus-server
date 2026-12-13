@@ -302,6 +302,46 @@ class TestSystemTab:
         tab = html[start : html.index("\nfunction ", start + 10)]
         assert "sys.duckdb.version" in tab and "sys.duckdb.problem" in tab
 
+    def test_the_page_is_told_how_long_a_model_call_may_take(self, caplog, monkeypatch):
+        from elenchus import alerting, llm_client
+
+        body = _admin().get("/api/admin/system").json()
+        assert body["llm_limits"] == {
+            "request_seconds": srv.opponent._llm_client.request_timeout_s,
+            "call_seconds": srv.opponent._llm_client.max_call_s,
+            "summary_seconds": 20.0,
+            "problems": [],
+        }
+        with caplog.at_level("INFO", logger="elenchus.server"):
+            assert srv._check_llm_limits() is True
+        assert "one request at most 60 s" in caplog.records[0].getMessage()
+        assert "a whole call (retries and waits included) at most 90 s" in caplog.text
+
+        # A setting that is not a number: not used, said at startup, shown on the page.
+        seen = []
+        monkeypatch.setattr(alerting, "dispatch", lambda alert: seen.append(alert) or True)
+        monkeypatch.setenv(llm_client.CALL_SECONDS_ENV, "two minutes")
+        caplog.clear()
+        with caplog.at_level("ERROR", logger="elenchus.server"):
+            assert srv._check_llm_limits() is False
+        assert [r.levelname for r in caplog.records] == ["ERROR"]
+        assert "two minutes" in caplog.text and "stays 90 seconds" in caplog.text
+        assert [a.category for a in seen] == ["llm_limits.invalid"]
+        shown = _admin().get("/api/admin/system").json()["llm_limits"]
+        assert shown["call_seconds"] == 90.0 and len(shown["problems"]) == 1
+
+        def boom(alert):
+            raise RuntimeError("no channel")
+
+        monkeypatch.setattr(alerting, "dispatch", boom)
+        assert srv._check_llm_limits() is False  # and it never raises
+
+        html = INDEX.read_text(encoding="utf-8")
+        start = html.index("function AdminSystemTab(")
+        tab = html[start : html.index("\nfunction ", start + 10)]
+        assert "sys.llm_limits.request_seconds" in tab and "sys.llm_limits.call_seconds" in tab
+        assert "sys.llm_limits.problems" in tab
+
     def test_the_page_shows_the_sampling_and_the_library(self):
         html = INDEX.read_text(encoding="utf-8")
         start = html.index("function AdminSystemTab(")
