@@ -86,7 +86,9 @@ What this gives, at once:
 - **The capture improves for free.** The draft at each turn is in that
   turn's `request_content`, so a recorded turn can be replayed exactly
   (the rolling summary, when one was in force, is the one remaining
-  gap — capturing it per turn is a small separate change). And the
+  gap — capturing it per turn is a small separate change; *closed in
+  0.28.0 another way: there is no summary, the whole conversation is
+  sent*). And the
   snapshot
   history from the `positum` snapshot to the `submit` snapshot is a
   direct, per-condition measure of what the dialogue changed in the

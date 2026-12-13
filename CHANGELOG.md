@@ -5,6 +5,49 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Changed
+
+- **The model is sent the whole conversation, in both conditions, and
+  there is no summary any more.** Until now the Elenchus-condition
+  opponent was sent the last six exchanges and, after the tenth turn, a
+  "rolling summary" ahead of them; the baseline assistant was sent the
+  last eight exchanges and no summary. The summary did not do what its
+  name says: it was always made from turns 6 to 10, however long the
+  conversation had grown; it read the first 200 characters of each
+  message; each one replaced the last; it reached the model as a user
+  message followed by a line the model had not written (*"Understood. I
+  have the dialectical context."*); and only its latest text was kept, so
+  what the model was shown at a given turn could not be recovered. Worked
+  out with the application's own code: at turn 21 nine earlier turns were
+  in neither the summary nor the six exchanges, at turn 31 nineteen. The
+  formal position and the draft were always sent whole, so what was lost
+  was the conversation itself — an explanation given at turn 3, a
+  question already asked. A session's conversation is a small part of
+  what the model can read, so it is now sent whole, alike in both
+  conditions, at a cost of roughly 10 to 50 cents more input per session
+  (15 to 25 turns, an estimate). **This changes what the model sees in a
+  study session**, from the eighth turn on (the tenth for the baseline);
+  the prompts themselves are unchanged, and `docs/prompts.md` now says what else the model is sent
+  and what it was sent before.
+- **A recorded turn can be rebuilt exactly**: what the model was sent is
+  the stored conversation up to that turn and the turn's own row.
+  `history_window` in the turn log is the number of earlier messages
+  sent; `summary_included` is always false from here on (the column
+  stays, and says what a turn recorded earlier had).
+- **A ceiling of 100 exchanges** on what is sent, for an ordinary
+  dialectic that goes on for weeks: past it the oldest messages are left
+  out and the journal says so. A study session cannot reach it — an
+  exchange every 36 seconds for the hour.
+
+### Removed
+
+- **The rolling summary**, with everything 0.27.0 built to make it
+  harmless: the call every tenth turn, its 20-second limit, the work left
+  for after the reply. A summary stored in a dialectic by an earlier
+  release stays in its file and is not sent; the `rolling_summary`
+  purpose stays in the cost report for the calls already recorded. The
+  PDF report's summary is another thing and is unchanged.
+
 ## [0.27.0] — 2026-12-12
 
 ### Added

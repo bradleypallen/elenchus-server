@@ -198,25 +198,23 @@ class TestBaselineRespond:
         assert "opponent" not in kwargs["system"].lower()
         state.base.con.close()
 
-    def test_context_window_trims_old_turns(self):
-        """The conversation history sent to the LLM is windowed to the
-        last `context_turns * 2` messages so the prompt doesn't grow
-        without bound across a 60-minute session."""
+    def test_the_whole_conversation_is_sent(self):
+        """An assistant in a chat window has the conversation so far, all
+        of it. (Until 0.28.0 this path sent the last eight exchanges; see
+        tests/test_conversation_context.py.)"""
         opp = self._opp()
         state = DialecticalState.in_memory("baseline")
-        # Seed 20 user + 20 assistant turns.
         for i in range(20):
             state.add_conversation("user", f"user-{i}")
             state.add_conversation("assistant", f"assistant-{i}")
 
         mock = AsyncMock(return_value=self._success("ok"))
         with patch.object(opp._llm_client, "achat", new=mock):
-            asyncio.run(opp.async_baseline_respond("new message", state, context_turns=3))
+            asyncio.run(opp.async_baseline_respond("new message", state))
 
-        # 3 turns * 2 = 6 history messages + 1 new user message = 7 total.
         sent_messages = mock.call_args[0][0]
-        assert len(sent_messages) == 7
-        # The last message is the new user turn.
+        assert len(sent_messages) == 41
+        assert sent_messages[0] == {"role": "user", "content": "user-0"}
         assert sent_messages[-1] == {"role": "user", "content": "new message"}
         state.base.con.close()
 

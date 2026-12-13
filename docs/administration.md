@@ -248,8 +248,9 @@ made it, on which dialectic, the model, the token counts, latency, the
 number of requests it took (one, unless the provider was busy or
 unreachable and it was tried again — four at most), whether it succeeded,
 and what it was **for** (an Elenchus turn,
-a baseline chat turn, a rolling context summary, a PDF-report summary, a
-simulation persona).
+a baseline chat turn, a PDF-report summary, a simulation persona — and,
+in records from before 0.28.0, a rolling context summary, which is no
+longer made).
 
 **Tokens are the record; dollars are computed when you look.** The
 **Costs** tab (`GET /api/admin/costs?days=30`) prices the recorded tokens

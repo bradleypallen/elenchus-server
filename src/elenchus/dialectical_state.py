@@ -437,12 +437,16 @@ class DialecticalState:
         return row[0]
 
     def get_summary(self) -> str:
-        """Get the running summary of the dialectic."""
+        """The "rolling summary" a release before 0.28.0 last made of
+        this dialectic, if it made one. Nothing makes or sends one now
+        (the model is sent the whole conversation); it is kept because it
+        is what the model was shown then."""
         r = self.base.con.execute("SELECT value FROM meta WHERE key='summary'").fetchone()
         return r[0] if r else ""
 
     def set_summary(self, summary: str):
-        """Update the running summary."""
+        """Store a summary. Unused by the application since 0.28.0; here
+        for a tool that reads or repairs an older dialectic."""
         # INSERT OR REPLACE is transaction-safe; the original try/except
         # pattern would abort an outer transaction on conflict.
         self.base.con.execute("INSERT OR REPLACE INTO meta VALUES ('summary', ?)", [summary])

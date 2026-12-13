@@ -473,8 +473,6 @@ class LLMClient:
     * One request is given `request_timeout_s` (60 s) or what is left
       of the call, whichever is less; the whole call `max_call_s` (90 s),
       and no request is begun with less than `MIN_ATTEMPT_S` of it left.
-      `chat(..., max_call_s=…)` gives one call a shorter end (the
-      rolling summary's is 20 s).
 
     With no `Retry-After` that is 7 s of waiting; never more than 30 s;
     and the caller hears within `max_call_s` whatever the provider does.
@@ -527,11 +525,9 @@ class LLMClient:
         system: str | None = None,
         max_tokens: int = 2000,
         model: str | None = None,
-        max_call_s: float | None = None,
     ) -> ChatResult:
         """Synchronous chat call. Retries internally on retryable
-        categories. Always returns a `ChatResult` — never raises.
-        `max_call_s` gives this call an earlier end than the client's."""
+        categories. Always returns a `ChatResult` — never raises."""
         if self.sync_client is None:
             return ChatResult(
                 category=ChatCategory.BAD_REQUEST,
@@ -548,7 +544,7 @@ class LLMClient:
             max_tokens=max_tokens,
             temperature=self.temperature,
         )
-        call = _Call(model=use_model, max_tokens=max_tokens, limit_s=self._limit_for(max_call_s))
+        call = _Call(model=use_model, max_tokens=max_tokens, limit_s=self.max_call_s)
 
         for attempt in range(1, self.max_attempts + 1):
             call.attempts = attempt
@@ -573,7 +569,6 @@ class LLMClient:
         system: str | None = None,
         max_tokens: int = 2000,
         model: str | None = None,
-        max_call_s: float | None = None,
     ) -> ChatResult:
         """Async chat call — same contract as `chat()`, but awaitable
         and uses `asyncio.sleep` for backoff so the event loop stays
@@ -594,7 +589,7 @@ class LLMClient:
             max_tokens=max_tokens,
             temperature=self.temperature,
         )
-        call = _Call(model=use_model, max_tokens=max_tokens, limit_s=self._limit_for(max_call_s))
+        call = _Call(model=use_model, max_tokens=max_tokens, limit_s=self.max_call_s)
 
         for attempt in range(1, self.max_attempts + 1):
             call.attempts = attempt
@@ -611,12 +606,6 @@ class LLMClient:
         return self._failed(call)
 
     # ── Internals ────────────────────────────────────────────────────
-
-    def _limit_for(self, max_call_s: float | None) -> float:
-        """The end of one call: the client's, or an earlier one asked for."""
-        if max_call_s is None or max_call_s <= 0:
-            return self.max_call_s
-        return min(self.max_call_s, max_call_s)
 
     def _request_timeout(self, call: _Call) -> float:
         """What the next request is given: its own limit, or what is

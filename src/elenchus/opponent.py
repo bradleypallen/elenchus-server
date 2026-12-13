@@ -125,18 +125,21 @@ def _make_usage_recorder(
     return _record
 
 
-# The rolling summary: when it is made, and how long its call may take.
-# Its two real runs took 5 s; its longest reply (500 tokens) at the
-# slowest speed seen is 14 s.
-SUMMARY_EVERY_MESSAGES = 20
-SUMMARY_CALL_SECONDS = 20.0
-
-
-def _earlier_end(max_call_s: float | None) -> dict:
-    """The keyword for a call that must end sooner than the client's
-    own limit — passed only when asked for, so a stand-in for the client
-    that predates it is not handed an argument it does not know."""
-    return {} if max_call_s is None else {"max_call_s": max_call_s}
+# How much of the conversation the model is sent: all of it, in both
+# conditions. Until 0.28.0 the opponent was sent the last six exchanges and,
+# after the tenth turn, a "rolling summary" — which was always made from
+# turns 6 to 10, read 200 characters of each message, was replaced rather
+# than built upon, and was recorded nowhere: by turn 21 of a conversation
+# nine turns were in neither the summary nor the six exchanges. The
+# baseline was sent the last eight exchanges and no summary. A session's
+# conversation is a small part of what the model can read, so it is sent
+# whole and there is no summary.
+#
+# The ceiling is for a dialectic of a length no session reaches — a hundred
+# exchanges in an hour would be one every 36 seconds — so that an ordinary
+# dialectic that goes on for weeks does not grow past what the model takes.
+# Beyond it the oldest messages are left out, and the journal says so.
+HISTORY_MAX_MESSAGES = 200
 
 
 class LLMCallError(RuntimeError):
@@ -461,7 +464,6 @@ class Opponent:
         system: str | None = None,
         max_tokens: int = 2000,
         on_result: "Callable[[ChatResult], None] | None" = None,
-        max_call_s: float | None = None,
     ) -> str:
         """Sync chat call. Delegates to the LLMClient for
         classification + retry; on failure surfaces an exception so
@@ -475,9 +477,7 @@ class Opponent:
         spent. Errors raised inside the callback are caught and
         logged — usage recording should never break the user-facing
         path."""
-        result = self._llm_client.chat(
-            messages, system=system, max_tokens=max_tokens, **_earlier_end(max_call_s)
-        )
+        result = self._llm_client.chat(messages, system=system, max_tokens=max_tokens)
         if on_result is not None:
             try:
                 on_result(result)
@@ -493,16 +493,13 @@ class Opponent:
         system: str | None = None,
         max_tokens: int = 2000,
         on_result: "Callable[[ChatResult], None] | None" = None,
-        max_call_s: float | None = None,
     ) -> str:
         """Async chat call. See `_chat` for the result-vs-exception
         contract and the `on_result` semantics. Async callers in
         particular benefit because the LLMClient uses `asyncio.sleep`
         for retry backoff, so the event loop stays responsive while
         we wait out a rate-limit."""
-        result = await self._llm_client.achat(
-            messages, system=system, max_tokens=max_tokens, **_earlier_end(max_call_s)
-        )
+        result = await self._llm_client.achat(messages, system=system, max_tokens=max_tokens)
         if on_result is not None:
             try:
                 on_result(result)
@@ -547,11 +544,29 @@ class Opponent:
             return current + "\n(unchanged since your last turn)"
         return current + f'\n\nPREVIOUS DRAFT (as of your last turn):\n"""\n{previous_draft}\n"""'
 
+    @staticmethod
+    def _conversation_for_request(state: DialecticalState) -> list[dict]:
+        """The conversation as the model is sent it: every stored message,
+        in order — or, past `HISTORY_MAX_MESSAGES`, the most recent ones,
+        starting at a respondent's message."""
+        history = state.get_conversation()
+        if len(history) <= HISTORY_MAX_MESSAGES:
+            return history
+        kept = history[-HISTORY_MAX_MESSAGES:]
+        if kept and kept[0]["role"] != "user":
+            kept = kept[1:]
+        logger.warning(
+            "Conversation of %r is %d messages long: the model is sent the last %d",
+            state.base.name,
+            len(history),
+            len(kept),
+        )
+        return kept
+
     def _build_request_messages(
         self,
         user_message: str,
         state: DialecticalState,
-        context_turns: int,
         action_context: dict | None,
     ) -> list[dict]:
         """Build the `messages` list sent to the LLM.
@@ -561,13 +576,12 @@ class Opponent:
         `respond` and async `async_respond` paths so the actual LLM call
         is the only thing that differs between them.
         """
-        return self._build_request(user_message, state, context_turns, action_context)[0]
+        return self._build_request(user_message, state, action_context)[0]
 
     def _build_request(
         self,
         user_message: str,
         state: DialecticalState,
-        context_turns: int,
         action_context: dict | None,
         *,
         draft: str | None = None,
@@ -576,7 +590,9 @@ class Opponent:
     ) -> tuple[list[dict], dict]:
         """`_build_request_messages`, plus what the turn log records
         about the request: the state as the LLM saw it, the exact final
-        user message, and how much history rode along.
+        user message, and how much history rode along — all of it (see
+        `HISTORY_MAX_MESSAGES`), so a recorded turn is rebuilt from the
+        stored conversation and this row alone.
 
         `draft` is the respondent's written text as it stands (the study
         flow; design-notes/text-as-positum.md) and `previous_draft` the
@@ -647,33 +663,15 @@ Retracted:{self._fmt_list(s["retracted"], atom_ids)}"""
 
 {says}"""
 
-        # Windowed conversation history. The formal state above makes the
-        # full history unnecessary — we only need recent turns for
-        # conversational continuity.
-        history = state.get_conversation()
-
-        messages: list[dict] = []
-        summary_included = False
-        if len(history) > context_turns * 2:
-            summary = state.get_summary()
-            if summary:
-                summary_included = True
-                messages.append(
-                    {"role": "user", "content": f"[SUMMARY OF EARLIER DISCUSSION]\n{summary}"}
-                )
-                messages.append(
-                    {"role": "assistant", "content": "Understood. I have the dialectical context."}
-                )
-            # Take only the last N exchanges
-            history = history[-(context_turns * 2) :]
-
-        messages.extend(history)
+        # The conversation so far, whole, and then this turn.
+        history = self._conversation_for_request(state)
+        messages: list[dict] = list(history)
         messages.append({"role": "user", "content": user_content})
         capture = {
             "action_context": action_context,
             "request_content": user_content,
             "history_window": len(history),
-            "summary_included": summary_included,
+            "summary_included": False,  # there is none since 0.28.0; the column stays
             "state_before": s,
         }
         return messages, capture
@@ -682,7 +680,6 @@ Retracted:{self._fmt_list(s["retracted"], atom_ids)}"""
         self,
         user_message: str,
         state: DialecticalState,
-        context_turns: int = 6,
         action_context: dict | None = None,
         actor_id: int | None = None,
         base_id: str | None = None,
@@ -705,7 +702,6 @@ Retracted:{self._fmt_list(s["retracted"], atom_ids)}"""
         messages, turn = self._build_request(
             user_message,
             state,
-            context_turns,
             action_context,
             draft=draft,
             previous_draft=previous_draft,
@@ -731,7 +727,6 @@ Retracted:{self._fmt_list(s["retracted"], atom_ids)}"""
         self,
         user_message: str,
         state: DialecticalState,
-        context_turns: int = 6,
         action_context: dict | None = None,
         lock: asyncio.Lock | None = None,
         actor_id: int | None = None,
@@ -768,7 +763,6 @@ Retracted:{self._fmt_list(s["retracted"], atom_ids)}"""
         messages, turn = self._build_request(
             user_message,
             state,
-            context_turns,
             action_context,
             draft=draft,
             previous_draft=previous_draft,
@@ -792,24 +786,15 @@ Retracted:{self._fmt_list(s["retracted"], atom_ids)}"""
                 async with lock:
                     self._record_failed_turn("elenchus", user_message, state, turn)
             raise
-        # No summary here: on this path it would be made on the event loop,
-        # under the base's lock, with the blocking client — and the whole
-        # server would answer nobody until the provider had. The caller
-        # asks `summary_due` afterwards and makes it with `async_summary`.
         if lock is None:
-            return self._record_and_apply(
-                user_message, raw_text, state, turn=turn, summarize=False
-            )
+            return self._record_and_apply(user_message, raw_text, state, turn=turn)
         async with lock:
-            return self._record_and_apply(
-                user_message, raw_text, state, turn=turn, summarize=False
-            )
+            return self._record_and_apply(user_message, raw_text, state, turn=turn)
 
     async def async_baseline_respond(
         self,
         user_message: str,
         state: DialecticalState,
-        context_turns: int = 8,
         lock: asyncio.Lock | None = None,
         actor_id: int | None = None,
         base_id: str | None = None,
@@ -832,9 +817,8 @@ Retracted:{self._fmt_list(s["retracted"], atom_ids)}"""
         Cost tracking, alerting, retry, and LLMCallError surfacing all
         come for free from the shared `_async_chat` chokepoint.
         """
-        history = state.get_conversation()
-        if context_turns > 0:
-            history = history[-(context_turns * 2) :]
+        # The whole conversation, as an assistant in a chat window has it.
+        history = self._conversation_for_request(state)
         messages = list(history)
         # The study flow shows the assistant the expert's draft (design-
         # notes/text-as-positum.md): the first message *is* the first
@@ -931,9 +915,6 @@ Retracted:{self._fmt_list(s["retracted"], atom_ids)}"""
         It runs for failed calls too, which is how a failed turn's
         category / attempts / latency reach the log."""
         recorder = _make_usage_recorder(actor_id=actor_id, base_id=base_id, purpose=purpose)
-        # Kept so follow-on calls made on this turn's behalf (the
-        # rolling summary) are attributed to the same base.
-        turn["base_id"] = base_id
 
         def _on_result(result: ChatResult) -> None:
             turn["chat_result"] = result
@@ -1021,12 +1002,9 @@ Retracted:{self._fmt_list(s["retracted"], atom_ids)}"""
         state: DialecticalState,
         *,
         turn: dict | None = None,
-        summarize: bool = True,
     ) -> dict:
         """Common post-LLM bookkeeping: store conversation, parse, apply
-        state transitions, write the turn log, periodically update the
-        rolling summary (`summarize=False`: the caller does that itself,
-        off the request — the server's path).
+        state transitions, write the turn log.
 
         `turn` carries what the request side knows for the turn log (see
         `_build_request` / `_capturing`); without it the row is still
@@ -1034,9 +1012,7 @@ Retracted:{self._fmt_list(s["retracted"], atom_ids)}"""
 
         The apply phase runs inside an explicit DuckDB transaction so a
         crash or exception leaves the base either fully pre-message or
-        fully post-message — never half-applied. The summary update
-        runs outside the transaction (best-effort; shouldn't roll back
-        the user's turn).
+        fully post-message — never half-applied.
         """
         con = state.base.con
         con.execute("BEGIN")
@@ -1084,13 +1060,6 @@ Retracted:{self._fmt_list(s["retracted"], atom_ids)}"""
             except Exception:
                 logger.exception("Rollback failed in _record_and_apply")
             raise
-
-        if summarize and self.summary_due(state):
-            self._update_summary(
-                state,
-                actor_id=(turn or {}).get("actor_id"),
-                base_id=(turn or {}).get("base_id"),
-            )
 
         return parsed
 
@@ -1201,86 +1170,6 @@ Write 1-3 short paragraphs. Be concise and precise. Describe the position as it 
         except Exception as e:
             logger.error("Failed to generate summary for '%s': %s", s["name"], e)
             return f"Summary generation failed: {e}"
-
-    @staticmethod
-    def summary_due(state: DialecticalState) -> bool:
-        """Every twenty stored messages — every tenth turn."""
-        total = len(state.get_conversation())
-        return total > 0 and total % SUMMARY_EVERY_MESSAGES == 0
-
-    @staticmethod
-    def _summary_prompt(state: DialecticalState) -> str:
-        """What the model is asked for a rolling summary. The text is as
-        it has always been; only where and when the call is made changed."""
-        s = state.to_dict()
-        history = state.get_conversation()
-        # Take a sample of the history for summarization
-        sample = history[:20] if len(history) > 20 else history
-
-        return f"""Summarize this Elenchus dialectic concisely (3-5 sentences).
-Focus on: the main commitments, key tensions that were resolved,
-any retractions or refinements, and the current trajectory.
-
-Topic: {s["name"]}
-Current commitments: {len(s["commitments"])}
-Material implications: {len(s["implications"])}
-
-Recent exchanges:
-""" + "\n".join(f"{m['role']}: {m['content'][:200]}" for m in sample[-10:])
-
-    def _update_summary(
-        self,
-        state: DialecticalState,
-        *,
-        actor_id: int | None = None,
-        base_id: str | None = None,
-    ):
-        """Ask the LLM to summarize the dialectic so far, and store it —
-        inside the turn, with the blocking client. The command-line
-        program's way; the server uses `async_summary`."""
-        try:
-            summary = self._chat(
-                [{"role": "user", "content": self._summary_prompt(state)}],
-                max_tokens=500,
-                on_result=_make_usage_recorder(
-                    actor_id=actor_id, base_id=base_id, purpose="rolling_summary"
-                ),
-                max_call_s=SUMMARY_CALL_SECONDS,
-            )
-            state.set_summary(summary)
-        except Exception:
-            logger.warning("Rolling summary not made (the dialectic goes on without it)")
-
-    async def async_summary(
-        self,
-        state: DialecticalState,
-        *,
-        actor_id: int | None = None,
-        base_id: str | None = None,
-    ) -> str | None:
-        """The rolling summary's text, asked for without holding up
-        anything: the awaitable client, no lock, and an end of its own
-        (`SUMMARY_CALL_SECONDS`). Nothing is stored here — the caller
-        stores it under the base's lock, if the base still takes changes.
-        None when the model gave none; the dialectic goes on without it."""
-        try:
-            return await self._async_chat(
-                [{"role": "user", "content": self._summary_prompt(state)}],
-                max_tokens=500,
-                on_result=_make_usage_recorder(
-                    actor_id=actor_id, base_id=base_id, purpose="rolling_summary"
-                ),
-                max_call_s=SUMMARY_CALL_SECONDS,
-            )
-        except LLMCallError as exc:
-            logger.warning(
-                "Rolling summary not made for %r: %s after %d request(s), %d ms",
-                base_id,
-                exc.result.category.value,
-                exc.result.attempts,
-                exc.result.latency_ms,
-            )
-            return None
 
     def _parse_response(self, text: str) -> dict:
         """Parse the LLM's response into the opponent's expected payload

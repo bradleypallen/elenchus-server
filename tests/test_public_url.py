@@ -309,7 +309,6 @@ class TestSystemTab:
         assert body["llm_limits"] == {
             "request_seconds": srv.opponent._llm_client.request_timeout_s,
             "call_seconds": srv.opponent._llm_client.max_call_s,
-            "summary_seconds": 20.0,
             "problems": [],
         }
         with caplog.at_level("INFO", logger="elenchus.server"):
