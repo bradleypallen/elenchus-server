@@ -17,10 +17,39 @@ integration surface.
 from __future__ import annotations
 
 import time
+from collections.abc import Iterator
+from contextlib import contextmanager
 from dataclasses import dataclass, field
 from typing import Any
 
+import anyio.from_thread
 from fastapi.testclient import TestClient
+
+# The event loop every `SimClient` sends its requests on while
+# `one_event_loop()` is open — see there.
+_shared_portal = None
+
+
+@contextmanager
+def one_event_loop() -> Iterator[None]:
+    """Run every `SimClient` made inside the block on one event loop, as a
+    server does (uvicorn runs one).
+
+    Left to itself, a `TestClient` used without `with` starts an event loop
+    of its own for every request. The opponent builds its asynchronous
+    provider client once, and that client's connections belong to the loop
+    of the request that first used it: on every later request, on another
+    loop, its first attempt failed with "Connection error" and the
+    connection it held was left open at the provider. With the real model
+    every call took two requests, and two runs at once reached the key's
+    limit on concurrent connections (HTTP 429, then 503 for the turn)."""
+    global _shared_portal
+    with anyio.from_thread.start_blocking_portal() as portal:
+        _shared_portal = portal
+        try:
+            yield
+        finally:
+            _shared_portal = None
 
 
 @dataclass
@@ -74,6 +103,10 @@ class SimClient:
         # plain-http client is signed out again by its very next request,
         # and the whole run reads as a wall of 401s.
         self._tc = TestClient(app, base_url="https://testserver")
+        if _shared_portal is not None:
+            # TestClient sends on `self.portal` when it is set (it is what
+            # `with TestClient(app)` sets, without running the lifespan here).
+            self._tc.portal = _shared_portal
         self._rec = recorder
 
     def set_session_cookie(self, token: str) -> None:
