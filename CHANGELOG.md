@@ -5,6 +5,8 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.30.0] — 2026-12-13
+
 ### Changed
 
 - **The opponent now records a tension the respondent accepts or
