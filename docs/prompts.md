@@ -101,6 +101,43 @@ input by the sixth turn. The parse strategy of every turn
 is in the turn log (`parse_strategy`; `plain_text_fallback` is a turn
 answered in prose).
 
+## The answer format
+
+Asking for a format is not the same as getting it: a model that follows a
+format instruction can stop following it. So from 0.29.0 the opponent's
+call also carries the **shape its answer must have** — a JSON schema of
+the speech acts, the tensions and the prose, `src/elenchus/answer_format.py`
+— and the provider constrains the model's output to it as it is generated
+(Anthropic's *structured outputs*, `output_config.format`). An answer in
+prose only can then not be produced at all. The prompt is unchanged: it
+describes the same object, field by field.
+
+| Label | SHA-256 of the schema | First shipped | What it holds |
+| --- | --- | --- | --- |
+| `opponent/2026-12-13` | `0eb796d302b970eda7bd52719060095f152fb9d2e40cf74f48a40acfe1e14754` | 0.29.0 | `speech_acts` (the six types; `proposition`, `target_tension_id`, `old_proposition`, `source` optional), `new_tensions` (`gamma`, `delta`, `reason`), `response`. |
+
+The hash is of the schema as canonical JSON (`answer_format.canonical`).
+
+- **Where it applies:** the Elenchus opponent's turns — a participant's,
+  and the probe set's, which must be asked the same way — on the
+  Anthropic protocol, with the Phase B speech acts off (the study's
+  setting). Not the baseline assistant, whose answers are prose by
+  design, nor the report summary or the model check. An
+  OpenAI-compatible provider is not sent it (support varies by
+  provider); those turns are recorded as unconstrained.
+- **What is recorded:** each turn's `turn_log.output_schema` is the
+  label the call carried (NULL: none), and `stop_reason` why the
+  provider says the reply ended. A reply ended by the token limit
+  (`max_tokens`) can fall short of the format, and a safety refusal
+  (`refusal`) may not follow it; both are logged at WARNING, and a turn
+  that came back without its structure all the same is counted as
+  prose only (`reply_structure.py`) and named in the roster's to-do
+  list. The export manifest's `versions.answer_format` and the System
+  tab carry the label and hash.
+- **Changing it** is model input in a study, as a prompt edit is: a new
+  label (`opponent/YYYY-MM-DD`), the pins in `tests/test_answer_format.py`,
+  this table and the changelog, together.
+
 ## History
 
 | Label | SHA-256 of the text | First shipped | What changed |

@@ -58,10 +58,12 @@ class _Model:
             model="m",
         )
 
-    def chat(self, messages, *, system=None, max_tokens=2000, model=None):
+    def chat(self, messages, *, system=None, max_tokens=2000, model=None, output_schema=None):
         return self._answer(messages)
 
-    async def achat(self, messages, *, system=None, max_tokens=2000, model=None):
+    async def achat(
+        self, messages, *, system=None, max_tokens=2000, model=None, output_schema=None
+    ):
         return self._answer(messages)
 
 

@@ -61,10 +61,12 @@ class RecordingClient:
             model=self.model,
         )
 
-    def chat(self, messages, *, system=None, max_tokens=2000, model=None):
+    def chat(self, messages, *, system=None, max_tokens=2000, model=None, output_schema=None):
         return self._respond(messages, system)
 
-    async def achat(self, messages, *, system=None, max_tokens=2000, model=None):
+    async def achat(
+        self, messages, *, system=None, max_tokens=2000, model=None, output_schema=None
+    ):
         return self._respond(messages, system)
 
     def last_user_content(self) -> str:

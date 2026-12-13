@@ -15,7 +15,7 @@ from collections.abc import Callable
 from anthropic import Anthropic, AsyncAnthropic
 from openai import AsyncOpenAI, OpenAI
 
-from . import prompts, turn_log
+from . import answer_format, prompts, turn_log
 from .dialectical_state import DialecticalState
 from .llm_client import (
     PROVIDER_DEFAULT_TEMPERATURE,
@@ -465,12 +465,25 @@ class Opponent:
             max_call_s=limits["call_seconds"],
         )
 
+    def _answer_format(self) -> dict | None:
+        """The schema an opponent turn's answer must follow
+        (answer_format.py), or None when there is none to send: with the
+        Phase B speech acts on, which the schema does not include."""
+        return None if self.enable_phase_b else answer_format.SCHEMA
+
+    @staticmethod
+    def _format_kwargs(output_schema: dict | None) -> dict:
+        """Pass a schema to the client only when there is one, so a
+        call without one is made exactly as before."""
+        return {} if output_schema is None else {"output_schema": output_schema}
+
     def _chat(
         self,
         messages: list[dict],
         system: str | None = None,
         max_tokens: int = 2000,
         on_result: "Callable[[ChatResult], None] | None" = None,
+        output_schema: dict | None = None,
     ) -> str:
         """Sync chat call. Delegates to the LLMClient for
         classification + retry; on failure surfaces an exception so
@@ -484,7 +497,9 @@ class Opponent:
         spent. Errors raised inside the callback are caught and
         logged — usage recording should never break the user-facing
         path."""
-        result = self._llm_client.chat(messages, system=system, max_tokens=max_tokens)
+        result = self._llm_client.chat(
+            messages, system=system, max_tokens=max_tokens, **self._format_kwargs(output_schema)
+        )
         if on_result is not None:
             try:
                 on_result(result)
@@ -500,13 +515,16 @@ class Opponent:
         system: str | None = None,
         max_tokens: int = 2000,
         on_result: "Callable[[ChatResult], None] | None" = None,
+        output_schema: dict | None = None,
     ) -> str:
         """Async chat call. See `_chat` for the result-vs-exception
         contract and the `on_result` semantics. Async callers in
         particular benefit because the LLMClient uses `asyncio.sleep`
         for retry backoff, so the event loop stays responsive while
         we wait out a rate-limit."""
-        result = await self._llm_client.achat(messages, system=system, max_tokens=max_tokens)
+        result = await self._llm_client.achat(
+            messages, system=system, max_tokens=max_tokens, **self._format_kwargs(output_schema)
+        )
         if on_result is not None:
             try:
                 on_result(result)
@@ -752,6 +770,7 @@ Retracted:{self._fmt_list(s["retracted"], atom_ids)}"""
                 on_result=self._capturing(
                     turn, actor_id=actor_id, base_id=base_id, purpose="dialectic_turn"
                 ),
+                output_schema=self._answer_format(),
             )
         except LLMCallError:
             self._record_failed_turn("elenchus", user_message, state, turn)
@@ -813,6 +832,7 @@ Retracted:{self._fmt_list(s["retracted"], atom_ids)}"""
                 on_result=self._capturing(
                     turn, actor_id=actor_id, base_id=base_id, purpose=purpose
                 ),
+                output_schema=self._answer_format(),
             )
         except LLMCallError:
             if lock is None:
@@ -970,6 +990,12 @@ Retracted:{self._fmt_list(s["retracted"], atom_ids)}"""
             "history_window": turn.get("history_window"),
             "summary_included": turn.get("summary_included"),
             "history_as_written": turn.get("history_as_written"),
+            # The answer format the call was constrained by, if it was.
+            "output_schema": (
+                answer_format.VERSION
+                if getattr(turn.get("chat_result"), "constrained", False)
+                else None
+            ),
             "system_prompt_name": name,
             "system_prompt_sha256": sha,
             "system_prompt_version": version,

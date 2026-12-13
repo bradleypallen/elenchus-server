@@ -34,6 +34,7 @@ import pytest
 from anthropic.resources.messages import AsyncMessages, Messages
 from openai.resources.chat.completions import AsyncCompletions, Completions
 
+from elenchus import answer_format
 from elenchus.llm_client import ChatCategory, _ProviderAdapter
 from elenchus.opponent import Opponent
 
@@ -41,14 +42,16 @@ MESSAGES = [{"role": "user", "content": "Reply with the single word: ok"}]
 SAMPLING = {"temperature", "top_p", "top_k"}
 
 
-def _sent(protocol: str, temperature: float | None = None) -> dict:
-    """The arguments of a call as the application builds them."""
+def _sent(protocol: str, temperature: float | None = None, *, formatted: bool = False) -> dict:
+    """The arguments of a call as the application builds them — with
+    the opponent's answer format when `formatted` (answer_format.py)."""
     return _ProviderAdapter(protocol=protocol).build_kwargs(
         model="a-model",
         messages=MESSAGES,
         system="A system prompt.",
         max_tokens=8,
         temperature=temperature,
+        output_schema=answer_format.SCHEMA if formatted else None,
     )
 
 
@@ -68,8 +71,9 @@ class TestWhatWeSendIsAccepted:
         assert not SAMPLING & set(_sent("anthropic", configured))
 
     @pytest.mark.parametrize("method", [Messages.create, AsyncMessages.create])
-    def test_the_anthropic_library(self, method):
-        refused = _refused(method, _sent("anthropic"))
+    @pytest.mark.parametrize("formatted", [False, True])
+    def test_the_anthropic_library(self, method, formatted):
+        refused = _refused(method, _sent("anthropic", formatted=formatted))
         assert not refused, (
             f"anthropic {anthropic.__version__} has no parameter for {refused}: every call "
             "to the model would fail. Keep the library at a version that accepts them "
@@ -78,8 +82,9 @@ class TestWhatWeSendIsAccepted:
 
     @pytest.mark.parametrize("method", [Completions.create, AsyncCompletions.create])
     @pytest.mark.parametrize("configured", [None, 0.2])
-    def test_the_openai_library(self, method, configured):
-        refused = _refused(method, _sent("openai", configured))
+    @pytest.mark.parametrize("formatted", [False, True])
+    def test_the_openai_library(self, method, configured, formatted):
+        refused = _refused(method, _sent("openai", configured, formatted=formatted))
         assert not refused, (
             f"openai {openai.__version__} has no parameter for {refused}: every call "
             "through an OpenAI-compatible provider would fail."
@@ -320,7 +325,14 @@ class TestARoundTripOverHttp:
             monkeypatch.delenv(name.lower(), raising=False)
         _StandIn.seen.clear()
 
-    def _ask(self, protocol: str, address: str, case: str, temperature: float | None = None):
+    def _ask(
+        self,
+        protocol: str,
+        address: str,
+        case: str,
+        temperature: float | None = None,
+        output_schema: dict | None = None,
+    ):
         opponent = Opponent(
             model=case,
             api_key="sk-made-up-for-the-stand-in",
@@ -329,7 +341,10 @@ class TestARoundTripOverHttp:
             temperature=temperature,
         )
         opponent._llm_client.base_backoff_s = 0.0  # the stand-in asks for 20 ms; wait no longer
-        return opponent._llm_client.chat(MESSAGES, system="A system prompt.", max_tokens=8)
+        extra = {} if output_schema is None else {"output_schema": output_schema}
+        return opponent._llm_client.chat(
+            MESSAGES, system="A system prompt.", max_tokens=8, **extra
+        )
 
     @pytest.mark.parametrize("protocol", ["anthropic", "openai"])
     @pytest.mark.parametrize("case", ["plain", "compressed"])
@@ -369,6 +384,24 @@ class TestARoundTripOverHttp:
         (request,) = _StandIn.seen
         assert request["path"] == "/v1/messages"
         assert sorted(request["body"]) == ["max_tokens", "messages", "model", "system"]
+
+    def test_the_answer_format_reaches_anthropic_as_structured_outputs(self, stand_in):
+        """The opponent's answer format (answer_format.py), exactly as the
+        API documents it: `output_config.format`, a JSON schema."""
+        result = self._ask("anthropic", stand_in, "plain", output_schema=answer_format.SCHEMA)
+        (request,) = _StandIn.seen
+        assert request["body"]["output_config"] == {
+            "format": {"type": "json_schema", "schema": answer_format.SCHEMA}
+        }
+        assert result.constrained is True and result.stop_reason == "end_turn"
+
+    def test_the_answer_format_is_not_sent_to_an_openai_compatible_provider(self, stand_in):
+        """Support varies by provider: the turn is recorded unconstrained
+        and the prose-only count still watches it."""
+        result = self._ask("openai", stand_in, "plain", output_schema=answer_format.SCHEMA)
+        (request,) = _StandIn.seen
+        assert sorted(request["body"]) == ["max_tokens", "messages", "model"]
+        assert result.constrained is False and result.stop_reason == "stop"
 
     @pytest.mark.parametrize(
         ("protocol", "case", "category"),

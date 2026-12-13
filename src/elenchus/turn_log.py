@@ -91,6 +91,7 @@ def record_turn(
     history_window: int | None = None,
     summary_included: bool | None = None,
     history_as_written: int | None = None,
+    output_schema: str | None = None,
     system_prompt_name: str | None = None,
     system_prompt_sha256: str | None = None,
     system_prompt_version: str | None = None,
@@ -114,7 +115,9 @@ def record_turn(
 
     `history_as_written` (base migration 0008) is how many of the
     model's earlier replies the request carried as it wrote them; see
-    `messages_sent`.
+    `messages_sent`. `output_schema` (0009) is the label of the answer
+    format the call was constrained by (answer_format.py), and the
+    reply's `stop_reason` comes from `chat_result`.
     """
     if turn_id is None:
         turn_id = next_turn_id(con)
@@ -127,8 +130,8 @@ def record_turn(
         "assistant_conversation_id, model, attempts, latency_ms, prompt_tokens, "
         "completion_tokens, error_category, error_message, "
         "response_model, request_id, temperature, max_tokens, system_prompt_version, "
-        "draft_snapshot_id, history_as_written) "
-        "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+        "draft_snapshot_id, history_as_written, output_schema, stop_reason) "
+        "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
         [
             turn_id,
             now_utc(),
@@ -163,11 +166,13 @@ def record_turn(
             system_prompt_version,
             draft_snapshot_id,
             history_as_written,
+            output_schema,
+            getattr(chat_result, "stop_reason", None) or None,
         ],
     )
     logger.info(
         "turn_log #%d: mode=%s outcome=%s parse=%s model=%s latency_ms=%s tokens=%s/%s "
-        "prompt=%s history=%s as_written=%s",
+        "prompt=%s history=%s as_written=%s format=%s stop=%s",
         turn_id,
         mode,
         outcome,
@@ -179,6 +184,8 @@ def record_turn(
         system_prompt_version,
         history_window,
         history_as_written,
+        output_schema,
+        getattr(chat_result, "stop_reason", None) or None,
     )
     return turn_id
 

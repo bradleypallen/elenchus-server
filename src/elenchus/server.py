@@ -28,8 +28,8 @@ from pydantic import BaseModel, ConfigDict
 
 from . import __version__ as elenchus_version
 from . import alerting as alerting_mod
-from . import audit as audit_mod
 from . import (
+    answer_format,
     audit_log,
     auth,
     backup_schedule,
@@ -59,6 +59,7 @@ from . import (
     turn_log,
     withdrawal,
 )
+from . import audit as audit_mod
 from . import backup as backup_mod
 from . import cost_ledger as cost_ledger_mod
 from . import costs as costs_mod
@@ -231,6 +232,11 @@ def _settle_prompt_override() -> None:
             prompts.refuse_override(
                 f"this instance carries a registered study ({', '.join(seeded)}); its prompts are frozen"
             )
+    logger.info(
+        "Answer format: %s sha256=%s (the opponent's answers, on the Anthropic protocol)",
+        answer_format.VERSION,
+        answer_format.sha256()[:12],
+    )
     for family, info in prompts.versions().items():
         logger.info(
             "Prompt %s: %s sha256=%s%s",
@@ -1475,6 +1481,9 @@ def admin_system(request: Request, actor: dict = Depends(auth.require_admin)):
         "prompts": {
             "versions": prompts.versions(),
             "override_active": prompts.override_active(),
+            # The shape the opponent's answers are held to (structured
+            # outputs): label and hash, as the export manifest carries it.
+            "answer_format": answer_format.identity(),
         },
         "email": {
             "backend": email_service_mod.active_backend(),

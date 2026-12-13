@@ -198,6 +198,12 @@ class ChatResult:
     # `attempts` above is the number of requests actually made.
     waited_ms: int = 0
     retry_after_s: float | None = None
+    # Whether the request carried an answer format (structured outputs,
+    # `answer_format.py`), and why the provider says the reply ended
+    # (Anthropic `stop_reason`, OpenAI `finish_reason`; empty if unknown).
+    # A reply that hit the token limit may be cut short of its format.
+    constrained: bool = False
+    stop_reason: str = ""
     # Free-form metadata that subscribers may attach (e.g. trace id).
     metadata: dict[str, Any] = field(default_factory=dict)
 
@@ -392,7 +398,13 @@ class _ProviderAdapter:
         system: str | None,
         max_tokens: int,
         temperature: float | None = None,
+        output_schema: dict | None = None,
     ) -> dict:
+        """The request's arguments. `output_schema`, when given, is the
+        JSON schema the answer must follow (structured outputs): sent as
+        `output_config.format` on the Anthropic protocol, and not at all on
+        an OpenAI-compatible one, whose support varies by provider — the
+        caller learns which from `ChatResult.constrained`."""
         if self.protocol == "openai":
             oai_messages = []
             if system:
@@ -407,6 +419,10 @@ class _ProviderAdapter:
             kwargs = {"model": model, "max_tokens": max_tokens, "messages": messages}
             if system:
                 kwargs["system"] = system
+            if output_schema is not None:
+                kwargs["output_config"] = {
+                    "format": {"type": "json_schema", "schema": output_schema}
+                }
         # Anthropic: no sampling parameter, whatever the caller passed.
         temperature = sendable_temperature(self.protocol, temperature)
         if temperature is not None:
@@ -424,6 +440,17 @@ class _ProviderAdapter:
             model if isinstance(model, str) else "",
             rid if isinstance(rid, str) else "",
         )
+
+    def extract_stop_reason(self, response) -> str:
+        """Why the reply ended, as the provider says: `end_turn`,
+        `max_tokens`, `refusal`… (Anthropic) or `stop`, `length`…
+        (OpenAI). Empty when absent."""
+        if self.protocol == "openai":
+            choices = getattr(response, "choices", None) or []
+            reason = getattr(choices[0], "finish_reason", None) if choices else None
+        else:
+            reason = getattr(response, "stop_reason", None)
+        return reason if isinstance(reason, str) else ""
 
     def extract_text(self, response) -> str:
         if self.protocol == "openai":
@@ -525,6 +552,7 @@ class LLMClient:
         system: str | None = None,
         max_tokens: int = 2000,
         model: str | None = None,
+        output_schema: dict | None = None,
     ) -> ChatResult:
         """Synchronous chat call. Retries internally on retryable
         categories. Always returns a `ChatResult` — never raises."""
@@ -543,8 +571,14 @@ class LLMClient:
             system=system,
             max_tokens=max_tokens,
             temperature=self.temperature,
+            output_schema=output_schema,
         )
-        call = _Call(model=use_model, max_tokens=max_tokens, limit_s=self.max_call_s)
+        call = _Call(
+            model=use_model,
+            max_tokens=max_tokens,
+            limit_s=self.max_call_s,
+            constrained="output_config" in kwargs,
+        )
 
         for attempt in range(1, self.max_attempts + 1):
             call.attempts = attempt
@@ -569,6 +603,7 @@ class LLMClient:
         system: str | None = None,
         max_tokens: int = 2000,
         model: str | None = None,
+        output_schema: dict | None = None,
     ) -> ChatResult:
         """Async chat call — same contract as `chat()`, but awaitable
         and uses `asyncio.sleep` for backoff so the event loop stays
@@ -588,8 +623,14 @@ class LLMClient:
             system=system,
             max_tokens=max_tokens,
             temperature=self.temperature,
+            output_schema=output_schema,
         )
-        call = _Call(model=use_model, max_tokens=max_tokens, limit_s=self.max_call_s)
+        call = _Call(
+            model=use_model,
+            max_tokens=max_tokens,
+            limit_s=self.max_call_s,
+            constrained="output_config" in kwargs,
+        )
 
         for attempt in range(1, self.max_attempts + 1):
             call.attempts = attempt
@@ -638,10 +679,12 @@ class LLMClient:
         text = self._adapter.extract_text(response)
         resp_model, req_id = self._adapter.extract_identity(response)
         p_tok, c_tok = self._adapter.extract_usage(response)
+        stop_reason = self._adapter.extract_stop_reason(response)
         elapsed_ms = int((time.monotonic() - call.started) * 1000)
         logger.info(
             "LLM call ok: model=%s response_model=%s request_id=%s attempts=%d "
-            "latency_ms=%d waited_ms=%d prompt_tokens=%d completion_tokens=%d",
+            "latency_ms=%d waited_ms=%d prompt_tokens=%d completion_tokens=%d "
+            "stop_reason=%s constrained=%s",
             call.model,
             resp_model,
             req_id,
@@ -650,7 +693,18 @@ class LLMClient:
             int(call.waited_s * 1000),
             p_tok,
             c_tok,
+            stop_reason or "-",
+            call.constrained,
         )
+        if stop_reason in ("max_tokens", "length", "refusal"):
+            logger.warning(
+                "LLM reply ended by %s (model=%s request_id=%s, %d output tokens): "
+                "it may be cut short of its format",
+                stop_reason,
+                resp_model or call.model,
+                req_id,
+                c_tok,
+            )
         return ChatResult(
             category=ChatCategory.SUCCESS,
             text=text,
@@ -664,6 +718,8 @@ class LLMClient:
             response_model=resp_model,
             request_id=req_id,
             waited_ms=int(call.waited_s * 1000),
+            constrained=call.constrained,
+            stop_reason=stop_reason,
         )
 
     def _after_failure(self, call: _Call, exc: BaseException) -> float | None:
@@ -739,6 +795,7 @@ class LLMClient:
             exception_type=type(call.last_error).__name__ if call.last_error else None,
             waited_ms=int(call.waited_s * 1000),
             retry_after_s=call.asked_s,
+            constrained=call.constrained,
         )
 
 
@@ -756,3 +813,4 @@ class _Call:
     last_error: BaseException | None = None
     asked_s: float | None = None
     stopped: str = ""
+    constrained: bool = False
