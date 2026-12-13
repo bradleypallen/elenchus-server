@@ -27,6 +27,47 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   OpenAI library too: on 3.68.0 beside brotli 1.1.0 a compressed reply
   could not be read, and the check said so.
 
+### Fixed
+
+- **One failing model call was nine requests, and could keep a person
+  waiting for as long as the provider said.** The application tries a
+  failed call again, and each provider library, left to its defaults,
+  tried twice more *inside* each of those attempts: three attempts were
+  recorded and nine requests were made. Worse, the libraries wait as long
+  as the provider's `Retry-After` header asks before their own retries —
+  the Anthropic library with no limit at all, the OpenAI library up to
+  two minutes. Measured against a stand-in provider: a reply asking for
+  3 seconds kept the caller 21 seconds; one asking for 20 seconds, 123
+  seconds — past the 120 the reverse proxy waits, after which the person
+  sees an error while the request runs on. Now **one layer retries**: the
+  provider clients are built to make no retries of their own, and
+  `LLMClient` makes at most four requests, waiting 1, 2 and 4 seconds
+  between them or what the provider asked when that is longer, and
+  **never more than 30 seconds in all**. A wait that would not fit is not
+  begun: the call ends, and the person is told how long the provider
+  asked for (*"The AI service is busy. Please send your message again in
+  about 45 seconds."*) instead of watching a spinner. The same cases now:
+  asked for 3 seconds, 10 seconds and four requests; asked for 20, 20
+  seconds and two requests; asked for 300, an answer at once.
+- **`attempts` is now the number of requests made** — in the turn log,
+  the usage table, the Costs tab's *retry attempts* and the alert. It was
+  the application's own count, a third of the truth when calls failed. A
+  call's result also records how long it waited between requests and what
+  the provider last asked for; the journal line for every call carries
+  both.
+
+### Known, and not changed here
+
+- **One request to the provider has no limit shorter than ten minutes**
+  (the libraries' own; the application passes none). A provider that
+  accepts a request and does not answer holds the caller that long, once
+  per attempt — four times now, nine before. And a request the reverse
+  proxy has given up on still runs to its end: if the reply then arrives,
+  the turn is recorded although the person saw an error (measured). A
+  limit on a whole call is a decision about how long a real turn may
+  take; `docs/OPERATIONS.md` §5 says what the proxy's setting decides
+  meanwhile.
+
 ### Added
 
 - **A round trip over HTTP in the test suite**

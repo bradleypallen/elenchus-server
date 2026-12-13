@@ -295,6 +295,17 @@ If it is wrong, set `ELENCHUS_PUBLIC_URL` (§2) and restart. A proxy on
 *another* machine must also be named in uvicorn's `FORWARDED_ALLOW_IPS`,
 and the application must then listen on an address that proxy can reach.
 
+**What `proxy_read_timeout` decides.** When the proxy stops waiting, the
+application does not: the request goes on, and if the model's reply then
+arrives the turn is recorded — the person saw an error and finds the reply
+on the next reload. So the proxy's patience must stay well above what a
+turn can take. The application itself bounds only the *waiting between
+attempts* of a model call: at most four requests and 30 seconds of
+waiting in all, and when the provider asks for a longer wait than fits
+(`Retry-After`), the call ends at once and the person is told how long.
+One request to the provider is not bounded by the application: the
+provider libraries' own limit applies, ten minutes.
+
 ```bash
 sudo ln -s /etc/nginx/sites-available/elenchus /etc/nginx/sites-enabled/
 sudo nginx -t && sudo systemctl reload nginx

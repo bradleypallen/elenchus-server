@@ -26,14 +26,34 @@ hierarchies in `anthropic` (>= 0.40) and `openai` (>= 1.0). Unknown
 exceptions fall into `UNKNOWN`. That category is non-retryable so a
 genuinely novel failure surfaces immediately instead of silently
 burning retries.
+
+**One layer of retries, and this is it.** The provider clients are
+built with `max_retries=0` (`Opponent._client_kwargs`). Left to their
+defaults the libraries retry twice inside each attempt made here — one
+failing call was nine requests with three recorded — and wait as long
+as the provider's `Retry-After` header says, the Anthropic library
+without any limit: a reply asking for 20 seconds kept the caller 123
+seconds (six waits), past the reverse proxy's patience. Here the
+attempts are counted, what the provider asks is honoured only while it
+fits `max_total_wait_s`, and a `ChatResult` says what happened:
+`attempts` is the number of requests made, `waited_ms` the time spent
+between them, `retry_after_s` what the provider last asked for.
+
+What is *not* bounded here is one request: no timeout is passed to the
+libraries, so theirs applies — ten minutes — and a provider that
+accepts a request and never answers holds the caller that long, once
+per attempt.
 """
 
 from __future__ import annotations
 
 import asyncio
+import email.utils
 import logging
+import math
 import time
 from dataclasses import dataclass, field
+from datetime import UTC, datetime
 from enum import StrEnum
 from typing import Any
 
@@ -117,6 +137,11 @@ class ChatResult:
     request_id: str = ""
     temperature: float | None = None
     max_tokens: int | None = None
+    # The retries: time spent waiting between attempts, and what the
+    # provider last asked the caller to wait (`Retry-After`), if it did.
+    # `attempts` above is the number of requests actually made.
+    waited_ms: int = 0
+    retry_after_s: float | None = None
     # Free-form metadata that subscribers may attach (e.g. trace id).
     metadata: dict[str, Any] = field(default_factory=dict)
 
@@ -240,6 +265,59 @@ def _classify_status_code(status: int, msg: str) -> ChatCategory:
     return ChatCategory.UNKNOWN
 
 
+# ── What the provider asked for ──────────────────────────────────────
+
+
+def _reply_header(exc: BaseException, name: str) -> str | None:
+    """A header of the HTTP reply that came with `exc`, if there was one."""
+    headers = getattr(getattr(exc, "response", None), "headers", None)
+    if headers is None:
+        return None
+    try:
+        value = headers.get(name)
+    except Exception:  # noqa: BLE001 — a stand-in that is not a mapping
+        return None
+    return value if isinstance(value, str) else None
+
+
+def provider_retry_after(exc: BaseException) -> float | None:
+    """Seconds the provider asked the caller to wait before another
+    request: `retry-after-ms` (milliseconds, which both providers send),
+    else `Retry-After` — a number of seconds or an HTTP date. None when
+    there was no reply, no such header, or nothing usable in it (not a
+    number, not finite, not in the future)."""
+    seconds: float | None = None
+    in_ms = _reply_header(exc, "retry-after-ms")
+    if in_ms is not None:
+        try:
+            seconds = float(in_ms) / 1000
+        except ValueError:
+            seconds = None
+    if seconds is None:
+        raw = _reply_header(exc, "retry-after")
+        if raw is None:
+            return None
+        try:
+            seconds = float(raw)
+        except ValueError:
+            try:
+                when = email.utils.parsedate_to_datetime(raw)
+            except (TypeError, ValueError, IndexError):
+                return None
+            if when.tzinfo is None:
+                when = when.replace(tzinfo=UTC)
+            seconds = (when - datetime.now(UTC)).total_seconds()
+    if not math.isfinite(seconds) or seconds <= 0:
+        return None
+    return seconds
+
+
+def provider_forbids_retry(exc: BaseException) -> bool:
+    """`x-should-retry: false` on the reply — the provider's own word
+    that the same request again will not help."""
+    return (_reply_header(exc, "x-should-retry") or "").strip().lower() == "false"
+
+
 # ── The client ───────────────────────────────────────────────────────
 
 
@@ -320,13 +398,25 @@ class LLMClient:
 
     `sync_client` / `async_client` are the already-built SDK clients
     (anthropic.Anthropic / anthropic.AsyncAnthropic, or the OpenAI
-    equivalents). The LLMClient itself is protocol-aware via the
-    `protocol` argument, which switches the request-shape adapter.
+    equivalents), built to make no retries of their own. The LLMClient
+    itself is protocol-aware via the `protocol` argument, which
+    switches the request-shape adapter.
 
-    Backoff: `base_backoff_s * 2**attempt`, so 1s, 2s, 4s for the
-    default `base_backoff_s=1.0` and `max_attempts=3`. Total wall-clock
-    wait ≤ 7s before giving up; chosen to be short enough that a
-    user-facing route can still return within a normal HTTP timeout.
+    The retry policy, all of it:
+
+    * A failure in a retryable category is tried again, up to
+      `max_attempts` requests in all (4).
+    * Before each further request it waits `base_backoff_s * 2**n` —
+      1 s, 2 s, 4 s — or what the provider asked for (`Retry-After`),
+      whichever is longer.
+    * The waits of one call add up to at most `max_total_wait_s` (30 s).
+      A wait that would not fit is not begun: the call ends there, and
+      the result says how long the provider asked for. So does a reply
+      that carries `x-should-retry: false`.
+
+    With no `Retry-After` that is 7 s of waiting; never more than 30 s.
+    The time the requests themselves take is on top of it, and nothing
+    here bounds that (see the module docstring).
     """
 
     def __init__(
@@ -336,15 +426,18 @@ class LLMClient:
         model: str,
         sync_client=None,
         async_client=None,
-        max_attempts: int = 3,
+        max_attempts: int = 4,
         base_backoff_s: float = 1.0,
         max_backoff_s: float = 8.0,
+        max_total_wait_s: float = 30.0,
         temperature: float | None = None,
     ):
         if max_attempts < 1:
             raise ValueError("max_attempts must be >= 1")
         if base_backoff_s < 0:
             raise ValueError("base_backoff_s must be >= 0")
+        if max_total_wait_s < 0:
+            raise ValueError("max_total_wait_s must be >= 0")
         self.protocol = protocol
         self.model = model
         self.sync_client = sync_client
@@ -352,6 +445,7 @@ class LLMClient:
         self.max_attempts = max_attempts
         self.base_backoff_s = base_backoff_s
         self.max_backoff_s = max_backoff_s
+        self.max_total_wait_s = max_total_wait_s
         # What a request will carry — and so what each result records.
         self.temperature = sendable_temperature(protocol, temperature)
         self._adapter = _ProviderAdapter(protocol=protocol)
@@ -384,80 +478,21 @@ class LLMClient:
             max_tokens=max_tokens,
             temperature=self.temperature,
         )
-
-        started = time.monotonic()
-        last_error: BaseException | None = None
-        category = ChatCategory.UNKNOWN
+        call = _Call(model=use_model, max_tokens=max_tokens)
 
         for attempt in range(1, self.max_attempts + 1):
+            call.attempts = attempt
             try:
                 response = self._sync_send(kwargs)
-                text = self._adapter.extract_text(response)
-                resp_model, req_id = self._adapter.extract_identity(response)
-                p_tok, c_tok = self._adapter.extract_usage(response)
-                elapsed_ms = int((time.monotonic() - started) * 1000)
-                logger.info(
-                    "LLM call ok: model=%s response_model=%s request_id=%s attempts=%d "
-                    "latency_ms=%d prompt_tokens=%d completion_tokens=%d",
-                    use_model,
-                    resp_model,
-                    req_id,
-                    attempt,
-                    elapsed_ms,
-                    p_tok,
-                    c_tok,
-                )
-                return ChatResult(
-                    category=ChatCategory.SUCCESS,
-                    text=text,
-                    attempts=attempt,
-                    latency_ms=elapsed_ms,
-                    prompt_tokens=p_tok,
-                    completion_tokens=c_tok,
-                    model=use_model,
-                    temperature=self.temperature,
-                    max_tokens=max_tokens,
-                    response_model=resp_model,
-                    request_id=req_id,
-                )
+                return self._succeeded(call, response)
             except Exception as exc:  # noqa: BLE001 — we classify it
-                last_error = exc
-                category = classify_exception(exc)
-                if category in RETRYABLE and attempt < self.max_attempts:
-                    sleep = self._backoff_for(attempt)
-                    logger.warning(
-                        "LLM call failed (%s); attempt=%d/%d, retrying in %.1fs: %s",
-                        category.value,
-                        attempt,
-                        self.max_attempts,
-                        sleep,
-                        exc,
-                    )
-                    time.sleep(sleep)
-                    continue
-                # Non-retryable, or out of retries.
-                break
+                wait = self._after_failure(call, exc)
+                if wait is None:
+                    break
+                time.sleep(wait)
+                call.waited_s += wait
 
-        elapsed_ms = int((time.monotonic() - started) * 1000)
-        logger.error(
-            "LLM call failed: model=%s category=%s attempts=%d latency_ms=%d error=%s",
-            use_model,
-            category.value,
-            self.max_attempts if category in RETRYABLE else 1,
-            elapsed_ms,
-            last_error,
-        )
-        return ChatResult(
-            category=category,
-            text="",
-            attempts=self.max_attempts if category in RETRYABLE else 1,
-            latency_ms=elapsed_ms,
-            model=use_model,
-            temperature=self.temperature,
-            max_tokens=max_tokens,
-            error_message=str(last_error) if last_error else None,
-            exception_type=type(last_error).__name__ if last_error else None,
-        )
+        return self._failed(call)
 
     # ── Async entry point ────────────────────────────────────────────
 
@@ -488,79 +523,21 @@ class LLMClient:
             max_tokens=max_tokens,
             temperature=self.temperature,
         )
-
-        started = time.monotonic()
-        last_error: BaseException | None = None
-        category = ChatCategory.UNKNOWN
+        call = _Call(model=use_model, max_tokens=max_tokens)
 
         for attempt in range(1, self.max_attempts + 1):
+            call.attempts = attempt
             try:
                 response = await self._async_send(kwargs)
-                text = self._adapter.extract_text(response)
-                resp_model, req_id = self._adapter.extract_identity(response)
-                p_tok, c_tok = self._adapter.extract_usage(response)
-                elapsed_ms = int((time.monotonic() - started) * 1000)
-                logger.info(
-                    "LLM call ok: model=%s response_model=%s request_id=%s attempts=%d "
-                    "latency_ms=%d prompt_tokens=%d completion_tokens=%d",
-                    use_model,
-                    resp_model,
-                    req_id,
-                    attempt,
-                    elapsed_ms,
-                    p_tok,
-                    c_tok,
-                )
-                return ChatResult(
-                    category=ChatCategory.SUCCESS,
-                    text=text,
-                    attempts=attempt,
-                    latency_ms=elapsed_ms,
-                    prompt_tokens=p_tok,
-                    completion_tokens=c_tok,
-                    model=use_model,
-                    temperature=self.temperature,
-                    max_tokens=max_tokens,
-                    response_model=resp_model,
-                    request_id=req_id,
-                )
+                return self._succeeded(call, response)
             except Exception as exc:  # noqa: BLE001 — we classify it
-                last_error = exc
-                category = classify_exception(exc)
-                if category in RETRYABLE and attempt < self.max_attempts:
-                    sleep = self._backoff_for(attempt)
-                    logger.warning(
-                        "LLM call failed (%s); attempt=%d/%d, retrying in %.1fs: %s",
-                        category.value,
-                        attempt,
-                        self.max_attempts,
-                        sleep,
-                        exc,
-                    )
-                    await asyncio.sleep(sleep)
-                    continue
-                break
+                wait = self._after_failure(call, exc)
+                if wait is None:
+                    break
+                await asyncio.sleep(wait)
+                call.waited_s += wait
 
-        elapsed_ms = int((time.monotonic() - started) * 1000)
-        logger.error(
-            "LLM call failed: model=%s category=%s attempts=%d latency_ms=%d error=%s",
-            use_model,
-            category.value,
-            self.max_attempts if category in RETRYABLE else 1,
-            elapsed_ms,
-            last_error,
-        )
-        return ChatResult(
-            category=category,
-            text="",
-            attempts=self.max_attempts if category in RETRYABLE else 1,
-            latency_ms=elapsed_ms,
-            model=use_model,
-            temperature=self.temperature,
-            max_tokens=max_tokens,
-            error_message=str(last_error) if last_error else None,
-            exception_type=type(last_error).__name__ if last_error else None,
-        )
+        return self._failed(call)
 
     # ── Internals ────────────────────────────────────────────────────
 
@@ -579,3 +556,119 @@ class LLMClient:
         1-indexed so the first retry waits `base_backoff_s`, the
         second `2 * base_backoff_s`, etc."""
         return min(self.base_backoff_s * (2 ** (attempt - 1)), self.max_backoff_s)
+
+    def _succeeded(self, call: _Call, response) -> ChatResult:
+        text = self._adapter.extract_text(response)
+        resp_model, req_id = self._adapter.extract_identity(response)
+        p_tok, c_tok = self._adapter.extract_usage(response)
+        elapsed_ms = int((time.monotonic() - call.started) * 1000)
+        logger.info(
+            "LLM call ok: model=%s response_model=%s request_id=%s attempts=%d "
+            "latency_ms=%d waited_ms=%d prompt_tokens=%d completion_tokens=%d",
+            call.model,
+            resp_model,
+            req_id,
+            call.attempts,
+            elapsed_ms,
+            int(call.waited_s * 1000),
+            p_tok,
+            c_tok,
+        )
+        return ChatResult(
+            category=ChatCategory.SUCCESS,
+            text=text,
+            attempts=call.attempts,
+            latency_ms=elapsed_ms,
+            prompt_tokens=p_tok,
+            completion_tokens=c_tok,
+            model=call.model,
+            temperature=self.temperature,
+            max_tokens=call.max_tokens,
+            response_model=resp_model,
+            request_id=req_id,
+            waited_ms=int(call.waited_s * 1000),
+        )
+
+    def _after_failure(self, call: _Call, exc: BaseException) -> float | None:
+        """Record a failed request on `call` and say how long to wait
+        before the next one — or None when there is to be no next one.
+        When that is for a reason other than the category or the number
+        of requests, the reason is left on `call.stopped`."""
+        call.last_error = exc
+        call.category = classify_exception(exc)
+        call.asked_s = provider_retry_after(exc)
+        if call.category not in RETRYABLE:
+            return None
+        if call.attempts >= self.max_attempts:
+            return None
+        if provider_forbids_retry(exc):
+            call.stopped = "not retried: the provider said another request would not help"
+            return None
+        wait = max(self._backoff_for(call.attempts), call.asked_s or 0.0)
+        if call.waited_s + wait > self.max_total_wait_s:
+            if call.asked_s is not None and call.asked_s >= wait:
+                call.stopped = (
+                    f"not retried: the provider asked to wait {call.asked_s:.0f} s, and a call "
+                    f"waits at most {self.max_total_wait_s:.0f} s in all"
+                )
+            else:
+                call.stopped = (
+                    f"not retried: a call waits at most {self.max_total_wait_s:.0f} s in all"
+                )
+            return None
+        logger.warning(
+            "LLM call failed (%s); request %d of at most %d, next in %.1fs%s: %s",
+            call.category.value,
+            call.attempts,
+            self.max_attempts,
+            wait,
+            f" (the provider asked for {call.asked_s:.1f}s)" if call.asked_s is not None else "",
+            exc,
+        )
+        return wait
+
+    def _failed(self, call: _Call) -> ChatResult:
+        elapsed_ms = int((time.monotonic() - call.started) * 1000)
+        logger.error(
+            "LLM call failed: model=%s category=%s attempts=%d latency_ms=%d waited_ms=%d "
+            "retry_after_s=%s%s error=%s",
+            call.model,
+            call.category.value,
+            call.attempts,
+            elapsed_ms,
+            int(call.waited_s * 1000),
+            f"{call.asked_s:.1f}" if call.asked_s is not None else "-",
+            f" ({call.stopped})" if call.stopped else "",
+            call.last_error,
+        )
+        message = str(call.last_error) if call.last_error else None
+        if message is not None and call.stopped:
+            message = f"{message} ({call.stopped})"
+        return ChatResult(
+            category=call.category,
+            text="",
+            attempts=call.attempts,
+            latency_ms=elapsed_ms,
+            model=call.model,
+            temperature=self.temperature,
+            max_tokens=call.max_tokens,
+            error_message=message,
+            exception_type=type(call.last_error).__name__ if call.last_error else None,
+            waited_ms=int(call.waited_s * 1000),
+            retry_after_s=call.asked_s,
+        )
+
+
+@dataclass
+class _Call:
+    """One call's progress through its attempts."""
+
+    model: str
+    max_tokens: int
+    started: float = field(default_factory=time.monotonic)
+    attempts: int = 0
+    waited_s: float = 0.0
+    category: ChatCategory = ChatCategory.UNKNOWN
+    last_error: BaseException | None = None
+    asked_s: float | None = None
+    stopped: str = ""

@@ -160,6 +160,57 @@ class TestMessageRouteFailureSurface:
         assert "simulated" not in detail["user_message"].lower()
         assert "Traceback" not in detail["user_message"]
 
+    def test_the_wait_the_provider_asked_for_is_said(self):
+        """A call that ended because the provider asked for a longer wait
+        than a call makes: the person is told how long, not "a few
+        seconds"."""
+        _create_user_with_base("rl-wait-test")
+        fail_result = self._make_failure(ChatCategory.RATE_LIMIT)
+        fail_result.retry_after_s = 42.0
+        with patch(
+            "elenchus.server.opponent.async_respond",
+            new=AsyncMock(side_effect=LLMCallError(fail_result)),
+        ):
+            r = client.post("/api/dialectics/rl-wait-test/message", json={"message": "hi"})
+        detail = r.json()["detail"]
+        assert r.status_code == 503 and detail["retry_after_s"] == 42.0
+        assert "about 45 seconds" in detail["user_message"]
+        assert "few seconds" not in detail["user_message"]
+
+    @pytest.mark.parametrize(
+        ("asked", "said"),
+        [
+            (0.4, "about 5 seconds"),
+            (20, "about 20 seconds"),
+            (21, "about 25 seconds"),
+            (89, "about 90 seconds"),
+            (90, "about 2 minutes"),
+            (300, "about 5 minutes"),
+            (301, "about 6 minutes"),
+        ],
+    )
+    def test_how_a_wait_is_said(self, asked, said):
+        from elenchus.server import _user_message_for_chat_result
+
+        result = self._make_failure(ChatCategory.PROVIDER_ERROR)
+        result.retry_after_s = asked
+        assert said in _user_message_for_chat_result(result)
+
+    def test_no_wait_asked_for_keeps_the_categorys_sentence(self):
+        from elenchus.server import _user_message_for_chat_result
+
+        for category in ChatCategory:
+            result = self._make_failure(category)
+            assert _user_message_for_chat_result(result) == _user_message_for_chat_category(
+                category
+            )
+        # ... and a wait on a failure that waiting will not cure changes nothing
+        result = self._make_failure(ChatCategory.AUTH_FAILURE)
+        result.retry_after_s = 30.0
+        assert _user_message_for_chat_result(result) == _user_message_for_chat_category(
+            ChatCategory.AUTH_FAILURE
+        )
+
     def test_auth_failure_returns_503(self):
         _create_user_with_base("auth-test")
         fail = self._make_failure(ChatCategory.AUTH_FAILURE)

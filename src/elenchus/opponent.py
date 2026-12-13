@@ -394,23 +394,27 @@ class Opponent:
             return os.environ.get("OPENAI_API_KEY") or os.environ.get("OPENROUTER_API_KEY")
         return os.environ.get("ANTHROPIC_API_KEY")
 
+    def _client_kwargs(self) -> dict:
+        """What every provider client is built with. `max_retries=0`:
+        `LLMClient` is the one layer that retries — it counts the
+        attempts, bounds the waiting and records both. Left to its
+        default, a provider library retries twice inside each of those
+        attempts (one failing call was nine requests, three recorded)
+        and waits as long as the provider's `Retry-After` says — on the
+        Anthropic library without limit."""
+        kwargs: dict = {"max_retries": 0}
+        if self._api_key:
+            kwargs["api_key"] = self._api_key
+        if self.base_url:
+            kwargs["base_url"] = self.base_url
+        return kwargs
+
     def _build_client(self):
         """Build the appropriate sync SDK client. Used by the CLI and by
         any sync code path that wants a blocking LLM call."""
         if self.protocol == "openai":
-            kwargs = {}
-            if self._api_key:
-                kwargs["api_key"] = self._api_key
-            if self.base_url:
-                kwargs["base_url"] = self.base_url
-            return OpenAI(**kwargs)
-        else:
-            kwargs = {}
-            if self._api_key:
-                kwargs["api_key"] = self._api_key
-            if self.base_url:
-                kwargs["base_url"] = self.base_url
-            return Anthropic(**kwargs)
+            return OpenAI(**self._client_kwargs())
+        return Anthropic(**self._client_kwargs())
 
     def _build_async_client(self):
         """Build the appropriate async SDK client. Used by the FastAPI
@@ -418,19 +422,8 @@ class Opponent:
         5–30 s LLM call. Mirrors `_build_client` exactly except for the
         SDK class."""
         if self.protocol == "openai":
-            kwargs = {}
-            if self._api_key:
-                kwargs["api_key"] = self._api_key
-            if self.base_url:
-                kwargs["base_url"] = self.base_url
-            return AsyncOpenAI(**kwargs)
-        else:
-            kwargs = {}
-            if self._api_key:
-                kwargs["api_key"] = self._api_key
-            if self.base_url:
-                kwargs["base_url"] = self.base_url
-            return AsyncAnthropic(**kwargs)
+            return AsyncOpenAI(**self._client_kwargs())
+        return AsyncAnthropic(**self._client_kwargs())
 
     def _build_llm_client(self):
         """Build the LLMClient wrapper that owns classification +

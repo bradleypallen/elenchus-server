@@ -228,6 +228,22 @@ _REFUSALS = {
 }
 
 
+_BUSY = {
+    "openai": {
+        "error": {
+            "message": "Rate limit reached for requests.",
+            "type": "requests",
+            "param": None,
+            "code": "rate_limit_exceeded",
+        }
+    },
+    "anthropic": {
+        "type": "error",
+        "error": {"type": "rate_limit_error", "message": "Rate limited."},
+    },
+}
+
+
 class _StandIn(BaseHTTPRequestHandler):
     """A provider that answers in each API's own shape. The model name in
     the request chooses the case; `seen` keeps what arrived."""
@@ -244,9 +260,18 @@ class _StandIn(BaseHTTPRequestHandler):
         case = body.get("model", "")
         type(self).seen.append({"path": self.path, "body": body})
         status, payload = _REFUSALS.get((api, case), (200, _REPLY[api]))
+        wait_header = None
+        if case.startswith("busy-"):  # busy-N: the first N requests are turned away
+            asked_before = sum(1 for r in type(self).seen if r["body"].get("model") == case) - 1
+            if case == "busy-long":
+                status, payload, wait_header = 429, _BUSY[api], ("retry-after", "300")
+            elif asked_before < int(case.split("-")[1]):
+                status, payload, wait_header = 429, _BUSY[api], ("retry-after-ms", "20")
         data = json.dumps(payload).encode()
         self.send_response(status)
         self.send_header("Content-Type", "application/json")
+        if wait_header:
+            self.send_header(*wait_header)
         if case == "compressed":
             data = gzip.compress(data)
             self.send_header("Content-Encoding", "gzip")
@@ -291,6 +316,7 @@ class TestARoundTripOverHttp:
             protocol=protocol,
             temperature=temperature,
         )
+        opponent._llm_client.base_backoff_s = 0.0  # the stand-in asks for 20 ms; wait no longer
         return opponent._llm_client.chat(MESSAGES, system="A system prompt.", max_tokens=8)
 
     @pytest.mark.parametrize("protocol", ["anthropic", "openai"])
@@ -344,3 +370,31 @@ class TestARoundTripOverHttp:
         result = self._ask(protocol, stand_in, case)
         assert result.category is category, result.error_message
         assert result.attempts == 1 and len(_StandIn.seen) == 1
+
+    @pytest.mark.parametrize("protocol", ["anthropic", "openai"])
+    def test_one_layer_of_retries(self, stand_in, protocol):
+        """Seen from the provider's side: the requests that arrive are the
+        attempts the application counts. With a library's own retries left
+        on, the first case arrives as three requests and is recorded as
+        one attempt, and the second as twelve requests recorded as four."""
+        result = self._ask(protocol, stand_in, "busy-2")
+        assert result.category is ChatCategory.SUCCESS, result.error_message
+        assert result.attempts == len(_StandIn.seen) == 3
+
+        _StandIn.seen.clear()
+        result = self._ask(protocol, stand_in, "busy-99")
+        assert result.category is ChatCategory.RATE_LIMIT
+        assert result.attempts == len(_StandIn.seen) == 4
+
+    @pytest.mark.parametrize("protocol", ["anthropic", "openai"])
+    def test_a_long_wait_the_provider_asks_for_is_not_waited(self, stand_in, protocol):
+        """`Retry-After: 300`. The Anthropic library, left to itself,
+        waits the five minutes, twice per attempt."""
+        import time
+
+        began = time.monotonic()
+        result = self._ask(protocol, stand_in, "busy-long")
+        assert time.monotonic() - began < 5
+        assert result.category is ChatCategory.RATE_LIMIT
+        assert result.attempts == len(_StandIn.seen) == 1
+        assert result.retry_after_s == 300.0 and result.waited_ms == 0

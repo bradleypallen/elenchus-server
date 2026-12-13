@@ -637,6 +637,29 @@ def _user_message_for_chat_category(category: ChatCategory) -> str:
     )
 
 
+def _about_how_long(seconds: float) -> str:
+    """A wait as a person would say it: "about 20 seconds", "about 2
+    minutes" — rounded up, never down, so it is not too early when over."""
+    if seconds < 90:
+        n = max(5, int(-(-seconds // 5) * 5))
+        return f"about {n} seconds"
+    return f"about {int(-(-seconds // 60))} minutes"
+
+
+def _user_message_for_chat_result(result) -> str:
+    """The sentence shown for a failed model call: the category's own —
+    and, when the provider said how long to wait before another request
+    (`ChatResult.retry_after_s`), that length in place of "a few
+    seconds". The call was ended without waiting that long (a call waits
+    30 s in all at most), so the person is told instead."""
+    asked = getattr(result, "retry_after_s", None)
+    if asked and result.category in (ChatCategory.RATE_LIMIT, ChatCategory.PROVIDER_ERROR):
+        return (
+            f"The AI service is busy. Please send your message again in {_about_how_long(asked)}."
+        )
+    return _user_message_for_chat_category(result.category)
+
+
 def _is_baseline_for_actor_and_base(actor_id: int, base_id: str) -> bool:
     """Whether `actor_id` has a live participant session in the
     `baseline` condition whose `base_id` matches the request's base.
@@ -6301,7 +6324,8 @@ async def _send_message_held(
             detail={
                 "category": e.result.category.value,
                 "attempts": e.result.attempts,
-                "user_message": _user_message_for_chat_category(e.result.category),
+                "retry_after_s": e.result.retry_after_s,
+                "user_message": _user_message_for_chat_result(e.result),
             },
         ) from e
     except Exception as e:

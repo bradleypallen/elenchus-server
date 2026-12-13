@@ -10,6 +10,7 @@ respects the retry policy.
 
 from __future__ import annotations
 
+from types import SimpleNamespace
 from unittest.mock import MagicMock
 
 import pytest
@@ -22,6 +23,8 @@ from elenchus.llm_client import (
     _classify_bad_request_message,
     _classify_status_code,
     classify_exception,
+    provider_forbids_retry,
+    provider_retry_after,
 )
 
 # ─── Helpers ──────────────────────────────────────────────────────────
@@ -495,3 +498,193 @@ class TestConfiguration:
     def test_negative_base_backoff_raises(self):
         with pytest.raises(ValueError):
             LLMClient(protocol="anthropic", model="x", base_backoff_s=-1.0)
+
+    def test_negative_total_wait_raises(self):
+        with pytest.raises(ValueError):
+            LLMClient(protocol="anthropic", model="x", max_total_wait_s=-1.0)
+
+
+# ─── One layer of retries ─────────────────────────────────────────────
+
+
+def _refusal(kind: str = "RateLimitError", **headers: str):
+    """A provider exception as the library raises it, with the reply's
+    headers on it — where a `Retry-After` is read from."""
+    import anthropic
+
+    cls = getattr(anthropic, kind)
+    exc = cls.__new__(cls)
+    Exception.__init__(exc, "429")
+    if headers:
+        exc.response = SimpleNamespace(
+            headers={k.replace("_", "-"): v for k, v in headers.items()}
+        )
+    return exc
+
+
+class TestWhatTheProviderAskedFor:
+    @pytest.mark.parametrize(
+        ("headers", "seconds"),
+        [
+            ({"retry_after": "20"}, 20.0),
+            ({"retry_after": "2.5"}, 2.5),
+            ({"retry_after_ms": "1500"}, 1.5),
+            ({"retry_after_ms": "1500", "retry_after": "9"}, 1.5),  # the finer one wins
+            ({"retry_after_ms": "soon", "retry_after": "9"}, 9.0),  # ... unless it says nothing
+        ],
+    )
+    def test_a_wait_is_read(self, headers, seconds):
+        assert provider_retry_after(_refusal(**headers)) == seconds
+
+    @pytest.mark.parametrize(
+        "headers",
+        [
+            {},
+            {"retry_after": "0"},
+            {"retry_after": "-3"},
+            {"retry_after": "nan"},
+            {"retry_after": "inf"},
+            {"retry_after": "in a while"},
+            {"retry_after": "Wed, 21 Oct 2015 07:28:00 GMT"},  # a date already past
+            {"x_should_retry": "true"},
+        ],
+    )
+    def test_nothing_usable_is_no_wait(self, headers):
+        assert provider_retry_after(_refusal(**headers)) is None
+
+    def test_a_date_is_read_as_the_time_until_it(self):
+        from datetime import UTC, datetime, timedelta
+        from email.utils import format_datetime
+
+        at = format_datetime(datetime.now(UTC) + timedelta(seconds=40), usegmt=True)
+        assert 37 < provider_retry_after(_refusal(retry_after=at)) <= 40
+
+    def test_an_exception_without_a_reply(self):
+        assert provider_retry_after(ConnectionError("no route")) is None
+        assert provider_forbids_retry(ConnectionError("no route")) is False
+
+    def test_the_providers_own_word_against_retrying(self):
+        assert provider_forbids_retry(_refusal(x_should_retry="false")) is True
+        assert provider_forbids_retry(_refusal(x_should_retry="true")) is False
+        assert provider_forbids_retry(_refusal(retry_after="3")) is False
+
+
+class TestOneLayerOfRetries:
+    """The waits of one call: the application's own 1, 2, 4 seconds, or
+    what the provider asked when that is longer — and never more than
+    thirty seconds in all, whatever the provider asked."""
+
+    @pytest.fixture
+    def slept(self, monkeypatch):
+        import elenchus.llm_client as mod
+
+        waits: list[float] = []
+        monkeypatch.setattr(mod.time, "sleep", lambda s: waits.append(s))
+
+        async def _async_sleep(s):
+            waits.append(s)
+
+        monkeypatch.setattr(mod.asyncio, "sleep", _async_sleep)
+        return waits
+
+    def _llm(self, side_effects, **kwargs):
+        client = _anthropic_client(side_effects)
+        return LLMClient(protocol="anthropic", model="m", sync_client=client, **kwargs), client
+
+    def test_four_requests_and_seven_seconds_by_default(self, slept):
+        llm, client = self._llm([_refusal()] * 4)
+        result = llm.chat([{"role": "user", "content": "hi"}])
+        assert slept == [1.0, 2.0, 4.0]
+        assert (result.attempts, client.messages.create.call_count) == (4, 4)
+        assert (result.waited_ms, result.retry_after_s) == (7000, None)
+        assert result.error_message == "429"  # the library's own words, nothing added
+
+    def test_a_short_wait_asked_for_is_waited(self, slept):
+        llm, client = self._llm([_refusal(retry_after="5"), _anthropic_response("ok")])
+        result = llm.chat([{"role": "user", "content": "hi"}])
+        assert result.ok and slept == [5.0]
+        assert (result.attempts, result.waited_ms) == (2, 5000)
+
+    def test_never_sooner_than_its_own_backoff(self, slept):
+        llm, _ = self._llm([_refusal(retry_after_ms="50")] * 4)
+        llm.chat([{"role": "user", "content": "hi"}])
+        assert slept == [1.0, 2.0, 4.0]
+
+    def test_a_wait_that_would_not_fit_is_not_begun(self, slept):
+        """Asked for 20 s each time: the first fits in the 30, a second
+        would not — two requests, twenty seconds, and it says why."""
+        llm, client = self._llm([_refusal(retry_after="20")] * 4)
+        result = llm.chat([{"role": "user", "content": "hi"}])
+        assert slept == [20.0]
+        assert (result.attempts, client.messages.create.call_count) == (2, 2)
+        assert (result.waited_ms, result.retry_after_s) == (20000, 20.0)
+        assert result.category == ChatCategory.RATE_LIMIT
+        assert "asked to wait 20 s" in result.error_message and "30 s" in result.error_message
+
+    @pytest.mark.parametrize("asked", ["45", "300", "86400"])
+    def test_a_long_wait_asked_for_ends_the_call_at_once(self, slept, asked):
+        llm, client = self._llm([_refusal(retry_after=asked)] * 4)
+        result = llm.chat([{"role": "user", "content": "hi"}])
+        assert slept == []
+        assert (result.attempts, client.messages.create.call_count) == (1, 1)
+        assert result.retry_after_s == float(asked) and result.waited_ms == 0
+
+    def test_the_provider_saying_not_to_retry_ends_it_too(self, slept):
+        llm, client = self._llm([_refusal("InternalServerError", x_should_retry="false")] * 4)
+        result = llm.chat([{"role": "user", "content": "hi"}])
+        assert slept == [] and result.attempts == 1
+        assert result.category == ChatCategory.PROVIDER_ERROR
+        assert "would not help" in result.error_message
+
+    @pytest.mark.parametrize("asked", [None, "0.2", "3", "7", "9.5", "10", "14", "16", "29", "31"])
+    def test_the_waits_never_add_up_to_more_than_the_limit(self, slept, asked):
+        headers = {"retry_after": asked} if asked else {}
+        llm, client = self._llm([_refusal(**headers)] * 4)
+        result = llm.chat([{"role": "user", "content": "hi"}])
+        assert sum(slept) <= 30.0
+        assert result.waited_ms == int(sum(slept) * 1000)
+        assert result.attempts == client.messages.create.call_count == len(slept) + 1
+
+    def test_the_limit_is_the_clients_own(self, slept):
+        llm, _ = self._llm([_refusal(retry_after="20")] * 4, max_total_wait_s=60.0)
+        result = llm.chat([{"role": "user", "content": "hi"}])
+        assert slept == [20.0, 20.0, 20.0] and result.attempts == 4
+
+    def test_the_async_path_does_the_same(self, slept):
+        import asyncio
+
+        client = _AsyncAnthropic([_refusal(retry_after="20")] * 4)
+        llm = LLMClient(protocol="anthropic", model="m", async_client=client)
+        result = asyncio.run(llm.achat([{"role": "user", "content": "hi"}]))
+        assert slept == [20.0]
+        assert (result.attempts, client.call_count, result.retry_after_s) == (2, 2, 20.0)
+
+        client = _AsyncAnthropic([_refusal(), _refusal(), _anthropic_response("ok")])
+        llm = LLMClient(protocol="anthropic", model="m", async_client=client)
+        slept.clear()
+        result = asyncio.run(llm.achat([{"role": "user", "content": "hi"}]))
+        assert result.ok and slept == [1.0, 2.0]
+        assert (result.attempts, result.waited_ms) == (3, 3000)
+
+    def test_what_is_logged_for_a_call_that_ended_early(self, slept, caplog):
+        llm, _ = self._llm([_refusal(retry_after="300")] * 4)
+        with caplog.at_level("INFO", logger="elenchus.llm_client"):
+            llm.chat([{"role": "user", "content": "hi"}])
+        (line,) = [r.getMessage() for r in caplog.records if r.levelname == "ERROR"]
+        assert "attempts=1" in line and "waited_ms=0" in line and "retry_after_s=300.0" in line
+        assert "asked to wait 300 s" in line
+
+
+class TestTheLibrariesMakeNoRetriesOfTheirOwn:
+    @pytest.mark.parametrize("protocol", ["anthropic", "openai"])
+    def test_every_client_is_built_that_way(self, protocol):
+        from elenchus.opponent import Opponent
+
+        opponent = Opponent(
+            model="m", api_key="sk-made-up", base_url="http://127.0.0.1:9", protocol=protocol
+        )
+        assert opponent.client.max_retries == 0
+        assert opponent.async_client.max_retries == 0
+        opponent.reconfigure(model="another")  # a settings change builds them again
+        assert opponent.client.max_retries == 0
+        assert opponent.async_client.max_retries == 0
