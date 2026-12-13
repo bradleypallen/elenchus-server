@@ -9,12 +9,22 @@ could not get a single reply from the model. The application no longer
 sends a sampling parameter to Anthropic at all (API version 2026-10-21
 refuses one), and these tests fail, naming the parameter, if an installed
 library stops accepting any argument the application builds.
+
+A signature is not a reply, though: the same move passed these tests in an
+environment where every *successful* reply then failed to decode. So one
+class here sends each library's real client over HTTP to a stand-in
+provider on 127.0.0.1 and reads what comes back — the nearest thing to a
+real call the suite has. It is still not one.
 """
 
 from __future__ import annotations
 
+import gzip
 import inspect
+import json
 import re
+import threading
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 import anthropic
@@ -23,7 +33,8 @@ import pytest
 from anthropic.resources.messages import AsyncMessages, Messages
 from openai.resources.chat.completions import AsyncCompletions, Completions
 
-from elenchus.llm_client import _ProviderAdapter
+from elenchus.llm_client import ChatCategory, _ProviderAdapter
+from elenchus.opponent import Opponent
 
 MESSAGES = [{"role": "user", "content": "Reply with the single word: ok"}]
 SAMPLING = {"temperature", "top_p", "top_k"}
@@ -138,14 +149,252 @@ class TestRepliesCanBeRead:
 
 
 class TestTheRequirement:
-    def test_one_major_of_the_anthropic_library_at_a_time(self):
+    @pytest.mark.parametrize(("library", "first_major"), [("anthropic", 2), ("openai", 3)])
+    def test_one_major_of_a_provider_library_at_a_time(self, library, first_major):
         """A fresh install takes the newest library the project allows, so
-        the allowance must never reach a major nobody has tried."""
+        the allowance must never reach a major nobody has tried. Anthropic:
+        2.0.0 is the first release that sends API version 2026-10-21.
+        OpenAI: 3.0.0 is the first on the HTTP layer the Anthropic library
+        uses too (`httpx2`), so the one check of whether replies can be
+        read (`server._reply_decoding_problem`) covers both."""
         pyproject = (Path(__file__).resolve().parent.parent / "pyproject.toml").read_text()
-        spec = re.search(r'"anthropic([^"]*)"', pyproject).group(1).replace(" ", "")
+        spec = re.search(rf'"{library}([^"]*)"', pyproject).group(1).replace(" ", "")
         lower = re.search(r">=(\d+)", spec)
         upper = re.search(r"<(\d+)", spec)
-        assert lower and upper, spec
-        assert int(upper.group(1)) == int(lower.group(1)) + 1, spec
-        # 2.0.0 is the first release that sends API version 2026-10-21
-        assert int(lower.group(1)) >= 2, spec
+        assert lower and upper, f"{library}{spec}"
+        assert int(upper.group(1)) == int(lower.group(1)) + 1, f"{library}{spec}"
+        assert int(lower.group(1)) >= first_major, f"{library}{spec}"
+
+
+# ── A round trip over HTTP ───────────────────────────────────────────
+
+_REPLY = {
+    "openai": {
+        "id": "chatcmpl-stand-in-0001",
+        "object": "chat.completion",
+        "created": 1797033600,
+        "model": "stand-in-2026-01-01",
+        "choices": [
+            {
+                "index": 0,
+                "message": {"role": "assistant", "content": "ok"},
+                "finish_reason": "stop",
+            }
+        ],
+        "usage": {"prompt_tokens": 11, "completion_tokens": 1, "total_tokens": 12},
+    },
+    "anthropic": {
+        "id": "msg_stand_in_0001",
+        "type": "message",
+        "role": "assistant",
+        "model": "stand-in-2026-01-01",
+        "content": [{"type": "text", "text": "ok"}],
+        "stop_reason": "end_turn",
+        "stop_sequence": None,
+        "usage": {"input_tokens": 11, "output_tokens": 1},
+    },
+}
+_REFUSALS = {
+    ("openai", "refused-key"): (
+        401,
+        {
+            "error": {
+                "message": "Incorrect API key provided.",
+                "type": "invalid_request_error",
+                "param": None,
+                "code": "invalid_api_key",
+            }
+        },
+    ),
+    ("openai", "too-long"): (
+        400,
+        {
+            "error": {
+                "message": "This model's maximum context length is 8192 tokens. "
+                "However, your messages resulted in 9000 tokens.",
+                "type": "invalid_request_error",
+                "param": "messages",
+                "code": "context_length_exceeded",
+            }
+        },
+    ),
+    ("anthropic", "refused-key"): (
+        401,
+        {
+            "type": "error",
+            "error": {"type": "authentication_error", "message": "invalid x-api-key"},
+        },
+    ),
+}
+
+
+_BUSY = {
+    "openai": {
+        "error": {
+            "message": "Rate limit reached for requests.",
+            "type": "requests",
+            "param": None,
+            "code": "rate_limit_exceeded",
+        }
+    },
+    "anthropic": {
+        "type": "error",
+        "error": {"type": "rate_limit_error", "message": "Rate limited."},
+    },
+}
+
+
+class _StandIn(BaseHTTPRequestHandler):
+    """A provider that answers in each API's own shape. The model name in
+    the request chooses the case; `seen` keeps what arrived."""
+
+    protocol_version = "HTTP/1.1"
+    seen: list[dict] = []
+
+    def log_message(self, *args):
+        pass
+
+    def do_POST(self):
+        body = json.loads(self.rfile.read(int(self.headers.get("content-length", 0))) or b"{}")
+        api = "anthropic" if self.path.endswith("/messages") else "openai"
+        case = body.get("model", "")
+        type(self).seen.append({"path": self.path, "body": body})
+        status, payload = _REFUSALS.get((api, case), (200, _REPLY[api]))
+        wait_header = None
+        if case.startswith("busy-"):  # busy-N: the first N requests are turned away
+            asked_before = sum(1 for r in type(self).seen if r["body"].get("model") == case) - 1
+            if case == "busy-long":
+                status, payload, wait_header = 429, _BUSY[api], ("retry-after", "300")
+            elif asked_before < int(case.split("-")[1]):
+                status, payload, wait_header = 429, _BUSY[api], ("retry-after-ms", "20")
+        data = json.dumps(payload).encode()
+        self.send_response(status)
+        self.send_header("Content-Type", "application/json")
+        if wait_header:
+            self.send_header(*wait_header)
+        if case == "compressed":
+            data = gzip.compress(data)
+            self.send_header("Content-Encoding", "gzip")
+        elif case == "brotli":
+            import brotli
+
+            data = brotli.compress(data)
+            self.send_header("Content-Encoding", "br")
+        self.send_header("Content-Length", str(len(data)))
+        self.end_headers()
+        self.wfile.write(data)
+
+
+@pytest.fixture(scope="module")
+def stand_in():
+    server = ThreadingHTTPServer(("127.0.0.1", 0), _StandIn)
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    try:
+        yield f"http://127.0.0.1:{server.server_address[1]}"
+    finally:
+        server.shutdown()
+        server.server_close()
+
+
+class TestARoundTripOverHttp:
+    """The application's own client, the installed library, a socket, and
+    a reply read back. Nothing leaves the machine and the key is made up."""
+
+    @pytest.fixture(autouse=True)
+    def _no_proxy(self, monkeypatch):
+        for name in ("HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY"):
+            monkeypatch.delenv(name, raising=False)
+            monkeypatch.delenv(name.lower(), raising=False)
+        _StandIn.seen.clear()
+
+    def _ask(self, protocol: str, address: str, case: str, temperature: float | None = None):
+        opponent = Opponent(
+            model=case,
+            api_key="sk-made-up-for-the-stand-in",
+            base_url=f"{address}/v1" if protocol == "openai" else address,
+            protocol=protocol,
+            temperature=temperature,
+        )
+        opponent._llm_client.base_backoff_s = 0.0  # the stand-in asks for 20 ms; wait no longer
+        return opponent._llm_client.chat(MESSAGES, system="A system prompt.", max_tokens=8)
+
+    @pytest.mark.parametrize("protocol", ["anthropic", "openai"])
+    @pytest.mark.parametrize("case", ["plain", "compressed"])
+    def test_a_reply_is_read(self, stand_in, protocol, case):
+        result = self._ask(protocol, stand_in, case)
+        assert result.category is ChatCategory.SUCCESS, result.error_message
+        assert (result.text, result.prompt_tokens, result.completion_tokens) == ("ok", 11, 1)
+        assert result.response_model == "stand-in-2026-01-01"
+        assert result.request_id == _REPLY[protocol]["id"]
+        assert result.attempts == 1 and len(_StandIn.seen) == 1
+
+    @pytest.mark.parametrize("protocol", ["anthropic", "openai"])
+    def test_a_brotli_reply_is_read_where_brotli_is_installed(self, stand_in, protocol):
+        """The case that passed everything but a real call: with a
+        `brotli` package installed the client asks for replies compressed
+        that way, and one older than 1.2.0 cannot read them on the new
+        HTTP layer. A fresh install has no `brotli` and skips this."""
+        pytest.importorskip("brotli")
+        result = self._ask(protocol, stand_in, "brotli")
+        assert result.category is ChatCategory.SUCCESS, (
+            f"{result.error_message} — see server._reply_decoding_problem()"
+        )
+        assert result.text == "ok"
+
+    def test_what_reaches_an_openai_compatible_provider(self, stand_in):
+        self._ask("openai", stand_in, "plain")
+        (request,) = _StandIn.seen
+        assert request["path"] == "/v1/chat/completions"
+        assert sorted(request["body"]) == ["max_tokens", "messages", "model"]
+        assert [m["role"] for m in request["body"]["messages"]] == ["system", "user"]
+        # ... and a temperature only when an operator configured one
+        result = self._ask("openai", stand_in, "plain", temperature=0.3)
+        assert _StandIn.seen[-1]["body"]["temperature"] == 0.3 and result.temperature == 0.3
+
+    def test_what_reaches_anthropic(self, stand_in):
+        self._ask("anthropic", stand_in, "plain", temperature=0.3)
+        (request,) = _StandIn.seen
+        assert request["path"] == "/v1/messages"
+        assert sorted(request["body"]) == ["max_tokens", "messages", "model", "system"]
+
+    @pytest.mark.parametrize(
+        ("protocol", "case", "category"),
+        [
+            ("openai", "refused-key", ChatCategory.AUTH_FAILURE),
+            ("openai", "too-long", ChatCategory.TOKEN_OVERFLOW),
+            ("anthropic", "refused-key", ChatCategory.AUTH_FAILURE),
+        ],
+    )
+    def test_a_refusal_is_named(self, stand_in, protocol, case, category):
+        result = self._ask(protocol, stand_in, case)
+        assert result.category is category, result.error_message
+        assert result.attempts == 1 and len(_StandIn.seen) == 1
+
+    @pytest.mark.parametrize("protocol", ["anthropic", "openai"])
+    def test_one_layer_of_retries(self, stand_in, protocol):
+        """Seen from the provider's side: the requests that arrive are the
+        attempts the application counts. With a library's own retries left
+        on, the first case arrives as three requests and is recorded as
+        one attempt, and the second as twelve requests recorded as four."""
+        result = self._ask(protocol, stand_in, "busy-2")
+        assert result.category is ChatCategory.SUCCESS, result.error_message
+        assert result.attempts == len(_StandIn.seen) == 3
+
+        _StandIn.seen.clear()
+        result = self._ask(protocol, stand_in, "busy-99")
+        assert result.category is ChatCategory.RATE_LIMIT
+        assert result.attempts == len(_StandIn.seen) == 4
+
+    @pytest.mark.parametrize("protocol", ["anthropic", "openai"])
+    def test_a_long_wait_the_provider_asks_for_is_not_waited(self, stand_in, protocol):
+        """`Retry-After: 300`. The Anthropic library, left to itself,
+        waits the five minutes, twice per attempt."""
+        import time
+
+        began = time.monotonic()
+        result = self._ask(protocol, stand_in, "busy-long")
+        assert time.monotonic() - began < 5
+        assert result.category is ChatCategory.RATE_LIMIT
+        assert result.attempts == len(_StandIn.seen) == 1
+        assert result.retry_after_s == 300.0 and result.waited_ms == 0

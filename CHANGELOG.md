@@ -5,6 +5,81 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Changed
+
+- **The OpenAI library is held to one major as well** (`openai>=3.0.0,<4`;
+  the requirement was `>=1.0.0` with no upper limit, as the Anthropic
+  library's and DuckDB's were). 3.x is the current major — out since
+  August 2026, when 2.x stopped being released — and what a fresh install
+  and the automated checks had been taking unasked. A new major is moved
+  to on purpose. The library is used only with an OpenAI-compatible
+  provider, but it is loaded at every start whichever provider is
+  configured.
+- **What upgrading does to an instance.** Installing this release with
+  `pip` moves the OpenAI library to 3.x (and `jiter` to 0.16 or later
+  with it). Nothing the application does changed between 1.x, 2.x and
+  3.x: driven against a stand-in provider on the same machine, the
+  requests sent and the way replies and each kind of refusal are read
+  were identical on 1.99.6, 2.43.0 and 3.68.0. The one breaking change of
+  3.0 is the library's HTTP layer (`httpx2`, which the Anthropic library
+  already uses); the application passes no HTTP client of its own. The
+  startup check for a `brotli` package too old to read replies covers the
+  OpenAI library too: on 3.68.0 beside brotli 1.1.0 a compressed reply
+  could not be read, and the check said so.
+
+### Fixed
+
+- **One failing model call was nine requests, and could keep a person
+  waiting for as long as the provider said.** The application tries a
+  failed call again, and each provider library, left to its defaults,
+  tried twice more *inside* each of those attempts: three attempts were
+  recorded and nine requests were made. Worse, the libraries wait as long
+  as the provider's `Retry-After` header asks before their own retries —
+  the Anthropic library with no limit at all, the OpenAI library up to
+  two minutes. Measured against a stand-in provider: a reply asking for
+  3 seconds kept the caller 21 seconds; one asking for 20 seconds, 123
+  seconds — past the 120 the reverse proxy waits, after which the person
+  sees an error while the request runs on. Now **one layer retries**: the
+  provider clients are built to make no retries of their own, and
+  `LLMClient` makes at most four requests, waiting 1, 2 and 4 seconds
+  between them or what the provider asked when that is longer, and
+  **never more than 30 seconds in all**. A wait that would not fit is not
+  begun: the call ends, and the person is told how long the provider
+  asked for (*"The AI service is busy. Please send your message again in
+  about 45 seconds."*) instead of watching a spinner. The same cases now:
+  asked for 3 seconds, 10 seconds and four requests; asked for 20, 20
+  seconds and two requests; asked for 300, an answer at once.
+- **`attempts` is now the number of requests made** — in the turn log,
+  the usage table, the Costs tab's *retry attempts* and the alert. It was
+  the application's own count, a third of the truth when calls failed. A
+  call's result also records how long it waited between requests and what
+  the provider last asked for; the journal line for every call carries
+  both.
+
+### Known, and not changed here
+
+- **One request to the provider has no limit shorter than ten minutes**
+  (the libraries' own; the application passes none). A provider that
+  accepts a request and does not answer holds the caller that long, once
+  per attempt — four times now, nine before. And a request the reverse
+  proxy has given up on still runs to its end: if the reply then arrives,
+  the turn is recorded although the person saw an error (measured). A
+  limit on a whole call is a decision about how long a real turn may
+  take; `docs/OPERATIONS.md` §5 says what the proxy's setting decides
+  meanwhile.
+
+### Added
+
+- **A round trip over HTTP in the test suite**
+  (`tests/test_sdk_compat.py::TestARoundTripOverHttp`): the application's
+  own client and each installed provider library, sent to a stand-in
+  provider on 127.0.0.1 — a reply read back plain, gzip-compressed and,
+  where a `brotli` package is installed, brotli-compressed; what reaches
+  each kind of provider; a refused key and an over-long request named for
+  what they are. Every other test stands in for the library itself, which
+  is how a library move once passed the suite and failed every real call.
+  It is the nearest thing to a real call the suite has; it is not one.
+
 ## [0.26.0] — 2026-12-12
 
 ### Changed

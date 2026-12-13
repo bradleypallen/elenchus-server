@@ -244,8 +244,10 @@ change) must be **≥10 characters**.
 ## Cost and usage
 
 Every LLM call the server makes is recorded in the `usage` table: who
-made it, on which dialectic, the model, the token counts, latency,
-retries, whether it succeeded, and what it was **for** (an Elenchus turn,
+made it, on which dialectic, the model, the token counts, latency, the
+number of requests it took (one, unless the provider was busy or
+unreachable and it was tried again — four at most), whether it succeeded,
+and what it was **for** (an Elenchus turn,
 a baseline chat turn, a rolling context summary, a PDF-report summary, a
 simulation persona).
 

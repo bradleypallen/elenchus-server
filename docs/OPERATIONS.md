@@ -36,11 +36,16 @@ machine has (`pip freeze`) and install with it as a constraints file
 (`pip install -c constraints.txt elenchus==X.Y.Z`), so that the new
 machine runs the same libraries.
 
-Two libraries are held to one major version by the project itself, because
-a new major of either is a change to plan, not to pick up: the Anthropic
-library (it decides the API version every request carries) and DuckDB (it
-reads and writes every record; see "DuckDB" in §7). The System tab's
-*Release* row and the startup log say which DuckDB an instance runs.
+Three libraries are held to one major version by the project itself,
+because a new major of any of them is a change to plan, not to pick up: the
+Anthropic library (it decides the API version every request carries), the
+OpenAI library (used only with an OpenAI-compatible provider, but loaded at
+every start whichever provider is configured) and DuckDB (it reads and
+writes every record; see "DuckDB" in §7). The startup log and the System
+tab say which of each an instance runs. Upgrading Elenchus with `pip`
+moves an instance to the majors the release is made for; an install that
+leaves the libraries alone (`pip install --no-deps`) does not, and
+`pip check` then names the one that is out of range.
 
 **A real reply is the only proof.** After installing or upgrading, send
 one turn (or press *Check now* on a study's model card) before anyone
@@ -289,6 +294,17 @@ would begin with, in red when that is not the address in your browser.
 If it is wrong, set `ELENCHUS_PUBLIC_URL` (§2) and restart. A proxy on
 *another* machine must also be named in uvicorn's `FORWARDED_ALLOW_IPS`,
 and the application must then listen on an address that proxy can reach.
+
+**What `proxy_read_timeout` decides.** When the proxy stops waiting, the
+application does not: the request goes on, and if the model's reply then
+arrives the turn is recorded — the person saw an error and finds the reply
+on the next reload. So the proxy's patience must stay well above what a
+turn can take. The application itself bounds only the *waiting between
+attempts* of a model call: at most four requests and 30 seconds of
+waiting in all, and when the provider asks for a longer wait than fits
+(`Retry-After`), the call ends at once and the person is told how long.
+One request to the provider is not bounded by the application: the
+provider libraries' own limit applies, ten minutes.
 
 ```bash
 sudo ln -s /etc/nginx/sites-available/elenchus /etc/nginx/sites-enabled/

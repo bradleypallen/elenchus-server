@@ -134,6 +134,21 @@ pytest -v
   uses whenever it is installed. `server._check_reply_decoding` reports
   that case at startup (alert `provider_library.brotli_too_old`); a
   fresh install has no `brotli` and is not affected.
+  **The OpenAI library is held to one major as well** (`openai>=3.0.0,<4`;
+  it had no upper limit): `opponent.py` imports it at every start
+  whichever provider is configured, 3.x is on the same HTTP layer
+  (`httpx2` — its one breaking change from 2.x; the application passes
+  no HTTP client of its own), so `_check_reply_decoding` covers both
+  libraries, and **its minor releases carry breaking changes too** (so
+  far in parts of the API the application does not use) — the hold is on
+  the major, the tests are what watch the rest.
+  `tests/test_sdk_compat.py::TestARoundTripOverHttp` sends each
+  library's real client to a stand-in provider on 127.0.0.1 and reads
+  the reply (plain, gzip, and brotli where a `brotli` is installed — it
+  fails with brotli 1.1.0, as the real calls did): the nearest thing to
+  a real call the suite has, and still not one. A new call site that
+  reads another field of a reply, or sends another argument, gets a case
+  there.
 - `ELENCHUS_LOG_LEVEL` — level for the app's own loggers (`INFO` when
   serving, `WARNING` for the one-off subcommands). `main()` calls
   `logging.basicConfig` because uvicorn configures only its own loggers;
@@ -264,6 +279,8 @@ The study's formal analysis (NMMS, RDF translation) is done **offline from captu
 
 - **`turn_log`** — one row per LLM exchange in either condition, *including failed calls* (`outcome='llm_error'`): the respondent's message, exactly what the LLM was shown (`request_content`, `state_before`), its verbatim output (`raw_text` — `conversation` only keeps the cleaned prose), which recovery path parsed it (`parse_strategy`), the parsed payload, `state_after`, the system prompt's name + SHA-256, model / latency / tokens / attempts, and — base migration `0005`, for the study's model-stability protocol — the call's **identity**: `response_model` (what the provider says it used; the requested name may lack the release date), `request_id`, and the `temperature` / `max_tokens` sent (`temperature` NULL = none sent, the provider's default — always so on the Anthropic protocol since 0.25.0). `usage` carries `response_model` / `request_id` too (platform migration `0017`). `integrity.json` lists a session's `requested_models` and `models_seen`; a participant whose two sessions differ is a straddled pair. The export manifest records `versions` (elenchus, pyNMMS, DuckDB, platform schema, rubric, export format) — the registration's "frozen as" table.
 - **`state_events`** — one row per state transition or attempted transition, with `source` (`opponent` / `ui` / `direct`), `turn_id`, `actor_id`, and `outcome` (`applied` / `noop` / `dropped`). `positions` is an upsert and retractions carry no timestamp, so this is the only history of the position.
+
+**One layer of retries, and it is `LLMClient`** (`llm_client.py`): every provider client is built by `Opponent._client_kwargs` with `max_retries=0`, so the requests that reach the provider are the `attempts` a turn records (`turn_log.attempts`, `usage.attempts`; `ChatResult.waited_ms` and `retry_after_s` say how long it waited between them and what the provider last asked for). Left to their defaults the libraries retry twice inside each attempt — one failing call was nine requests with three recorded — and wait as long as the provider's `Retry-After` says, the Anthropic library with no limit at all: a reply asking for 20 s kept the caller 123 s, past the reverse proxy's 120. The policy: at most 4 requests; before each further one 1 s, 2 s, 4 s or what the provider asked, whichever is longer; **never more than `max_total_wait_s` (30 s) of waiting in one call** — a wait that would not fit is not begun, the call ends, the error message says so, and the route tells the person how long the provider asked for (`server._user_message_for_chat_result`); `x-should-retry: false` ends it too. **A new place that builds a provider client must use `_client_kwargs`**; `tests/test_sdk_compat.py::TestARoundTripOverHttp::test_one_layer_of_retries` counts the requests a stand-in provider receives against the attempts recorded. **Not bounded: one request.** No timeout is passed to the libraries (theirs is ten minutes), and a request the reverse proxy has given up on still runs to its end — if the reply then arrives the turn is applied although the person saw an error (measured, 2026-12-12). A limit on a whole call is a decision about how long a real turn may take, and has not been taken.
 
 Events are written **inside the `DialecticalState` mutators**, not by their callers, so no code path can bypass capture. A new mutator must call `self._log_event(...)`; a new caller should pass `event=EventContext(...)` to say who is behind the change (the UI action routes pass `source="ui"`; the opponent passes `source="opponent"` with the turn id). A speech act that `_apply` drops (Phase B firewall, malformed) is logged there as `dropped`. Turn rows and their events are written inside the turn's transaction — a rolled-back turn leaves no log. Both tables are in the study export (`turn_log.json`, `state_events.json`, pseudonymized) and summarized under `capture` in the integrity report, where `uncaptured_assistant_turns` should be 0 for any session run after the migration.
 
