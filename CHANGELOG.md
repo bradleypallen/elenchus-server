@@ -5,6 +5,8 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.26.1] — 2026-12-12
+
 ### Changed
 
 - **The OpenAI library is held to one major as well** (`openai>=3.0.0,<4`;
