@@ -60,7 +60,15 @@ The prompt is the system text. With it, at every turn, the model is sent:
    respondent's draft as it stands and as it stood at the previous turn,
    and what the respondent said; for the baseline assistant, the draft as
    it stands and the message. This part is recorded word for word in the
-   turn log (`request_content`).
+   turn log (`request_content`). When an accept, contest or retract
+   **button** sent the message, the opponent's turn also carries a note
+   that the state already reflects the act (`[NOTE: This action was
+   applied via the UI …]`). From 0.30.0 the note is added only when a
+   button sent the message — the page says so in the message's
+   `context`, which the turn log records (`action_context`); until then
+   it was added to any message beginning with the buttons' wording, so a
+   respondent who *typed* "I accept tension T1." was told the act had
+   been applied when nothing had.
 
 So what the model saw at any turn is the stored conversation up to that
 turn, with the opponent's replies taken from the earlier turns' rows
@@ -149,7 +157,8 @@ tokens a turn.
 
 | Label | SHA-256 of the text | First shipped | What changed |
 | --- | --- | --- | --- |
-| `elenchus/2026-10-07` | `f17ed75472408458357a65ad2a4d3263090717507f9e0f84d4e43386c2ac5758` | 0.14.0 | **THE TEXT.** The respondent's written draft is the authoritative statement of their position: the first draft is the positum, changes to the draft are speech acts marked `"source": "text"`, tensions may be raised within the draft and between draft and position, the opponent never writes prose for the respondent ([design note](https://github.com/bradleypallen/elenchus-server/blob/main/design-notes/text-as-positum.md)). Speech acts, tension construction and UI-driven actions unchanged. |
+| `elenchus/2026-12-13` | `95537e07551f8222a42d69ebb7bbf57b0e40a2a91aadfe86363ef5d30967016c` | 0.30.0 | **Acts in words.** An acceptance or contest of a tension still open, or a retraction of a proposition still held, made in the respondent's own words is the opponent's to record, however it is put; the reply must never call a tension accepted, contested, resolved or an implication, or a proposition retracted, unless the state shows it or the answer records it. The rule for button actions is unchanged, as is everything else. See "Why acts in words" below. |
+| `elenchus/2026-10-07` | `f17ed75472408458357a65ad2a4d3263090717507f9e0f84d4e43386c2ac5758` | 0.14.0 (through 0.29.0) | **THE TEXT.** The respondent's written draft is the authoritative statement of their position: the first draft is the positum, changes to the draft are speech acts marked `"source": "text"`, tensions may be raised within the draft and between draft and position, the opponent never writes prose for the respondent ([design note](https://github.com/bradleypallen/elenchus-server/blob/main/design-notes/text-as-positum.md)). Speech acts, tension construction and UI-driven actions unchanged. |
 | `baseline/2026-10-07` | `10ca0bbfe36a495f19d113af68caa8129311f3d450386f9c4dd3870137787bac` | 0.14.0 | The assistant sees the expert's draft — the first message is the first draft, later ones carry the text as it stands — and may help with it as an assistant would, drafting included: the natural comparator. |
 | `elenchus/2026-06-10` | `9980b4e85362740c36fbb218c7b090af966f5b7007f4cc0cdfc7c8146e3c0f50` | 0.2.0 (through 0.13.1; as a file from 0.11.0) | The Elenchus-condition opponent as frozen for the Sloan Foundation-funded study: the six speech acts, tension construction, the UI-driven-actions rule. Unchanged since the Phase B firewall of 2026-06-10. |
 | `baseline/2026-09-19` | `ac7119d9bd28700c913fef51e4ce4b7fa01ae0325cc1a97cc62969040dd1bb20` | 0.4.0 (through 0.13.1; as a file from 0.11.0) | The baseline assistant for the prose-introduction task, rewritten when the writing pane arrived. The hash is of the template; each session's recorded hash includes its topic. |
@@ -158,7 +167,54 @@ tokens a turn.
 Turns recorded before 0.11.0 carry the hash but no label; the hashes
 above identify them. `phase_b` is still a full copy of the 2026-06-10
 Elenchus text plus its extra acts; it is off by default, never used in
-the study, and did not get THE TEXT section.
+the study, and did not get THE TEXT section or the acts-in-words rule.
+
+### Why acts in words (`elenchus/2026-12-13`)
+
+Up to `elenchus/2026-10-07` the prompt told the opponent that a button
+press has already changed the state and that it must **not** emit
+`ACCEPT_TENSION`, `CONTEST_TENSION` or `RETRACT` for it. The model read
+that rule as covering acceptances typed in the conversation as well:
+a plain "Yes, I accept T2" was recorded, but an acceptance worked into
+a longer answer often was not, and the reply told the respondent it had
+been — "T1 stands as a material implication", "I1 now records…" — or
+deferred to the button ("I'll record that as the decision when the
+button registers it"). The tension then stayed open, and stayed the
+focal one, while the respondent had been told it was settled. Found in
+the rehearsals with the study's model (claude-opus-4-8, December 2026):
+typed acceptances, 8 recorded and 3 or 4 not; a test on the AWS machine
+showed the same.
+
+Measured by replaying the recorded turns exactly as they were sent
+(`turn_log.messages_sent`), five times each, with the answer format:
+
+| What the respondent typed | `2026-10-07` | `2026-12-13` |
+| --- | --- | --- |
+| "I accept T3 as sound, but…" | 3 of 5 | 5 of 5 |
+| "On T1, I'll own it as an implication" | 0 of 5 (9 of 10 replies, with and without the format, said it was accepted) | 5 of 5 |
+| "Yes, retire T1" (after the opponent asked whether to retire it, its premise refined away) | 0 of 5, not claimed | 5 of 5, as an acceptance |
+| "Yes, I accept the consequence fully" | 5 of 5 | 5 of 5 |
+| "Yes, I accept it — T2's conclusion is true" | 5 of 5 | 5 of 5 |
+| Concedes the point (soil taxonomy) | 5 of 5 | 5 of 5 |
+| Concedes the closing line (biomes) | 4 of 5 | 4 of 5 (the fifth accepted T1, left open by the lost "retire") |
+| "I accept the cost" (a contest) | 3 of 5 | 3 of 3 |
+
+And three controls, three times each under the new text: a **button**
+acceptance (the follow-up message with its UI note) — never re-issued,
+never "already done"; "**Let me think about that**" with a tension open —
+nothing recorded, and the reply said the tension was still open and the
+choice theirs; "I should dismiss T1 **once I revise the sentence, not
+before**" — nothing recorded ("I'll not record it for you until you
+do"). No reply under the new text called a tension accepted that it had
+not recorded. Every reply was held to the format and ended normally. The
+revision adds about 330 input tokens a turn; output length and time per
+turn as before.
+
+**Retiring a tension** whose premise the respondent has refined away is
+now recorded as an acceptance: the inference stands as a material
+implication, and the respondent has answered it by revising a premise.
+That is how the opponent reads it; the protocol has no act of its own
+for "dissolved".
 
 ## Revising a prompt
 
