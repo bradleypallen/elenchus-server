@@ -24,8 +24,8 @@ from elenchus.server import _settle_prompt_override, app
 # the file header and docs/prompts.md together when a prompt changes.
 PINNED = {
     "elenchus": (
-        "elenchus/2026-10-07",
-        "f17ed75472408458357a65ad2a4d3263090717507f9e0f84d4e43386c2ac5758",
+        "elenchus/2026-12-13",
+        "95537e07551f8222a42d69ebb7bbf57b0e40a2a91aadfe86363ef5d30967016c",
     ),
     "baseline": (
         "baseline/2026-10-07",
@@ -69,7 +69,7 @@ class TestThePinnedPrompts:
         opp = opponent.Opponent(api_key="test-key", model="test-model")
         assert opp._system_prompt() == prompts.load("elenchus").text
         name, sha, version = opp._prompt_identity("elenchus")
-        assert (name, version) == ("sloan", "elenchus/2026-10-07")
+        assert (name, version) == ("sloan", "elenchus/2026-12-13")
         assert sha == PINNED["elenchus"][1]
         name, sha, version = opp._prompt_identity(
             "baseline", opponent.baseline_system_prompt("Tides")
@@ -81,7 +81,7 @@ class TestThePinnedPrompts:
         v = prompts.versions()
         assert set(v) == set(prompts.FAMILIES)
         assert v["elenchus"] == {
-            "version": "elenchus/2026-10-07",
+            "version": "elenchus/2026-12-13",
             "sha256": PINNED["elenchus"][1],
             "overridden": False,
         }
@@ -176,4 +176,4 @@ class TestTheOverride:
         client.cookies.set(auth.SESSION_COOKIE, auth.create_session(admin_id))
         body = client.get("/api/admin/system").json()["prompts"]
         assert body["override_active"] is False
-        assert body["versions"]["elenchus"]["version"] == "elenchus/2026-10-07"
+        assert body["versions"]["elenchus"]["version"] == "elenchus/2026-12-13"

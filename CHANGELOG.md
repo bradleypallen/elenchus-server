@@ -5,6 +5,33 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Changed
+
+- **The opponent now records a tension the respondent accepts or
+  contests in words** (prompt `elenchus/2026-12-13`, sha256
+  `95537e07…016c`). The rule that the opponent must not re-issue an act
+  already applied by a button was being read as covering acts typed in
+  the conversation too: an acceptance worked into a longer answer was
+  often not recorded, and the reply told the respondent it had been
+  ("T1 stands as a material implication"), or deferred to the button —
+  so the tension stayed open, and focal, while the respondent had been
+  told it was settled. The revised section says that words change
+  nothing by themselves: an acceptance or contest of a tension still in
+  *Open tensions*, or a retraction of a proposition still held, made in
+  words, is the opponent's to record however it is put; and the reply
+  must never call a tension accepted, contested, resolved or an
+  implication unless the state shows it or the answer records it. The
+  button rule is unchanged. Replaying the recorded turns exactly as
+  sent, with the answer format (claude-opus-4-8): the acceptances that
+  had been lost were recorded 15 of 15 (before: 3 of 15); those that had
+  been kept, 19 of 20 as before; a contest, 3 of 3; no button action
+  re-issued and nothing recorded where the respondent deferred, in nine
+  control runs; no reply claimed an acceptance it had not recorded.
+  **A tension "retired"** after its premise was refined away is now
+  recorded as an acceptance. About 330 more input tokens a turn.
+  `docs/prompts.md` → "Why acts in words" has the table. Model input in
+  a study, like any prompt edit.
+
 ## [0.29.0] — 2026-12-13
 
 ### Fixed
