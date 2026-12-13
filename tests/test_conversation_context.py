@@ -9,9 +9,15 @@ in neither the summary nor the six exchanges; by turn 31, nineteen. The
 baseline was sent the last eight exchanges and no summary.
 
 A session's conversation is a small part of what the model reads, so it
-is sent whole, alike in both conditions, and there is no summary. What
-was sent at a turn is then the stored conversation up to it and the
-turn's own row — nothing else to have kept.
+is sent whole, alike in both conditions, and there is no summary.
+
+From 0.29.0 the opponent's own earlier replies are sent as it wrote them
+(its structured answers, from the turn log), not as the prose the
+respondent was shown: shown only the prose, it answered in prose, and
+those turns recorded nothing. What was sent at a turn is then the stored
+conversation up to it, the earlier turns' rows and the turn's own —
+`turn_log.messages_sent` rebuilds it, and the tests below hold it to what
+was sent.
 """
 
 from __future__ import annotations
@@ -24,6 +30,7 @@ import re
 import pytest
 
 from elenchus import opponent as opponent_module
+from elenchus import turn_log
 from elenchus.dialectical_state import DialecticalState
 from elenchus.llm_client import ChatCategory, ChatResult
 from elenchus.opponent import HISTORY_MAX_MESSAGES, Opponent
@@ -32,16 +39,18 @@ TURN = json.dumps({"speech_acts": [], "new_tensions": [], "response": "A reply."
 
 
 class _Model:
-    """Stands where `Opponent._llm_client` is and keeps what it is sent."""
+    """Stands where `Opponent._llm_client` is and keeps what it is sent.
+    `answers`, when given, is what it says, in turn; else always `TURN`."""
 
-    def __init__(self):
+    def __init__(self, answers: list[str] | None = None):
         self.sent: list[list[dict]] = []
+        self.answers = list(answers) if answers else None
 
     def _answer(self, messages) -> ChatResult:
         self.sent.append(list(messages))
         return ChatResult(
             category=ChatCategory.SUCCESS,
-            text=TURN,
+            text=self.answers.pop(0) if self.answers else TURN,
             attempts=1,
             latency_ms=5,
             prompt_tokens=100,
@@ -56,11 +65,22 @@ class _Model:
         return self._answer(messages)
 
 
-def _opponent() -> tuple[Opponent, _Model]:
+def _opponent(answers: list[str] | None = None) -> tuple[Opponent, _Model]:
     opponent = Opponent(model="m", api_key="sk-made-up", base_url="http://127.0.0.1:9")
-    model = _Model()
+    model = _Model(answers)
     opponent._llm_client = model
     return opponent, model
+
+
+def _structured(n: int) -> str:
+    """A structured answer whose prose differs from what was written."""
+    return json.dumps(
+        {
+            "speech_acts": [{"type": "COMMIT", "proposition": f"Claim {n} holds"}],
+            "new_tensions": [],
+            "response": f"[reply {n}] in prose",
+        }
+    )
 
 
 def _turns_in(messages: list[dict]) -> list[int]:
@@ -142,13 +162,203 @@ class TestTheBaseline:
 
     def test_both_conditions_are_sent_the_same_conversation(self):
         """The difference between the conditions is the interlocutor, not
-        how much of the conversation each is allowed to remember."""
+        how much of the conversation each is allowed to remember. (Each
+        is sent its own replies as it wrote them — the opponent's are
+        structured — so the messages differ only there; these replies
+        have no turn-log row, and are sent as stored to both.)"""
         opponent, model = _opponent()
         state = DialecticalState.in_memory("Kinds of tides")
         _talk(state, 18)
         as_opponent = opponent._build_request("a new claim", state, None)[0][:-1]
         asyncio.run(opponent.async_baseline_respond("a new claim", state))
         assert model.sent[0][:-1] == as_opponent
+
+
+class TestTheOpponentsOwnReplies:
+    """Sent as it wrote them, not as the respondent was shown them."""
+
+    def test_they_are_sent_as_it_wrote_them(self):
+        answers = [_structured(n) for n in range(1, 5)]
+        opponent, model = _opponent(answers)
+        state = DialecticalState.in_memory("Kinds of tides")
+        for turn in range(1, 5):
+            opponent.respond(f"[turn {turn}] a claim", state)
+        last = model.sent[-1]
+        assert [m["content"] for m in last[:-1] if m["role"] == "assistant"] == answers[:3]
+        assert [m["content"] for m in last[:-1] if m["role"] == "user"] == [
+            f"[turn {n}] a claim" for n in range(1, 4)
+        ]
+
+    def test_the_respondent_still_reads_the_prose(self):
+        """Nothing changes in what is stored for the transcript, the
+        page, the report: the prose."""
+        opponent, _ = _opponent([_structured(n) for n in range(1, 4)])
+        state = DialecticalState.in_memory("Kinds of tides")
+        for turn in range(1, 4):
+            opponent.respond(f"[turn {turn}] a claim", state)
+        replies = [m["content"] for m in state.get_conversation() if m["role"] == "assistant"]
+        assert replies == [f"[reply {n}] in prose" for n in range(1, 4)]
+
+    def test_what_it_wrote_is_sent_whatever_it_was(self):
+        """A reply with words around the structure, and one in prose with
+        no structure at all, go back exactly as written."""
+        mixed = "Of course.\n" + _structured(1) + "\nMore to say."
+        prose = "Just prose, no structure."
+        opponent, model = _opponent([mixed, prose, _structured(3)])
+        state = DialecticalState.in_memory("Kinds of tides")
+        for turn in range(1, 4):
+            opponent.respond(f"[turn {turn}] a claim", state)
+        strategies = [t["parse_strategy"] for t in turn_log.list_turns(state.base.con)]
+        assert strategies == ["brace_walk", "plain_text_fallback", "direct"]
+        assert [m["content"] for m in model.sent[-1] if m["role"] == "assistant"] == [mixed, prose]
+
+    def test_a_reply_with_no_record_is_sent_as_stored(self):
+        """A reply stored before the turn log existed (base migration 0003)
+        has nothing else to send."""
+        opponent, model = _opponent([_structured(4), _structured(5)])
+        state = DialecticalState.in_memory("Kinds of tides")
+        _talk(state, 3)
+        opponent.respond("[turn 4] a claim", state)
+        opponent.respond("[turn 5] a claim", state)
+        replies = [m["content"] for m in model.sent[-1] if m["role"] == "assistant"]
+        assert replies == [f"[turn {n}] a reply" for n in (1, 2, 3)] + [_structured(4)]
+
+    def test_the_turn_log_says_how_many(self):
+        opponent, _ = _opponent()
+        state = DialecticalState.in_memory("Kinds of tides")
+        _talk(state, 2)
+        for turn in range(3, 9):
+            opponent.respond(f"[turn {turn}] a claim", state)
+        rows = state.base.con.execute(
+            "SELECT history_window, history_as_written FROM turn_log ORDER BY id"
+        ).fetchall()
+        assert rows == [(2 * n, n - 2) for n in range(2, 8)]
+
+    def test_the_awaited_path_is_the_same(self):
+        answers = [_structured(n) for n in range(1, 4)]
+        opponent, model = _opponent(answers)
+        state = DialecticalState.in_memory("Kinds of tides")
+        for turn in range(1, 4):
+            asyncio.run(opponent.async_respond(f"[turn {turn}] a claim", state))
+        assert [m["content"] for m in model.sent[-1] if m["role"] == "assistant"] == answers[:2]
+
+    def test_a_failed_turn_leaves_nothing_behind_to_send(self):
+        class _Fails(_Model):
+            def _answer(self, messages):
+                self.sent.append(list(messages))
+                return ChatResult(
+                    category=ChatCategory.NETWORK_ERROR, error_message="down", attempts=1
+                )
+
+        opponent, _ = _opponent([_structured(1), _structured(3)])
+        state = DialecticalState.in_memory("Kinds of tides")
+        opponent.respond("[turn 1] a claim", state)
+        working = opponent._llm_client
+        opponent._llm_client = _Fails()
+        with pytest.raises(opponent_module.LLMCallError):
+            opponent.respond("[turn 2] a claim", state)
+        opponent._llm_client = working
+        opponent.respond("[turn 3] a claim", state)
+        sent = working.sent[-1]
+        assert [m["content"] for m in sent if m["role"] == "assistant"] == [_structured(1)]
+        assert len(sent) == 3
+
+    def test_the_baseline_is_sent_what_it_was_sent_before(self):
+        """Its replies are stored as written; the column stays empty."""
+        opponent, model = _opponent(["First answer.", "Second answer.", "Third."])
+        state = DialecticalState.in_memory("Kinds of tides")
+        for turn in range(1, 4):
+            asyncio.run(opponent.async_baseline_respond(f"[turn {turn}] a question", state))
+        assert model.sent[-1][:-1] == state.get_conversation()[:4]
+        rows = state.base.con.execute("SELECT history_as_written FROM turn_log").fetchall()
+        assert rows == [(None,)] * 3
+
+
+class TestRebuildingATurn:
+    """`turn_log.messages_sent` gives back what a turn sent the model,
+    from the records alone."""
+
+    def _session(self) -> tuple[DialecticalState, _Model]:
+        answers = [
+            _structured(3),
+            "Of course.\n" + _structured(4) + "\nMore.",
+            "Just prose, no structure.",
+            *[_structured(n) for n in range(6, 11)],
+        ]
+        opponent, model = _opponent(answers)
+        state = DialecticalState.in_memory("Kinds of tides")
+        _talk(state, 2)  # replies with no turn-log row
+        for turn in range(3, 11):
+            if turn == 7:
+                state.commit(f"A claim made with a button before turn {turn}")
+            opponent.respond(f"[turn {turn}] a claim", state)
+        return state, model
+
+    def test_every_turn_is_rebuilt_as_it_was_sent(self):
+        state, model = self._session()
+        ids = [t["id"] for t in turn_log.list_turns(state.base.con)]
+        assert len(ids) == len(model.sent) == 8
+        for turn_id, sent in zip(ids, model.sent, strict=True):
+            assert turn_log.messages_sent(state.base.con, turn_id) == sent
+
+    def test_the_baseline_is_rebuilt_too(self):
+        opponent, model = _opponent(["One.", "Two.", "Three."])
+        state = DialecticalState.in_memory("Kinds of tides")
+        for turn in range(1, 4):
+            asyncio.run(
+                opponent.async_baseline_respond(
+                    f"[turn {turn}] a question", state, draft=f"Draft {turn}."
+                )
+            )
+        ids = [t["id"] for t in turn_log.list_turns(state.base.con)]
+        for turn_id, sent in zip(ids, model.sent, strict=True):
+            assert turn_log.messages_sent(state.base.con, turn_id) == sent
+
+    def test_past_the_ceiling(self):
+        opponent, model = _opponent()
+        state = DialecticalState.in_memory("Kinds of tides")
+        _talk(state, 104)
+        opponent.respond("[turn 105] a claim", state)
+        opponent.respond("[turn 106] a claim", state)
+        ids = [t["id"] for t in turn_log.list_turns(state.base.con)]
+        for turn_id, sent in zip(ids, model.sent, strict=True):
+            assert turn_log.messages_sent(state.base.con, turn_id) == sent
+
+    def test_a_turn_from_before_this_release_is_rebuilt_from_the_prose(self):
+        """A turn recorded before 0.29.0 has no count, and was sent the
+        stored prose."""
+        state, _ = self._session()
+        con = state.base.con
+        last = turn_log.list_turns(con)[-1]["id"]
+        con.execute("UPDATE turn_log SET history_as_written = NULL WHERE id = ?", [last])
+        rebuilt = turn_log.messages_sent(con, last)
+        assert rebuilt[:-1] == state.get_conversation()[:-2]
+
+    def test_what_cannot_be_rebuilt_says_so(self):
+        """A failed call, and a turn sent a rolling summary that was not
+        kept (before 0.28.0)."""
+        state, _ = self._session()
+        con = state.base.con
+        failed = turn_log.record_turn(
+            con, mode="elenchus", outcome="llm_error", user_message="lost", history_window=20
+        )
+        assert turn_log.messages_sent(con, failed) is None
+        summarised = turn_log.list_turns(con)[-1]["id"]
+        con.execute("UPDATE turn_log SET summary_included = true WHERE id = ?", [summarised])
+        assert turn_log.messages_sent(con, summarised) is None
+        with pytest.raises(LookupError):
+            turn_log.messages_sent(con, 10_000)
+
+    def test_a_rebuild_that_does_not_match_its_row_is_refused(self):
+        state, _ = self._session()
+        con = state.base.con
+        last = turn_log.list_turns(con)[-1]["id"]
+        con.execute(
+            "UPDATE turn_log SET history_as_written = history_as_written + 1 WHERE id = ?",
+            [last],
+        )
+        with pytest.raises(ValueError, match="as written"):
+            turn_log.messages_sent(con, last)
 
 
 class TestTheCeiling:

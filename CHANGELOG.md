@@ -5,6 +5,37 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Fixed
+
+- **The Elenchus-condition opponent no longer drops its structured answer
+  at the third and fourth turns.** It was sent its own earlier replies as
+  the prose the respondent had read, and it followed that example: it
+  answered in prose too, with no speech acts and no tensions, so those
+  turns recorded nothing and showed the respondent no tension. In a
+  rehearsal with the study's model (claude-opus-4-8) this happened at the
+  third turn in all six Elenchus sessions and at the fourth in five —
+  just when the first tensions tend to come. It is not new: up to the
+  seventh turn, 0.27.0 sent exactly the same requests. The opponent is
+  now sent its earlier replies **as it wrote them** (each turn's
+  `turn_log.raw_text`); what the respondent reads, and what the
+  conversation stores, is unchanged. One such third turn, replayed five
+  times each way: structured once as it had been sent, five times out of
+  five with the replies as written, for about a sixth more input. **This
+  changes what the model is sent in a study session** (the PI's
+  decision, 2026-12-13); the prompts are unchanged, and
+  `docs/prompts.md` says what is sent and why. The baseline is
+  unaffected: its replies are prose and were always sent as written.
+
+### Added
+
+- **`turn_log.history_as_written`** (base migration `0008`): how many of
+  the opponent's earlier replies a turn sent as written. NULL on turns
+  recorded before this release and on the baseline.
+- **`turn_log.messages_sent(con, turn_id)`** rebuilds what any answered
+  turn sent the model — the conversation before it, the earlier turns'
+  rows, its own — and refuses a rebuild that does not match the row's
+  counts. The tests hold it to the messages actually sent.
+
 ## [0.28.0] — 2026-12-12
 
 ### Changed

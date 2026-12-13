@@ -135,6 +135,13 @@ def _make_usage_recorder(
 # conversation is a small part of what the model can read, so it is sent
 # whole and there is no summary.
 #
+# From 0.29.0 the opponent's own earlier replies are sent as it wrote them
+# (the structured answer, `turn_log.raw_text`), not as the prose stored in
+# `conversation` for the respondent to read: shown its replies as prose, it
+# answered in prose, mostly at the third and fourth turns, and those turns
+# recorded nothing. A replayed third turn came back structured 1 time in 5
+# as it had been sent and 5 in 5 with the replies as written.
+#
 # The ceiling is for a dialectic of a length no session reaches — a hundred
 # exchanges in an hour would be one every 36 seconds — so that an ordinary
 # dialectic that goes on for weeks does not grow past what the model takes.
@@ -548,20 +555,46 @@ class Opponent:
     def _conversation_for_request(state: DialecticalState) -> list[dict]:
         """The conversation as the model is sent it: every stored message,
         in order — or, past `HISTORY_MAX_MESSAGES`, the most recent ones,
-        starting at a respondent's message."""
-        history = state.get_conversation()
-        if len(history) <= HISTORY_MAX_MESSAGES:
-            return history
-        kept = history[-HISTORY_MAX_MESSAGES:]
-        if kept and kept[0]["role"] != "user":
-            kept = kept[1:]
-        logger.warning(
-            "Conversation of %r is %d messages long: the model is sent the last %d",
-            state.base.name,
-            len(history),
-            len(kept),
-        )
-        return kept
+        starting at a respondent's message. The baseline is sent this; the
+        opponent `_history_as_written`."""
+        return Opponent._history(state, as_written=False)[0]
+
+    @staticmethod
+    def _history_as_written(state: DialecticalState) -> tuple[list[dict], int]:
+        """The conversation as the opponent is sent it: as
+        `_conversation_for_request`, but each of its own earlier replies
+        as it wrote it — its structured answer, `turn_log.raw_text` —
+        not the prose the respondent was shown. Shown only the prose, the
+        model followed that example and answered in prose too, mostly at
+        the third and fourth turns, and those turns recorded no claims and
+        no tensions (0.29.0; docs/prompts.md). Also returns how many
+        replies were sent as written, which the turn log records."""
+        return Opponent._history(state, as_written=True)
+
+    @staticmethod
+    def _history(state: DialecticalState, *, as_written: bool) -> tuple[list[dict], int]:
+        con = state.base.con
+        rows = con.execute("SELECT id, role, content FROM conversation ORDER BY id").fetchall()
+        if len(rows) > HISTORY_MAX_MESSAGES:
+            kept = rows[-HISTORY_MAX_MESSAGES:]
+            if kept and kept[0][1] != "user":
+                kept = kept[1:]
+            logger.warning(
+                "Conversation of %r is %d messages long: the model is sent the last %d",
+                state.base.name,
+                len(rows),
+                len(kept),
+            )
+            rows = kept
+        written = turn_log.answers_as_written(con) if as_written else {}
+        history, replaced = [], 0
+        for cid, role, content in rows:
+            if role == "assistant" and cid in written:
+                history.append({"role": role, "content": written[cid]})
+                replaced += 1
+            else:
+                history.append({"role": role, "content": content})
+        return history, replaced
 
     def _build_request_messages(
         self,
@@ -663,8 +696,9 @@ Retracted:{self._fmt_list(s["retracted"], atom_ids)}"""
 
 {says}"""
 
-        # The conversation so far, whole, and then this turn.
-        history = self._conversation_for_request(state)
+        # The conversation so far, whole — the opponent's own replies as it
+        # wrote them — and then this turn.
+        history, as_written = self._history_as_written(state)
         messages: list[dict] = list(history)
         messages.append({"role": "user", "content": user_content})
         capture = {
@@ -672,6 +706,7 @@ Retracted:{self._fmt_list(s["retracted"], atom_ids)}"""
             "request_content": user_content,
             "history_window": len(history),
             "summary_included": False,  # there is none since 0.28.0; the column stays
+            "history_as_written": as_written,
             "state_before": s,
         }
         return messages, capture
@@ -934,6 +969,7 @@ Retracted:{self._fmt_list(s["retracted"], atom_ids)}"""
             "request_content": turn.get("request_content"),
             "history_window": turn.get("history_window"),
             "summary_included": turn.get("summary_included"),
+            "history_as_written": turn.get("history_as_written"),
             "system_prompt_name": name,
             "system_prompt_sha256": sha,
             "system_prompt_version": version,
@@ -1024,7 +1060,8 @@ Retracted:{self._fmt_list(s["retracted"], atom_ids)}"""
             # read clean prose without re-parsing (and a parse glitch can't
             # dump JSON into the dialogue). `_apply` still works from the
             # parsed payload. Fall back to raw_text only if there's no
-            # usable response string.
+            # usable response string. The model itself is sent back the
+            # raw text, from the turn log (`_history_as_written`).
             assistant_text = parsed.get("response") or raw_text
             assistant_cid = state.add_conversation("assistant", assistant_text)
             # The turn id is reserved before `_apply` so every state
