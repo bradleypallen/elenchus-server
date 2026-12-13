@@ -90,13 +90,14 @@ sent its earlier replies as the prose the respondent had read, and it
 followed that example: it answered in prose too, with no speech acts and
 no tensions, so those turns recorded nothing and showed no tension to the
 respondent. In a rehearsal with the study's model (claude-opus-4-8,
-December 2026) this happened at the third turn in all six Elenchus
-sessions and at the fourth in five; later turns were mostly unaffected.
-One such third turn, replayed five times as it had been sent, came back
-structured once; with the replies as the model wrote them, five times out
-of five. Two new six-turn sessions with the replies as written: all
-twelve turns structured, with about a quarter more input by the sixth
-turn. The parse strategy of every turn
+December 2026) 18 of the first 46 opponent turns came back as prose only, and the
+third turn did in all nine sessions that reached it; the AWS machine's
+own records had 8 of 35. One such third turn, replayed five times as it
+had been sent, came back structured once; with the replies as the model
+wrote them, five times out of five. Then 51 turns in eight new sessions
+with the replies as written: none prose only, none needing recovery; the
+rate of tensions per structured turn unchanged; about a quarter more
+input by the sixth turn. The parse strategy of every turn
 is in the turn log (`parse_strategy`; `plain_text_fallback` is a turn
 answered in prose).
 

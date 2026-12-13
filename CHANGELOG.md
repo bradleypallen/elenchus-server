@@ -12,18 +12,25 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   the prose the respondent had read, and it followed that example: it
   answered in prose too, with no speech acts and no tensions, so those
   turns recorded nothing and showed the respondent no tension. In a
-  rehearsal with the study's model (claude-opus-4-8) this happened at the
-  third turn in all six Elenchus sessions and at the fourth in five —
-  just when the first tensions tend to come. It is not new: up to the
-  seventh turn, 0.27.0 sent exactly the same requests. The opponent is
-  now sent its earlier replies **as it wrote them** (each turn's
-  `turn_log.raw_text`); what the respondent reads, and what the
+  rehearsal with the study's model (claude-opus-4-8) 18 of the first 46
+  opponent turns came back as prose only, and the third turn did in all nine
+  sessions that reached it — just when the first tensions tend to come;
+  on the AWS machine's own records, 8 of 35. It has been so since 0.3.0,
+  when the conversation began storing the prose rather than the answer.
+  The opponent is now sent its earlier replies **as it wrote them** (each
+  turn's `turn_log.raw_text`); what the respondent reads, and what the
   conversation stores, is unchanged. One such third turn, replayed five
   times each way: structured once as it had been sent, five times out of
-  five with the replies as written; two new six-turn sessions with the
-  fix: all twelve turns structured. The input grows with each reply
-  sent as written — about a quarter more by the sixth turn, and the first
-  six turns cost $0.35–0.37 against $0.32 before. **This
+  five with the replies as written. Then 51 turns in eight new sessions
+  with the fix (the simulator's, with the accept and contest buttons, and
+  sessions of six and twelve turns): **none prose only**, none even
+  needing recovery. Per structured turn the opponent proposes tensions
+  at the same rate as before (0.53 and 0.44 against 0.53 and 0.46); per
+  turn overall, more (0.53 and 0.44 against 0.28 and 0.33), because no
+  turn is lost. The
+  input grows with each reply sent as written — about a quarter more by
+  the sixth turn, and the first six turns cost $0.35–0.37 against $0.32
+  before. **This
   changes what the model is sent in a study session** (the PI's
   decision, 2026-12-13); the prompts are unchanged, and
   `docs/prompts.md` says what is sent and why. The baseline is
