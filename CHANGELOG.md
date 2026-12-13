@@ -5,6 +5,8 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.27.0] — 2026-12-12
+
 ### Added
 
 - **A model call has an end.** One request to the provider is given up
