@@ -75,8 +75,12 @@ class FakeLLM:
             request_id=f"req-{len(self.requests)}",
         )
 
-    def chat(self, messages, *, system=None, max_tokens=2000, model=None) -> ChatResult:
+    def chat(
+        self, messages, *, system=None, max_tokens=2000, model=None, output_schema=None
+    ) -> ChatResult:
         return self._respond(messages, system)
 
-    async def achat(self, messages, *, system=None, max_tokens=2000, model=None) -> ChatResult:
+    async def achat(
+        self, messages, *, system=None, max_tokens=2000, model=None, output_schema=None
+    ) -> ChatResult:
         return self._respond(messages, system)

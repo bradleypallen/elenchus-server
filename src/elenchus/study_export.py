@@ -114,7 +114,7 @@ def _versions(con) -> dict:
     import duckdb
 
     from . import __version__ as elenchus_version
-    from . import prompts
+    from . import answer_format, prompts
     from .migrations.runner import current_schema_version
     from .text_judging import RUBRIC_VERSION
 
@@ -148,6 +148,10 @@ def _versions(con) -> dict:
         # The prompts in force when the export was taken: label + hash per
         # family. Each turn carries its own; this is the "frozen as" line.
         "prompts": prompts.versions(),
+        # The shape the opponent's answers were held to (structured
+        # outputs, answer_format.py); each turn records the label it was
+        # constrained by (`turn_log.output_schema`).
+        "answer_format": answer_format.identity(),
     }
 
 
