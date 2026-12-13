@@ -5,6 +5,8 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.29.0] — 2026-12-13
+
 ### Fixed
 
 - **The opponent's answer is now held to its format by the provider, so
@@ -62,6 +64,16 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   in a study session** (the PI's decision, 2026-12-13); the prompts are
   unchanged, and `docs/prompts.md` says what is sent and why. The baseline is
   unaffected: its replies are prose and were always sent as written.
+- **The simulation with a real model (`elenchus sim --driver llm`) runs
+  as a server does.** Every request ran on an event loop of its own,
+  while the opponent builds its provider client once: each call after
+  the first failed once with "Connection error" and left a connection
+  open at the provider, and with two runs at once the key's limit on
+  concurrent connections refused turns. One event loop now serves the
+  whole run (`sim.client.one_event_loop`). And a model judge's
+  justification is asked for and sent per dimension, within the route's
+  600 characters — 11 of 16 ratings had been refused. Production was not
+  affected, nor the scripted simulation in CI.
 
 ### Added
 
@@ -86,6 +98,13 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   rows, its own — and refuses a rebuild that does not match the row's
   counts. The tests hold it to the messages actually sent.
 
+### Documentation
+
+- **A draft installation guide for the UvA faculty machine**
+  (`deploy/feiog-vm.md`), the Alma Linux counterpart of the operations
+  runbook, written from the trial installation of 12 December; what
+  waits on the faculty's answers is marked [FEIOG].
+
 ### Changed
 
 - **`capture.recovered_parses` in the integrity report no longer counts
@@ -94,6 +113,12 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   is computed from the turn log when the report is made, so an export
   made from now on reads every session, earlier ones included, the new
   way.
+
+### Operations
+
+- **Migrations**: platform `0040` (one new table) runs at startup; base
+  `0008` and `0009` add columns to a dialectic's turn log when its file
+  is next opened. All are additions; nothing existing is changed.
 
 ## [0.28.0] — 2026-12-12
 
