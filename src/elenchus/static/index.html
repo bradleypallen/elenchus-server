@@ -2353,7 +2353,7 @@ function App() {
       setError(null);
       try {
         const oppRes = await api(dxPath('/message'), {
-          method: 'POST', body: JSON.stringify({ message: followUp })
+          method: 'POST', body: JSON.stringify({ message: followUp, context: { action: 'retract', proposition: prop } })
         });
         setState(oppRes.state);
         if (oppRes.response) {

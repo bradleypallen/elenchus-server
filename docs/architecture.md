@@ -192,7 +192,7 @@ The active consequence relation. Selects from `current_assessments` where `judgm
 Accept, contest, and retract actions from the web UI use a two-phase pattern:
 
 1. **Phase 1**: Direct API call (`POST /tensions/{tid}` or `POST /retract`) mutates state immediately. UI columns update instantly.
-2. **Phase 2**: Follow-up `POST /message` sends a natural-language description of the action to the opponent. An inline `[NOTE: ...]` is injected into the user content to prevent the opponent from saying "that's already been done."
+2. **Phase 2**: Follow-up `POST /message` sends a natural-language description of the action to the opponent, with a `context` naming the button's act (`accept` / `contest` / `retract`). Because of that context — never the message's wording — an inline `[NOTE: ...]` is injected into the user content to prevent the opponent from saying "that's already been done" (0.30.0; a typed "I accept tension T1." carries no context, gets no note, and is the opponent's to record).
 
 ### LLM Request Construction
 

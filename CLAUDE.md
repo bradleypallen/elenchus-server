@@ -255,7 +255,7 @@ Accept, contest, and retract actions from the UI use a two-phase flow:
 1. **Phase 1** — Direct API call (`POST /tensions/{tid}` or `/retract`) mutates state immediately. Columns update instantly.
 2. **Phase 2** — Follow-up `POST /message` sends a natural-language description of the action to the opponent. The opponent responds conversationally (acknowledging the decision, discussing implications, potentially proposing new tensions).
 
-The follow-up message includes the substance of the tension/proposition (not just the ID) so the opponent can engage meaningfully. An inline `[NOTE: ...]` is injected into the user content to prevent the opponent from saying "that's already been done" (since the state was updated before the message).
+The follow-up message includes the substance of the tension/proposition (not just the ID) so the opponent can engage meaningfully. An inline `[NOTE: ...]` is injected into the user content to prevent the opponent from saying "that's already been done" (since the state was updated before the message) — **only when the follow-up carries the button's `context`** (`action` one of `accept` / `contest` / `retract`; `Opponent._ui_action_note`, `tests/test_ui_action_note.py`). Until 0.30.0 it keyed on the message's wording, so a respondent who typed "I accept tension T1." was told the act had been applied; a new button that changes the state must send its `context` too.
 
 All interactive buttons (accept, contest, retract ×) are disabled while `loading` is true.
 

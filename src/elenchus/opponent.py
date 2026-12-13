@@ -614,6 +614,42 @@ class Opponent:
                 history.append({"role": role, "content": content})
         return history, replaced
 
+    UI_ACTIONS = ("accept", "contest", "retract")
+
+    @staticmethod
+    def _ui_action_note(action_context: dict | None) -> str:
+        """The note that tells the model a button has already changed the
+        state, so it neither re-issues the act nor says it was "already
+        done" (the state is updated before the follow-up message is sent —
+        that's by design).
+
+        Added **only when a button sent the message**: the accept, contest
+        and retract buttons post their follow-up with a `context` whose
+        `action` names what they did. Until 0.30.0 the note was added to
+        any message that *began* "I accept tension", "I contest tension"
+        or "I retract" — the buttons' wording — so a respondent who typed
+        that wording was told the act had been applied when nothing had,
+        and the opponent did not record it (prompt `elenchus/2026-12-13`:
+        an act in words is the opponent's to record). The note's text is
+        unchanged."""
+        if not action_context or action_context.get("action") not in Opponent.UI_ACTIONS:
+            return ""
+        detail = ""
+        if "tension_id" in action_context:
+            g = ", ".join(f'"{x}"' for x in action_context.get("gamma", []))
+            d = ", ".join(f'"{x}"' for x in action_context.get("delta", []))
+            detail = f" The tension was T{action_context['tension_id']}: {{{g}}} |~ {{{d}}}."
+            if action_context.get("action") == "accept":
+                detail += " It is now a material implication."
+        id_reminder = (
+            f" Use the correct tension ID (T{action_context['tension_id']}) when referring to it."
+            if "tension_id" in action_context
+            else ""
+        )
+        return f"""
+[NOTE: This action was applied via the UI — the state above already reflects it.{detail} This is the respondent's JUST-MADE decision. Do NOT say it was "already done" or "already processed." Respond as if they just told you their decision in conversation. Discuss the philosophical implications.{id_reminder}]
+"""
+
     def _build_request_messages(
         self,
         user_message: str,
@@ -673,35 +709,7 @@ Contested tensions:{self._fmt_tensions(s["contested"])}
 Material implications (I):{self._fmt_implications(s["implications"])}
 Retracted:{self._fmt_list(s["retracted"], atom_ids)}"""
 
-        # Detect UI-driven actions and inject a reminder so the model
-        # doesn't say "that's already been done" (the state was updated
-        # before this message was sent — that's by design).
-        ui_action_note = ""
-        msg_lower = user_message.lower()
-        if (
-            msg_lower.startswith("i accept tension")
-            or msg_lower.startswith("i contest tension")
-            or msg_lower.startswith("i retract")
-        ):
-            detail = ""
-            if action_context:
-                ctx_id = action_context.get("tension_id")
-                gamma = action_context.get("gamma", [])
-                delta = action_context.get("delta", [])
-                action = action_context.get("action", "")
-                g = ", ".join(f'"{x}"' for x in gamma)
-                d = ", ".join(f'"{x}"' for x in delta)
-                detail = f" The tension was T{ctx_id}: {{{g}}} |~ {{{d}}}."
-                if action == "accept":
-                    detail += " It is now a material implication."
-            id_reminder = (
-                f" Use the correct tension ID (T{action_context['tension_id']}) when referring to it."
-                if action_context and "tension_id" in action_context
-                else ""
-            )
-            ui_action_note = f"""
-[NOTE: This action was applied via the UI — the state above already reflects it.{detail} This is the respondent's JUST-MADE decision. Do NOT say it was "already done" or "already processed." Respond as if they just told you their decision in conversation. Discuss the philosophical implications.{id_reminder}]
-"""
+        ui_action_note = self._ui_action_note(action_context)
 
         if positum:
             says = (

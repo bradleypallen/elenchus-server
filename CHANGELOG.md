@@ -32,6 +32,22 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   `docs/prompts.md` → "Why acts in words" has the table. Model input in
   a study, like any prompt edit.
 
+### Fixed
+
+- **The note telling the opponent that a button has already applied an
+  act is added only when a button sent the message.** It was added to
+  any message beginning "I accept tension", "I contest tension" or "I
+  retract" — the buttons' own wording, which the conversation shows
+  after every press — so a respondent who typed that wording was told
+  the act had been applied when nothing had, and the opponent did not
+  record it. The accept and contest buttons already sent a `context`
+  naming the act; the retract button now does too
+  (`{action: 'retract', proposition}`), and the note
+  (`Opponent._ui_action_note`) requires it. Its wording is unchanged.
+  The simulator's accept follow-up is now the page's, context included.
+  `tests/test_ui_action_note.py`. Model input in a study (the PI's
+  decision of 2026-12-13).
+
 ## [0.29.0] — 2026-12-13
 
 ### Fixed

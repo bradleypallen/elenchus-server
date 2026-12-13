@@ -241,9 +241,21 @@ class StudyHarness:
                     json={"action": "accept"},
                     action="accept_tension",
                 )
+                # The follow-up exactly as the page sends it after the
+                # button: its wording and the context that marks it as a
+                # button's (which is what earns the "applied via the UI"
+                # note; a typed acceptance carries none).
                 participant.post(
                     f"/api/dialectics/{task_base}/message",
-                    json={"message": "I accept that tension."},
+                    json={
+                        "message": f"I accept tension T{focal['id']}.",
+                        "context": {
+                            "action": "accept",
+                            "tension_id": focal["id"],
+                            "gamma": focal.get("gamma", []),
+                            "delta": focal.get("delta", []),
+                        },
+                    },
                     action="task_turn",
                     note="accept follow-up",
                 )

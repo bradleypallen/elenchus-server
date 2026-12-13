@@ -60,7 +60,15 @@ The prompt is the system text. With it, at every turn, the model is sent:
    respondent's draft as it stands and as it stood at the previous turn,
    and what the respondent said; for the baseline assistant, the draft as
    it stands and the message. This part is recorded word for word in the
-   turn log (`request_content`).
+   turn log (`request_content`). When an accept, contest or retract
+   **button** sent the message, the opponent's turn also carries a note
+   that the state already reflects the act (`[NOTE: This action was
+   applied via the UI …]`). From 0.30.0 the note is added only when a
+   button sent the message — the page says so in the message's
+   `context`, which the turn log records (`action_context`); until then
+   it was added to any message beginning with the buttons' wording, so a
+   respondent who *typed* "I accept tension T1." was told the act had
+   been applied when nothing had.
 
 So what the model saw at any turn is the stored conversation up to that
 turn, with the opponent's replies taken from the earlier turns' rows
