@@ -118,6 +118,13 @@ describes the same object, field by field.
 
 The hash is of the schema as canonical JSON (`answer_format.canonical`).
 
+Checked against the study's model (claude-opus-4-8, December 2026), like
+for like with the runs that found the failure: 55 turns in nine
+sessions, every one held to the format and ended normally, none prose
+only; tensions and claims per turn, reply length and time per turn as
+with the replies-as-written fix alone. The schema adds about 450 input
+tokens a turn.
+
 - **Where it applies:** the Elenchus opponent's turns — a participant's,
   and the probe set's, which must be asked the same way — on the
   Anthropic protocol, with the Phase B speech acts off (the study's

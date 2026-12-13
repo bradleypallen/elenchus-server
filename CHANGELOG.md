@@ -28,8 +28,14 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   export manifest and the System tab carry the schema's label and hash,
   which `tests/test_answer_format.py` pins: **a change to the schema is
   model input in a study**, like a prompt edit. Checked against the real
-  model: the API takes the schema for claude-opus-4-8; it adds about 450
-  input tokens a turn.
+  model (claude-opus-4-8), like for like with the runs before it: 55
+  turns in nine sessions (the simulator's four, with the accept and
+  contest buttons; two of twelve turns, two of six, one of three), **every one held to the format, every one ended normally
+  (`end_turn`), none prose only, none needing recovery**. The opponent's
+  behaviour is unchanged within the variation between runs — tensions
+  per turn 0.56 and 0.47 against 0.53 and 0.44 with the first fix alone,
+  replies as long, the same median time per turn (8.9 s and 11.5 s); the
+  schema adds about 450 input tokens a turn, a fifth of a cent.
 - **The Elenchus-condition opponent no longer drops its structured answer
   at the third and fourth turns.** It was sent its own earlier replies as
   the prose the respondent had read, and it followed that example: it
