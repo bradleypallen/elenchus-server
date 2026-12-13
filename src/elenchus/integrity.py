@@ -27,6 +27,7 @@ from __future__ import annotations
 
 import logging
 
+from . import reply_structure
 from .db import get_registry
 from .db import platform as pdb
 
@@ -165,10 +166,11 @@ def _content_metrics_from(con, base_id: str) -> dict:
             "(SELECT COUNT(*) FROM conversation c WHERE c.role='assistant' AND NOT EXISTS "
             " (SELECT 1 FROM turn_log t WHERE t.assistant_conversation_id = c.id))"
         ).fetchone() or (0, 0, 0)
-        recovered_parses = con.execute(
-            "SELECT COUNT(*) FROM turn_log WHERE outcome='ok' "
-            "AND parse_strategy NOT IN ('direct', 'plain')"
-        ).fetchone()[0]
+        # How the opponent's replies were read (reply_structure.py): a
+        # prose-only turn recorded no claims and no tensions — the number
+        # to watch for the Elenchus condition's fidelity. Until 0.29.0
+        # `recovered_parses` counted those as "recovered" too.
+        replies = reply_structure.summary(con)
         events_by_source = dict(
             con.execute("SELECT source, COUNT(*) FROM state_events GROUP BY source").fetchall()
         )
@@ -218,7 +220,8 @@ def _content_metrics_from(con, base_id: str) -> dict:
             "turns": int(ok_turns),
             "failed_turns": int(failed_turns),
             "uncaptured_assistant_turns": int(uncaptured),
-            "recovered_parses": int(recovered_parses),
+            "recovered_parses": replies["recovered"],
+            "opponent_replies": replies,
             "state_events": {k: int(v) for k, v in sorted(events_by_source.items())},
             "requested_models": requested_models,
             "models_seen": models_seen,

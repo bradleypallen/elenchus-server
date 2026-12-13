@@ -294,6 +294,12 @@ their second session opened after the study's maximum gap; an amber
 *window closed* means the gap has passed and session 2 hasn't started.
 Neither stops anything — tell the study lead.
 
+An item *"the AI answered turn 3 in prose only"* means that on that turn
+the AI replied without its structured answer: the reply reads normally,
+but no claims or tensions were recorded and the participant was shown no
+tension to accept or contest. Nothing needs doing in the session — tell
+the study lead, who keeps count of how often it happens.
+
 While a session is on its main task, its row shows **the participant's
 clock** — time on the task, the same figure they see — so you can give the
 protocol's time signals from it. The list refreshes itself every few

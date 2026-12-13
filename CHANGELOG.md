@@ -13,8 +13,8 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   answered in prose too, with no speech acts and no tensions, so those
   turns recorded nothing and showed the respondent no tension. In a
   rehearsal with the study's model (claude-opus-4-8) 18 of the first 46
-  opponent turns came back as prose only, and the third turn did in all nine
-  sessions that reached it — just when the first tensions tend to come;
+  opponent turns came back as prose only, and the third turn did in all
+  nine sessions that reached it — just when the first tensions tend to come;
   on the AWS machine's own records, 8 of 35. It has been so since 0.3.0,
   when the conversation began storing the prose rather than the answer.
   The opponent is now sent its earlier replies **as it wrote them** (each
@@ -27,17 +27,28 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   needing recovery. Per structured turn the opponent proposes tensions
   at the same rate as before (0.53 and 0.44 against 0.53 and 0.46); per
   turn overall, more (0.53 and 0.44 against 0.28 and 0.33), because no
-  turn is lost. The
-  input grows with each reply sent as written — about a quarter more by
-  the sixth turn, and the first six turns cost $0.35–0.37 against $0.32
-  before. **This
-  changes what the model is sent in a study session** (the PI's
-  decision, 2026-12-13); the prompts are unchanged, and
-  `docs/prompts.md` says what is sent and why. The baseline is
+  turn is lost. The input grows with each reply sent as written — about
+  a quarter more by the sixth turn, and the first six turns cost
+  $0.35–0.37 against $0.32 before. **This changes what the model is sent
+  in a study session** (the PI's decision, 2026-12-13); the prompts are
+  unchanged, and `docs/prompts.md` says what is sent and why. The baseline is
   unaffected: its replies are prose and were always sent as written.
 
 ### Added
 
+- **A turn the opponent answered in prose only is now counted where the
+  staff see it.** Such a reply reads normally but records no claims and
+  no tensions and shows the respondent no tension to accept or contest,
+  so on that turn the Elenchus condition's treatment is not delivered.
+  It was the norm at the third and fourth turns until the opponent was
+  sent its replies as it wrote them; this is how anyone will notice if
+  it comes back. Each such turn is noted on the platform as it happens
+  (platform migration `0040`, `reply_structure.py`) and logged at
+  WARNING; the roster shows it on the session's row, and the to-do list
+  names the session and the turns ("tell the study lead"). The
+  integrity report — and so each session's `integrity.json` in the
+  export — carries `capture.opponent_replies`: structured, recovered and
+  prose-only counts with turn numbers.
 - **`turn_log.history_as_written`** (base migration `0008`): how many of
   the opponent's earlier replies a turn sent as written. NULL on turns
   recorded before this release and on the baseline.
@@ -45,6 +56,15 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   turn sent the model — the conversation before it, the earlier turns'
   rows, its own — and refuses a rebuild that does not match the row's
   counts. The tests hold it to the messages actually sent.
+
+### Changed
+
+- **`capture.recovered_parses` in the integrity report no longer counts
+  prose-only turns.** It counted every reply not read directly, so a
+  reply that lost its structure was reported as "recovered". The count
+  is computed from the turn log when the report is made, so an export
+  made from now on reads every session, earlier ones included, the new
+  way.
 
 ## [0.28.0] — 2026-12-12
 

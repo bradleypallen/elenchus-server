@@ -660,7 +660,13 @@ during a session cannot be recovered afterwards.** Each session records:
 
 The integrity report's `capture.uncaptured_assistant_turns` should be `0`
 for every study session; anything else means an exchange is missing from
-the log.
+the log. Its `capture.opponent_replies` says how each of the opponent's
+replies was read: `structured`, `recovered` (the structure found inside
+other text — nothing lost) and `prose_only`, with the turn numbers. A
+prose-only turn recorded no claims and no tensions and showed the
+respondent none, so on that turn the Elenchus condition's treatment was
+not delivered; each one is also an item on the roster's to-do list as
+it happens (`reply_structure.py`).
 
 ## 6. Blinded rating
 

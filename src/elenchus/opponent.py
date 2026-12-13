@@ -1098,7 +1098,10 @@ Retracted:{self._fmt_list(s["retracted"], atom_ids)}"""
                 logger.exception("Rollback failed in _record_and_apply")
             raise
 
-        return parsed
+        # Which turn this was and how its reply was read, for the caller
+        # (the message route notes a prose-only turn on the platform:
+        # reply_structure.py). A copy: `parsed` itself is what was logged.
+        return {**parsed, "_turn": {"id": turn_id, "parse_strategy": parse_strategy}}
 
     def generate_summary(
         self,
