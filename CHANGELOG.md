@@ -5,6 +5,31 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Added
+
+- **A turn the opponent answered in prose only is now counted where the
+  staff see it.** Such a reply reads normally but records no claims and
+  no tensions and shows the respondent no tension to accept or contest,
+  so on that turn the Elenchus condition's treatment is not delivered.
+  It was the norm at the third and fourth turns until the opponent was
+  sent its replies as it wrote them; this is how anyone will notice if
+  it comes back. Each such turn is noted on the platform as it happens
+  (platform migration `0040`, `reply_structure.py`) and logged at
+  WARNING; the roster shows it on the session's row, and the to-do list
+  names the session and the turns ("tell the study lead"). The
+  integrity report — and so each session's `integrity.json` in the
+  export — carries `capture.opponent_replies`: structured, recovered and
+  prose-only counts with turn numbers.
+
+### Changed
+
+- **`capture.recovered_parses` in the integrity report no longer counts
+  prose-only turns.** It counted every reply not read directly, so a
+  reply that lost its structure was reported as "recovered". The count
+  is computed from the turn log when the report is made, so an export
+  made from now on reads every session, earlier ones included, the new
+  way.
+
 ## [0.28.0] — 2026-12-12
 
 ### Changed

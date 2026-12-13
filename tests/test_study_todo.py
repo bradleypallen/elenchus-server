@@ -15,7 +15,7 @@ import os
 import pytest
 from fastapi.testclient import TestClient
 
-from elenchus import auth
+from elenchus import auth, reply_structure
 from elenchus import server as srv
 from elenchus.db import get_registry
 from elenchus.db import platform as pdb
@@ -55,6 +55,7 @@ def _clean(monkeypatch):
     con = reg.platform_con()
     with reg.platform_lock:
         for table in (
+            "prose_only_turns",
             "session_clock_adjustments",
             "session_log_entries",
             "session_deviations",
@@ -155,6 +156,27 @@ class TestWhatIsWaitingAndOnWhom:
         assert _texts(staff) == ["P01 session 1: fill in the session log."]
         staff.post(f"/api/admin/study/sessions/{s['id']}/log", json={"consent_confirmed": True})
         assert _todo(staff) == []
+
+    def test_a_task_turn_answered_in_prose_only_is_named(self):
+        """The opponent's reply came back without its structure: that turn
+        recorded no claims and no tensions (reply_structure.py)."""
+        staff = _staff()
+        row = _enrol(staff)
+        p = TestClient(app)
+        p.post(f"/api/study/{row['sessions'][0]['token']}")
+        p.post("/api/study/session/begin-tutorial")
+        s = p.post("/api/study/session/begin-task").json()
+        assert _todo(staff) == []
+        with get_registry().platform_lock:
+            reply_structure.note(
+                _con(), base_id=s["task_base_id"], turn_id=7, turn_number=3, session_id=s["id"]
+            )
+        (item,) = _todo(staff)
+        assert item["who"] == "you" and item["participant_code"] == "P01"
+        assert item["text"] == (
+            "P01 session 1: the AI answered turn 3 in prose only, without its structured "
+            "reply, so no claims or tensions were recorded there — tell the study lead."
+        )
 
     def test_the_model_and_the_probe(self, monkeypatch):
         staff = _staff()

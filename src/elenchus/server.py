@@ -47,6 +47,7 @@ from . import (
     participant_page,
     prompts,
     public_url,
+    reply_structure,
     research_export,
     secretbox,
     session_clock,
@@ -2235,6 +2236,13 @@ def _participant_view(con, participant: dict) -> dict:
                     if session
                     else None
                 ),
+                # Turns of the task the opponent answered in prose only:
+                # no claims, no tensions recorded (reply_structure.py).
+                "prose_only_turns": (
+                    reply_structure.for_session(con, session["id"], session.get("base_id"))
+                    if session
+                    else []
+                ),
             }
         )
     config = pdb.find_study_config(con, participant["study_id"]) or {}
@@ -2794,6 +2802,16 @@ def _study_todo(con, study_id: str, views: list[dict]) -> list[dict]:
                     f"{label}: the clock is paused — resume it when they are ready.",
                     code=code,
                     urgent=True,
+                )
+            prose_only = se.get("prose_only_turns") or []
+            if prose_only:
+                turns = ", ".join(str(n) for n in prose_only)
+                add(
+                    "you",
+                    f"{label}: the AI answered turn{'s' if len(prose_only) > 1 else ''} {turns} "
+                    "in prose only, without its structured reply, so no claims or tensions "
+                    "were recorded there — tell the study lead.",
+                    code=code,
                 )
             ended = se["session_state"] in ("post_session", "surveyed", "complete", "interrupted")
             if ended and not se.get("log"):
@@ -6313,6 +6331,39 @@ def _draft_for_turn(handle, name: str, actor: dict) -> dict:
     }
 
 
+def _note_reply_structure(handle, name: str, turn: dict | None) -> None:
+    """After an opponent turn: if its reply came back as prose only — no
+    speech acts, no tensions recorded, no tension shown — say so in the
+    journal and note it on the platform, where the roster and its to-do
+    list read it (reply_structure.py). Never raises: the turn has been
+    applied, and the person must get their reply."""
+    if not turn or turn.get("parse_strategy") != reply_structure.PROSE_ONLY:
+        return
+    try:
+        number = reply_structure.turn_number(handle.state.base.con, turn["id"])
+        reg = get_registry()
+        with reg.platform_lock:
+            con = reg.platform_con()
+            session = _study_session_for_base(con, name)
+            reply_structure.note(
+                con,
+                base_id=name,
+                turn_id=turn["id"],
+                turn_number=number,
+                session_id=session["id"] if session else None,
+            )
+        logger.warning(
+            "Opponent turn %d of %r (turn_log #%d%s) came back as prose only: "
+            "no speech acts or tensions recorded",
+            number,
+            name,
+            turn["id"],
+            f", session {session['id']}" if session else "",
+        )
+    except Exception:
+        logger.exception("Could not note the prose-only turn %s of %r", turn.get("id"), name)
+
+
 async def _send_message_held(
     handle,
     name: str,
@@ -6351,6 +6402,7 @@ async def _send_message_held(
                 base_id=name,
                 **draft_kwargs,
             )
+            _note_reply_structure(handle, name, result.get("_turn"))
         return {
             "response": result.get("response", ""),
             "speech_acts": result.get("speech_acts", []),

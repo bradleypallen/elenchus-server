@@ -180,7 +180,10 @@ against what you did:
   reminders you saw.
 - `integrity.json` — under `capture`, **`uncaptured_assistant_turns`
   must be 0**. Any other number means an exchange whose raw output
-  can't be recovered, which is a finding in itself.
+  can't be recovered, which is a finding in itself. In the Elenchus
+  session, `opponent_replies.prose_only` should be 0: anything else is a
+  turn where the AI answered without its structured reply (no claims or
+  tensions recorded), and the roster's to-do list will have named it.
 - `surveys.json` — the questionnaires you filled in, each with the
   `instrument_version` it was given under.
 - `clock.json` — every pause and every minute given back; the text's
