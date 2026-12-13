@@ -94,7 +94,9 @@ December 2026) this happened at the third turn in all six Elenchus
 sessions and at the fourth in five; later turns were mostly unaffected.
 One such third turn, replayed five times as it had been sent, came back
 structured once; with the replies as the model wrote them, five times out
-of five, for about a sixth more input. The parse strategy of every turn
+of five. Two new six-turn sessions with the replies as written: all
+twelve turns structured, with about a quarter more input by the sixth
+turn. The parse strategy of every turn
 is in the turn log (`parse_strategy`; `plain_text_fallback` is a turn
 answered in prose).
 

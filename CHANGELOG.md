@@ -20,7 +20,10 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   `turn_log.raw_text`); what the respondent reads, and what the
   conversation stores, is unchanged. One such third turn, replayed five
   times each way: structured once as it had been sent, five times out of
-  five with the replies as written, for about a sixth more input. **This
+  five with the replies as written; two new six-turn sessions with the
+  fix: all twelve turns structured. The input grows with each reply
+  sent as written — about a quarter more by the sixth turn, and the first
+  six turns cost $0.35–0.37 against $0.32 before. **This
   changes what the model is sent in a study session** (the PI's
   decision, 2026-12-13); the prompts are unchanged, and
   `docs/prompts.md` says what is sent and why. The baseline is
