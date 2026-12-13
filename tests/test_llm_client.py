@@ -801,16 +801,6 @@ class TestHowLongACallMayTake:
         assert client.given == [60.0, 60.0, 60.0, 60.0]
         assert result.error_message == "429"  # ran out of requests, not of time
 
-    def test_one_call_can_be_given_an_earlier_end(self, clock):
-        """The rolling summary's: 20 seconds."""
-        llm, client = self._llm(clock, [(20.0, _timed_out())] * 4)
-        result = llm.chat([{"role": "user", "content": "hi"}], max_call_s=20.0)
-        assert (result.attempts, client.given, result.latency_ms) == (1, [20.0], 20000)
-        # ... never a later one than the client's own
-        llm, client = self._llm(clock, [(1.0, _anthropic_response("ok"))])
-        llm.chat([{"role": "user", "content": "hi"}], max_call_s=500.0)
-        assert client.given == [60.0]
-
     def test_the_limits_are_the_clients_own(self, clock):
         llm, client = self._llm(
             clock,

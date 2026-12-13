@@ -55,13 +55,13 @@ Key methods: `commit()`, `deny()`, `retract_prop()`, `add_tension()`, `accept_te
 
 ### opponent.py
 
-The LLM oracle. Sends the formal state + windowed conversation history to the LLM and parses the structured response.
+The LLM oracle. Sends the formal state and the conversation so far to the LLM and parses the structured response.
 
 - **Protocol abstraction**: `_chat()` handles both Anthropic Messages API and OpenAI Chat Completions API. Protocol auto-detected from base URL hostname via `_detect_protocol()`.
-- **Request construction**: Full formal state (always complete, always compact) + last N conversation turns + running summary of earlier discussion.
+- **Request construction**: Full formal state (always complete, always compact) + the whole conversation so far (a ceiling of 100 exchanges, which no session reaches).
 - **Response format**: Expects JSON with `speech_acts`, `new_tensions`, and `response`. Falls back to wrapping conversational text if JSON parsing fails.
 - **State application**: `_apply()` processes each speech act (COMMIT, DENY, RETRACT, REFINE, ACCEPT_TENSION, CONTEST_TENSION) and registers new tensions.
-- **Summarization**: Every 20 stored messages, generates a running summary to keep the context window manageable. Separate `generate_summary()` for PDF reports.
+- **Report summary**: `generate_summary()` writes the analytical summary of a PDF report. (Until 0.28.0 a "rolling summary" of the conversation was also made every 20 stored messages and sent to the model in place of older turns; see the prompts page.)
 
 ### server.py
 
@@ -198,9 +198,8 @@ Accept, contest, and retract actions from the web UI use a two-phase pattern:
 
 Each call to `opponent.respond()` builds a message sequence:
 
-1. **Summary prefix** (if history > N turns): Earlier conversation condensed into a summary
-2. **Windowed history**: Last N conversation turns (default 6 exchanges)
-3. **Current message**: Formal state block + respondent's input + optional UI action note
+1. **The conversation so far**: every stored message, in order (past 100 exchanges, the most recent 100)
+2. **Current message**: Formal state block + the respondent's draft in a study session + respondent's input + optional UI action note
 
 The formal state block includes the complete `[C : D]`, all open/contested tensions, all material implications, and retracted propositions. It is always sent in full because it is compact.
 

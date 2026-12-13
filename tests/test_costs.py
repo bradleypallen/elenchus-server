@@ -581,9 +581,11 @@ class TestPurposeIsRecorded:
         assert _purposes() == ["dialectic_turn"]
         state.base.con.close()
 
-    def test_rolling_summary_is_recorded_and_attributed(self):
-        """Before 0.5 the every-20-messages summary wrote no usage row
-        at all — spend nobody could see."""
+    def test_the_twentieth_message_brings_no_second_call(self):
+        """Until 0.28.0 every twentieth stored message brought a "rolling
+        summary" call of its own (`rolling_summary` in the purposes, kept
+        there for the rows already recorded). There is none now: the
+        model is sent the whole conversation instead."""
         from elenchus.dialectical_state import DialecticalState
         from elenchus.opponent import Opponent
 
@@ -594,11 +596,12 @@ class TestPurposeIsRecorded:
             state.add_conversation("assistant", f"a{i}")
         opp = Opponent(api_key=None, model="claude-opus-4-6")
         reply = _ok('{"speech_acts":[],"new_tensions":[],"response":"ok"}')
-        with patch.object(opp._llm_client, "chat", return_value=reply):
+        with patch.object(opp._llm_client, "chat", return_value=reply) as asked:
             opp.respond("hi", state, actor_id=admin_id, base_id="b")
+        assert asked.call_count == 1
         con = get_registry().platform_con()
         rows = con.execute("SELECT purpose, actor_id, base_id FROM usage ORDER BY id").fetchall()
-        assert rows == [("dialectic_turn", admin_id, "b"), ("rolling_summary", admin_id, "b")]
+        assert rows == [("dialectic_turn", admin_id, "b")]
         state.base.con.close()
 
     def test_report_summary(self):

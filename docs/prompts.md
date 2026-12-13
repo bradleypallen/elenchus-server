@@ -44,6 +44,37 @@ same block, and the server log prints it at startup.
 So a session can always be traced to the exact wording it ran under, and
 an export can state, in one line, which prompt a registered study used.
 
+## What else the model is sent
+
+The prompt is the system text. With it, at every turn, the model is sent:
+
+1. **the conversation so far, whole** — every message of the session, in
+   order, the same in both conditions;
+2. **the turn itself** — for the opponent, the formal position in full
+   (commitments, denials, tensions, implications, retractions), the
+   respondent's draft as it stands and as it stood at the previous turn,
+   and what the respondent said; for the baseline assistant, the draft as
+   it stands and the message. This part is recorded word for word in the
+   turn log (`request_content`).
+
+So what the model saw at any turn is the stored conversation up to that
+turn, plus that turn's row. The turn log's `history_window` is the number
+of earlier messages that were sent.
+
+There is a ceiling of 100 exchanges, for an ordinary dialectic that goes
+on for weeks; past it the oldest messages are left out. A study session
+cannot reach it — that would be an exchange every 36 seconds for the
+hour.
+
+| Release | What was sent of the conversation |
+| --- | --- |
+| 0.28.0 – | All of it, in both conditions. No summary. |
+| – 0.27.0 | **Opponent:** the last six exchanges; after the tenth turn, a "rolling summary" ahead of them, made by a call of its own every tenth turn. The summary was always made from turns 6–10, from the first 200 characters of each message, and each replaced the last, so that by turn 21 nine turns were in neither the summary nor the six exchanges. It was sent as a user message followed by the assistant line *"Understood. I have the dialectical context."*, which the model had not written. Only the latest summary's text was kept (`meta.summary` in the dialectic's file); the turn log records, per turn, whether one was sent (`summary_included`), not its text. **Baseline:** the last eight exchanges, no summary. |
+
+A session recorded before 0.28.0 that went past seven turns is one in
+which the model did not have the whole conversation; `history_window` and
+`summary_included` in its turn log say, turn by turn, what it had.
+
 ## History
 
 | Label | SHA-256 of the text | First shipped | What changed |
