@@ -345,12 +345,14 @@ class LLMDriver:
             "researcher in the field, on its own merits. Dimensions "
             f"({rubric['scale']['min']}-{rubric['scale']['max']}):\n{dims}\n"
             "Also guess which way of working with an AI produced it: "
-            f"{options}. Respond ONLY with JSON: "
+            f"{options}. Give ONE short sentence of justification per dimension. "
+            "Respond ONLY with JSON: "
             '{"ratings":{"coverage":N,"correctness":N,"concision":N,"reasoning":N},'
-            '"justification":"...","condition_guess":"elenchus|baseline|unsure","confidence":N}'
+            '"justifications":{"coverage":"...","correctness":"...","concision":"...",'
+            '"reasoning":"..."},"condition_guess":"elenchus|baseline|unsure","confidence":N}'
         )
         user = f"TOPIC: {view['topic_title']}\n{view.get('topic_brief', '')}\n\nTEXT:\n{view['content']}"
-        result = self._chat(user, system=system, max_tokens=500)
+        result = self._chat(user, system=system, max_tokens=700)
         if result.ok:
             parsed = _extract_json(result.text)
             if isinstance(parsed, dict):
@@ -361,15 +363,29 @@ class LLMDriver:
 
 
 def _coerce_text_rating(d: dict, rubric: dict) -> dict:
+    """Make a model judge's answer one the rating route accepts: every
+    dimension on the scale, and one justification per dimension within the
+    length the route allows (`text_judging.validate_justifications`) — a
+    model that writes a paragraph, or one sentence for all four, still
+    yields a rating rather than a 400."""
+    from ..text_judging import JUSTIFICATION_MAX_CHARS
+
     lo, hi = rubric["scale"]["min"], rubric["scale"]["max"]
     raw = d.get("ratings") if isinstance(d.get("ratings"), dict) else {}
+    given = d.get("justifications") if isinstance(d.get("justifications"), dict) else {}
+    shared = str(d.get("justification") or "").strip()
     guess = d.get("condition_guess")
+
+    def justification(key: str) -> str:
+        text = str(given.get(key) or shared or "No particular reason.").strip()
+        return text[:JUSTIFICATION_MAX_CHARS]
+
     return {
         "ratings": {
             dim["key"]: _clamp(raw.get(dim["key"]), lo, hi, (lo + hi) // 2)
             for dim in rubric["dimensions"]
         },
-        "justification": str(d.get("justification") or "")[:1000],
+        "justifications": {dim["key"]: justification(dim["key"]) for dim in rubric["dimensions"]},
         "condition_guess": guess if guess in ("elenchus", "baseline", "unsure") else "unsure",
         "confidence": _clamp(d.get("confidence"), 1, 7, 2),
     }

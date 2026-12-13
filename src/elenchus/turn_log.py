@@ -90,6 +90,7 @@ def record_turn(
     request_content: str | None = None,
     history_window: int | None = None,
     summary_included: bool | None = None,
+    history_as_written: int | None = None,
     system_prompt_name: str | None = None,
     system_prompt_sha256: str | None = None,
     system_prompt_version: str | None = None,
@@ -110,6 +111,10 @@ def record_turn(
     and so do the call's identity (`response_model`, `request_id`) and
     sampling parameters (`temperature`, `max_tokens`) — base migration
     0005 — which the study's model-stability protocol needs per call.
+
+    `history_as_written` (base migration 0008) is how many of the
+    model's earlier replies the request carried as it wrote them; see
+    `messages_sent`.
     """
     if turn_id is None:
         turn_id = next_turn_id(con)
@@ -122,8 +127,8 @@ def record_turn(
         "assistant_conversation_id, model, attempts, latency_ms, prompt_tokens, "
         "completion_tokens, error_category, error_message, "
         "response_model, request_id, temperature, max_tokens, system_prompt_version, "
-        "draft_snapshot_id) "
-        "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+        "draft_snapshot_id, history_as_written) "
+        "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
         [
             turn_id,
             now_utc(),
@@ -157,10 +162,12 @@ def record_turn(
             getattr(chat_result, "max_tokens", None),
             system_prompt_version,
             draft_snapshot_id,
+            history_as_written,
         ],
     )
     logger.info(
-        "turn_log #%d: mode=%s outcome=%s parse=%s model=%s latency_ms=%s tokens=%s/%s prompt=%s",
+        "turn_log #%d: mode=%s outcome=%s parse=%s model=%s latency_ms=%s tokens=%s/%s "
+        "prompt=%s history=%s as_written=%s",
         turn_id,
         mode,
         outcome,
@@ -170,8 +177,73 @@ def record_turn(
         getattr(chat_result, "prompt_tokens", None),
         getattr(chat_result, "completion_tokens", None),
         system_prompt_version,
+        history_window,
+        history_as_written,
     )
     return turn_id
+
+
+def answers_as_written(con) -> dict[int, str]:
+    """The opponent's replies as it wrote them, by the id of the
+    `conversation` row that holds the prose the respondent was shown.
+
+    Only turns that were answered (`outcome='ok'`) in the Elenchus
+    condition: the baseline's replies are stored as written. A reply
+    stored before base migration 0003 has no turn-log row and is not
+    here; it is sent as stored."""
+    rows = con.execute(
+        "SELECT assistant_conversation_id, raw_text FROM turn_log "
+        "WHERE mode = 'elenchus' AND outcome = 'ok' "
+        "AND assistant_conversation_id IS NOT NULL AND raw_text IS NOT NULL "
+        "AND raw_text <> '' ORDER BY id"
+    ).fetchall()
+    return {cid: raw for cid, raw in rows}
+
+
+def messages_sent(con, turn_id: int) -> list[dict] | None:
+    """Rebuild the `messages` a recorded turn sent the model (the system
+    prompt aside — `system_prompt_name` / `_version` / `_sha256` name it).
+
+    The earlier messages are the last `history_window` stored before the
+    turn's own message; when `history_as_written` is set (0.29.0 on, the
+    Elenchus condition) each earlier reply of the model's is the one it
+    wrote, from the turn log; then the turn's `request_content`. Checked
+    against the row: a rebuild that does not give back `history_window`
+    messages and `history_as_written` replaced ones raises ValueError.
+
+    None for a turn that cannot be rebuilt from the records: a failed
+    call (no message of its own was stored to place it), and a turn of a
+    release before 0.28.0 that was sent a rolling summary, which was not
+    kept."""
+    row = con.execute(
+        "SELECT outcome, user_conversation_id, history_window, summary_included, "
+        "history_as_written, request_content FROM turn_log WHERE id = ?",
+        [turn_id],
+    ).fetchone()
+    if row is None:
+        raise LookupError(f"no turn {turn_id}")
+    outcome, user_cid, window, summary, as_written, request_content = row
+    if outcome != "ok" or user_cid is None or window is None or summary:
+        return None
+    earlier = con.execute(
+        "SELECT id, role, content FROM conversation WHERE id < ? ORDER BY id", [user_cid]
+    ).fetchall()
+    earlier = earlier[len(earlier) - window :] if window else []
+    written = answers_as_written(con) if as_written is not None else {}
+    messages, replaced = [], 0
+    for cid, role, content in earlier:
+        if role == "assistant" and cid in written:
+            messages.append({"role": role, "content": written[cid]})
+            replaced += 1
+        else:
+            messages.append({"role": role, "content": content})
+    if len(messages) != window or (as_written is not None and replaced != as_written):
+        raise ValueError(
+            f"turn {turn_id}: rebuilt {len(messages)} earlier messages, {replaced} as "
+            f"written; the row says {window} and {as_written}"
+        )
+    messages.append({"role": "user", "content": request_content})
+    return messages
 
 
 def record_state_event(

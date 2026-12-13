@@ -49,7 +49,12 @@ an export can state, in one line, which prompt a registered study used.
 The prompt is the system text. With it, at every turn, the model is sent:
 
 1. **the conversation so far, whole** — every message of the session, in
-   order, the same in both conditions;
+   order, the same in both conditions — with **the model's own earlier
+   replies as it wrote them**. For the opponent, a reply as written is
+   its structured answer (the speech acts, the tensions and the prose);
+   the respondent is shown only the prose, and only the prose is stored in
+   the conversation. The baseline assistant's replies are prose to begin
+   with and are stored as written;
 2. **the turn itself** — for the opponent, the formal position in full
    (commitments, denials, tensions, implications, retractions), the
    respondent's draft as it stands and as it stood at the previous turn,
@@ -58,8 +63,12 @@ The prompt is the system text. With it, at every turn, the model is sent:
    turn log (`request_content`).
 
 So what the model saw at any turn is the stored conversation up to that
-turn, plus that turn's row. The turn log's `history_window` is the number
-of earlier messages that were sent.
+turn, with the opponent's replies taken from the earlier turns' rows
+(`raw_text`), plus that turn's row; `turn_log.messages_sent` rebuilds it.
+The turn log's `history_window` is the number of earlier messages that
+were sent, and `history_as_written` how many of the opponent's replies
+among them were sent as it wrote them (a reply stored before the turn
+log existed has nothing else to send, and goes as stored).
 
 There is a ceiling of 100 exchanges, for an ordinary dialectic that goes
 on for weeks; past it the oldest messages are left out. A study session
@@ -68,12 +77,29 @@ hour.
 
 | Release | What was sent of the conversation |
 | --- | --- |
-| 0.28.0 – | All of it, in both conditions. No summary. |
+| 0.29.0 – | All of it, in both conditions; the opponent's own replies as it wrote them. |
+| 0.28.0 | All of it, in both conditions. No summary. The opponent's replies as the prose the respondent was shown. |
 | – 0.27.0 | **Opponent:** the last six exchanges; after the tenth turn, a "rolling summary" ahead of them, made by a call of its own every tenth turn. The summary was always made from turns 6–10, from the first 200 characters of each message, and each replaced the last, so that by turn 21 nine turns were in neither the summary nor the six exchanges. It was sent as a user message followed by the assistant line *"Understood. I have the dialectical context."*, which the model had not written. Only the latest summary's text was kept (`meta.summary` in the dialectic's file); the turn log records, per turn, whether one was sent (`summary_included`), not its text. **Baseline:** the last eight exchanges, no summary. |
 
 A session recorded before 0.28.0 that went past seven turns is one in
 which the model did not have the whole conversation; `history_window` and
 `summary_included` in its turn log say, turn by turn, what it had.
+
+**Why the replies as written (0.29.0).** Up to 0.28.0 the opponent was
+sent its earlier replies as the prose the respondent had read, and it
+followed that example: it answered in prose too, with no speech acts and
+no tensions, so those turns recorded nothing and showed no tension to the
+respondent. In a rehearsal with the study's model (claude-opus-4-8,
+December 2026) 18 of the first 46 opponent turns came back as prose only, and the
+third turn did in all nine sessions that reached it; the AWS machine's
+own records had 8 of 35. One such third turn, replayed five times as it
+had been sent, came back structured once; with the replies as the model
+wrote them, five times out of five. Then 51 turns in eight new sessions
+with the replies as written: none prose only, none needing recovery; the
+rate of tensions per structured turn unchanged; about a quarter more
+input by the sixth turn. The parse strategy of every turn
+is in the turn log (`parse_strategy`; `plain_text_fallback` is a turn
+answered in prose).
 
 ## History
 

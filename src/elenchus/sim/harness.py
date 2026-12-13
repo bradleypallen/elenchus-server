@@ -357,7 +357,8 @@ class StudyHarness:
                         json={
                             "label": label,
                             "ratings": scores,
-                            "justifications": {
+                            "justifications": rating.get("justifications")
+                            or {
                                 d: rating.get("justification") or "No particular reason."
                                 for d in scores
                             },
