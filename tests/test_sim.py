@@ -172,3 +172,79 @@ class TestAccessProbes:
         leak_checks = [s for s in report.steps if s.action == "blinding_no_leak"]
         assert leak_checks, "blinding leak check never ran"
         assert all(s.ok for s in leak_checks)
+
+
+class TestOneEventLoop:
+    """The simulation sends every request on one event loop, as a server
+    does. Without it, a TestClient makes a loop per request, and the
+    opponent's provider client — bound to the loop that first used it —
+    failed its first request on every turn with the real model."""
+
+    def _loops_seen(self, app_and_seen):
+        from elenchus.sim.client import Recorder, SimClient
+
+        app, seen = app_and_seen
+        a, b = SimClient("a", app, Recorder()), SimClient("b", app, Recorder())
+        for client in (a, b, a, b):
+            assert client.get("/loop", action="loop")[0] == 200
+        # The loops themselves are kept in `seen`, so no id is reused.
+        return len({id(loop) for loop in seen})
+
+    @pytest.fixture
+    def app_and_seen(self):
+        import asyncio
+
+        from fastapi import FastAPI
+
+        app, seen = FastAPI(), []
+
+        @app.get("/loop")
+        async def loop():
+            seen.append(asyncio.get_running_loop())
+            return {}
+
+        return app, seen
+
+    def test_without_it_every_request_has_a_loop_of_its_own(self, app_and_seen):
+        assert self._loops_seen(app_and_seen) == 4
+
+    def test_inside_it_every_client_shares_one_loop(self, app_and_seen):
+        from elenchus.sim.client import one_event_loop
+
+        with one_event_loop():
+            assert self._loops_seen(app_and_seen) == 1
+
+
+class TestAModelJudgesAnswerIsOneTheRouteAccepts:
+    """A model judge's answer is coerced into a rating the rating route
+    accepts. Before, a justification over the route's limit — a model
+    writing a paragraph — was sent for all four dimensions, and the route
+    refused the rating (and then the ranking) with a 400."""
+
+    @pytest.mark.parametrize(
+        "answer",
+        [
+            {"ratings": {"coverage": 6}, "justification": "A long paragraph. " * 100},
+            {
+                "ratings": {"coverage": 9, "correctness": 0},
+                "justifications": {"coverage": "Covers it.", "concision": "x" * 2000},
+            },
+            {"justifications": "not an object"},
+            {},
+        ],
+    )
+    def test_every_answer_validates(self, answer):
+        from elenchus.sim.driver import _coerce_text_rating
+        from elenchus.text_judging import rubric, validate_justifications, validate_ratings
+
+        rating = _coerce_text_rating(answer, rubric())
+        validate_ratings(rating["ratings"])
+        validate_justifications(rating["justifications"])
+
+    def test_the_judges_own_sentences_are_kept(self):
+        from elenchus.sim.driver import _coerce_text_rating
+        from elenchus.text_judging import DIMENSION_KEYS, rubric
+
+        given = {key: f"About {key}." for key in DIMENSION_KEYS}
+        rating = _coerce_text_rating({"justifications": given}, rubric())
+        assert rating["justifications"] == given

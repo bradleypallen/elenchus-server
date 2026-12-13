@@ -16,6 +16,7 @@ import logging
 import tempfile
 
 from . import personas
+from .client import one_event_loop
 from .driver import LLMDriver, ScriptedDriver
 from .harness import StudyHarness
 from .report import SimReport, build_report
@@ -83,7 +84,9 @@ def run_simulation(
             judges=jdgs,
             study_id=study_id,
         )
-        rec = harness.run()
+        # Every request on one event loop, as on a server (client.py).
+        with one_event_loop():
+            rec = harness.run()
         # Query the usage table while the sim registry is still bound —
         # the temp data dir is discarded after this returns. Scripted
         # runs land here too (cost 0; the canned model isn't priced).
