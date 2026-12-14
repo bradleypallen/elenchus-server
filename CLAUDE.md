@@ -198,6 +198,7 @@ src/elenchus/
 ├── audit_log.py                                (sign-ins, exports, views of the names key, uploads: who and when)
 ├── interview_transcripts.py                    (the interview's transcript, uploaded by an admin; the audio-deleted confirmation)
 ├── public_url.py                               (the address in links the server writes into mail: ELENCHUS_PUBLIC_URL, else the request's)
+├── log_redaction.py                            (credentials in request addresses masked in the request log: `/?p=<token>`, every `{token}` route)
 ├── session_clock.py · session_log.py           (pausing the task clock, time given back; the administrator's log of a session)
 ├── designated_model.py · drift_probe.py        (a study's one model and whether it is the one answering; the probe set and its runs)
 ├── consent.py                                  (the consent form a participant completes; no consent, no session)
@@ -385,7 +386,7 @@ Still to build from the same protocol, when asked: the five comparative items af
 - **It needs no account and sets no session.** Starting or continuing a session hands the browser that session's own link (`start`, present only in `ready` and `in_progress`), so everything behind a session is exactly as it was — the gates in `consume_participant_token` still decide, and `_session_entry` only *mirrors* them (`consent.missing`, `pdb.second_session_gate`) to say why. A new gate on opening a session must be mirrored there, or the page will offer a button that refuses.
 - **Consent is on the page whenever it is missing** (`consent.page_view`), whether or not anyone asked: `consent.give_for_participant` makes the request row itself if there is none. So a form uploaded after enrolment, or consent asked again, needs nothing new sent — **the token never changes** (`ensure` is idempotent; the module has no UPDATE and no DELETE, and a test greps for them).
 - **Made at enrolment** (`ensure`, under the platform lock, in `admin_enrol_participant`) — also for a concealed row, since consent comes before scheduling; the roster carries `page_token` on both kinds of row, and with one the page offers *Copy their link* and hides the per-session and consent copy buttons. The session payload carries `participant_page_token` so the last screen can lead back.
-- **In no export, and never logged**: the token is a credential. The INFO line for a page made carries the study and the code.
+- **In no export, and never logged**: the token is a credential. The INFO line for a page made carries the study and the code. **Nor is it in the request log**: until December 2026 the web server's request log wrote every address in full, this link and every other token link with it. `log_redaction.install()`, called first thing in the lifespan, masks the credential query parameters the page reads (`QUERY_KEYS`) and the segment after each token route's prefix (`PATH_PREFIXES`). `tests/test_log_redaction.py` fails on a `{token}` route or a page query parameter that is not covered. **A new link that carries a credential must be covered there.** The web server in front (nginx) keeps its own log of the same addresses; that log is configured by whoever runs it.
 
 What comes next on the same page (not built): the participant's 14-day review of their own material, and withdrawal.
 

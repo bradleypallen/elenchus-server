@@ -5,6 +5,23 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Fixed
+
+- **Links that carry a credential are no longer written in full to the
+  application's log.** The web server's request log wrote every address
+  as requested:
+  - a participant's page link (`/?p=…`), which never changes;
+  - consent, session, invitation, password-reset and sign-in links.
+
+  The log is kept for the length of the study, so it held a working key
+  to every participant's page. A new module, `log_redaction.py`, masks
+  each credential as `<token>` and keeps the rest of the line. A test
+  fails on any route with a `{token}` in its path, or any query parameter
+  the page reads, that the module does not cover. Checked against a
+  running server: without the filter the token is written, with it it is
+  not. The web server in front keeps its own log of the same addresses;
+  that log is configured by whoever runs it.
+
 ### Documentation
 
 - **The installation guide for the UvA faculty machines, rewritten for
