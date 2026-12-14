@@ -5,6 +5,24 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Documentation
+
+- **The installation guide for the UvA faculty machines, rewritten for
+  what they turned out to be** (`deploy/feiog-vm.md`): Alma Linux 10, and
+  no root. The application runs as a user service of the `podman`
+  account, with lingering. Its settings, data and log live in that
+  account's home. The faculty's nginx is in front, a mail relay is on
+  `localhost:25`, and the storage is on `/backup`. A trial on Alma Linux
+  10.3, set up the same way, ran every step: installing, mail, an
+  encrypted backup and its copy, an upgrade from 0.29.0 to 0.30.0, a
+  restore into a second instance, a restart with the storage missing,
+  and the test suite. It also showed that nginx's default 60-second wait
+  ends a slow turn before the application does: the person sees the web
+  server's error page, and the turn is applied afterwards. The guide sets
+  the call limits to 30 and 50 seconds, under which the application
+  answers first. The log is kept monthly, with an encrypted copy on the
+  storage.
+
 ## [0.30.0] — 2026-12-13
 
 ### Changed

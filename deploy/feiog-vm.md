@@ -1,316 +1,449 @@
-# Installing Elenchus on a FEIOG virtual machine (Alma Linux)
+# Installing Elenchus on the FEIOG virtual machines (Alma Linux 10)
 
 The study's data management plan names a virtual machine run by FEIOG, the
 University of Amsterdam's Faculty of Science ICT service, as the only home
-of the study's data. This is the installation guide for that machine. It is
-the Alma Linux counterpart of the [Operations Runbook](../docs/OPERATIONS.md),
-which explains each setting; this page says what to do, in order, on this
-kind of machine.
+of the study's data. This guide installs the application there. It is the
+counterpart of the [Operations Runbook](../docs/OPERATIONS.md), which
+explains each setting. This page says what to do, in order, on these
+machines.
 
-> **Status: draft.** Written from a trial installation on Alma Linux 9.9
-> (2 processors, 4 GB, SELinux enforcing, Apache in front) that ran every
-> step below. Places marked **[FEIOG]** wait for the faculty's answers
-> about their machine; each says what to do either way.
+> **Status:** written from FEIOG's answers of 14 December 2026 and from a
+> trial installation on Alma Linux 10.3. The trial machine was set up the
+> way FEIOG describes theirs: the `podman` account without root, nginx in
+> front with its default 60-second wait, a mail relay on `localhost:25`, and
+> separate storage on `/backup`. Every step below ran on it. What the trial
+> could not cover is listed in §11.
 
-**What FEIOG provides, and what we do not touch.** Alma Linux, updated
-automatically on Monday nights, sometimes with a restart; their own web
-server in front, which holds the certificate and passes requests on to
-`localhost:8080`; login with a UvA account. We install the application as a
-system service behind that web server. We do not run our own web server,
-certificate tool or container.
+## The machines
 
-**The rule for real data.** From the first real enrolment, nothing but the
-study runs on this machine, and no plain copy of its data stays on it: the
-safety copy before an upgrade is an encrypted backup (§8), never a `tar` of
-the data directory, or a withdrawn participant's data would outlive the
-30 days the study promises.
+| Machine | For | Reachable from |
+|---|---|---|
+| `ivi-elenchus.science.uva.nl` | the study | outside UvA on port 443, once the faculty's security and privacy evaluation has approved it |
+| `ivi-elenchus-dev.science.uva.nl` | trials, and the restore test before the study begins | UvA networks only |
+
+**What FEIOG runs, and we do not touch:**
+
+- Alma Linux 10, with Python 3.12, updated continuously. The machine
+  restarts on Monday nights at about 02:00 Amsterdam time, in practice
+  every week.
+- nginx in front, which holds the certificate and passes requests to
+  `localhost:8080` with the `Host` and `X-Forwarded-Proto` headers. It
+  waits **60 seconds** for a reply (§5).
+- A mail relay on `localhost:25`, sending as `noreply-<machine>-science@uva.nl`.
+- Faculty storage mounted on `/backup`, for the backup copies. It is a
+  different system from the machine.
+- SSH from UvA networks, the UvA VPN included. **There is no root.** You log
+  in with your own account and switch to the service account with `sudo su - podman`.
+  `sudo` asks for your password at that step.
+
+**How the work is done.** Every step below runs as `podman`, in a shell
+opened by the person who administers the machine. That person answers the
+`sudo` prompt themselves. Start every such shell with:
+
+```bash
+export XDG_RUNTIME_DIR=/run/user/$(id -u)   # without it, "systemctl --user" cannot reach the service manager
+APP=$HOME/elenchus
+```
+
+(After `su -`, the trial's shell had neither variable set, and
+`systemctl --user` failed until it was set.)
+
+**The rules for real data.** From the first real enrolment:
+
+- Nothing but the study runs on `ivi-elenchus`.
+- No plain copy of its data is made. The safety copy before an upgrade is
+  an encrypted backup (§9), never a `tar` of the data directory, or a
+  withdrawn participant's data would outlive the 30 days the study
+  promises.
+- Real data is never restored onto `ivi-elenchus-dev`, because the plan
+  names one machine.
+- FEIOG keeps snapshots of the machine for 30 days (as of December 2026)
+  and does not delete them on request. So **an erasure is carried out on
+  the day it is asked for**: the last snapshot that holds the data is then
+  gone about 30 days later.
 
 ## 0. Look before touching
 
 ```bash
-cat /etc/os-release | head -3         # Alma Linux 9.x
-uname -m                               # x86_64 [FEIOG]: the trial ran on ARM
-nproc; free -h; df -h / /var           # 2 processors and 4 GB are ample
-timedatectl | grep -E "zone|synchron"  # "System clock synchronized: yes"
-getenforce                             # Enforcing is fine
-sudo ss -ltnp                          # what already listens; 8080 must be free
-dnf list --installed 'python3.12*' 2>/dev/null; dnf info python3.12 | head -3
+id -un; echo "$HOME"                      # podman, and its home
+head -3 /etc/os-release; uname -m         # Alma Linux 10.x; x86_64
+python3 --version                         # Python 3.12.x
+nproc; free -h | head -2; df -h "$HOME" /backup
+timedatectl | grep -E "zone|synchron"     # "System clock synchronized: yes"
+loginctl show-user "$USER" -p Linger      # Linger=yes, or the service does not come back after a restart
+systemctl --user is-system-running        # running
+ss -ltn | grep -E ':8080 |:25 '           # 8080 free; 25 listening (the mail relay)
+touch /backup/.w && rm /backup/.w && echo "storage writable"
 ```
 
-[FEIOG] Find out how their web server reaches the application (port 8080 on
-this machine, as their pages say) and how long it waits for a reply (§5).
+If `Linger` is `no`, or `/backup` is not writable, ask FEIOG before going
+on.
 
-## 1. Python and the service user
+## 1. The environment
+
+Everything lives in the account's home: the program, its data, its log and
+its settings. There is nothing under `/opt` or `/etc`.
 
 ```bash
-sudo dnf install -y python3.12 openssl     # from Alma's own AppStream repository
-sudo useradd --system --create-home --home-dir /opt/elenchus \
-     --shell /sbin/nologin elenchus
-sudo -u elenchus python3.12 -m venv /opt/elenchus/venv
-sudo -u elenchus env HOME=/opt/elenchus /opt/elenchus/venv/bin/pip install --upgrade pip
-sudo install -d -o elenchus -g elenchus -m 750 /var/lib/elenchus
+install -d -m 700 "$APP" "$APP/data" "$APP/logs" "$APP/releases" "$APP/bin"
+python3 -m venv "$APP/venv"
+"$APP/venv/bin/pip" install -q --upgrade pip
 ```
 
-Under `/opt`, never `/home`: the service runs with `ProtectHome=true`, and
-SELinux will not let systemd start a program from a home directory.
+## 2. The application, with the libraries the beta ran
 
-## 2. The application, at the version the beta ran
-
-Install the released version and **the same library versions the tested
-machine runs**, not whatever is newest today. Take the list from the beta
-machine (on AWS, under the same user):
+Install the released version with **the same library versions as the tested
+machine**, not whatever is newest today. The list is the beta machine's
+`pip freeze` without its `elenchus` line. Copy it to `/tmp` and make it
+readable by everyone (`chmod 644`), because `podman` cannot read your own
+home directory. Then:
 
 ```bash
-# On the beta machine:
-sudo -u elenchus /opt/elenchus/venv/bin/pip freeze | grep -v '^elenchus' > constraints.txt
+cp /tmp/constraints.txt "$APP/constraints.txt"
+V=X.Y.Z                       # the release
+SHA=…                         # the sha256 PyPI lists for elenchus-$V-py3-none-any.whl
+"$APP/venv/bin/pip" download -q --no-deps --dest "$APP/releases" "elenchus==$V"
+echo "$SHA  $APP/releases/elenchus-$V-py3-none-any.whl" | sha256sum -c -
+"$APP/venv/bin/pip" install -q -c "$APP/constraints.txt" "$APP/releases/elenchus-$V-py3-none-any.whl"
+"$APP/venv/bin/pip" check
+"$APP/venv/bin/pip" freeze | grep -v '^elenchus' | diff - "$APP/constraints.txt" | grep '^<' \
+  || echo "every library as on the list"
 ```
 
-Copy `constraints.txt` to this machine **into `/tmp`, readable by everyone**
-(`chmod 644`): the `elenchus` user cannot read your home directory. Then:
-
-```bash
-V=X.Y.Z    # the release the beta's fixes went into
-sudo -u elenchus env HOME=/opt/elenchus /opt/elenchus/venv/bin/pip download \
-     --no-deps --dest /tmp/elenchus-$V "elenchus==$V"
-sha256sum /tmp/elenchus-$V/*.whl     # must equal the sha256 PyPI lists for that file
-sudo -u elenchus env HOME=/opt/elenchus /opt/elenchus/venv/bin/pip install \
-     -c /tmp/constraints.txt /tmp/elenchus-$V/elenchus-$V-py3-none-any.whl
-sudo -u elenchus env HOME=/opt/elenchus /opt/elenchus/venv/bin/pip check
-sudo -u elenchus /opt/elenchus/venv/bin/pip freeze | diff - /tmp/constraints.txt
-```
-
-The last line should show only the `elenchus` line. Never pipe `pip` through
-`tail` or `head`: a failed install then looks like a quiet one.
+The last command prints any library installed at a different version from
+the list. It must print nothing but "every library as on the list". The
+list itself may have lines the installation does not. On the AWS machine,
+`distro` and `tqdm` were left behind by an older library and nothing uses
+them. Never pipe `pip` through `tail` or `head`: a failed install then
+looks like a quiet one.
 
 ## 3. The settings file
 
-`/etc/elenchus/elenchus.env`, owned by root, group `elenchus`, mode 640.
-This file is **not a shell script**: a value is taken as written, so a key
-must be the *output* of a command, never the command.
+`~/.config/elenchus/elenchus.env`, readable by `podman` only. It is **not a
+shell script**: a value is taken as written, so a key must be the output of
+a command, never the command itself.
 
 ```bash
-sudo install -d -m 755 /etc/elenchus
-sudo tee /etc/elenchus/elenchus.env > /dev/null <<'ENV'
-ELENCHUS_DATA=/var/lib/elenchus
-PORT=8080
-ELENCHUS_HOST=127.0.0.1
-SESSION_COOKIE_SECURE=true
-ELENCHUS_LOG_LEVEL=INFO
-ENV
-# The master key that protects the stored model key: generated here, by a
-# command of its own, and never printed or copied anywhere.
-echo "ELENCHUS_SECRET_KEY=$(openssl rand -base64 36)" | sudo tee -a /etc/elenchus/elenchus.env > /dev/null
-sudo chgrp elenchus /etc/elenchus/elenchus.env && sudo chmod 640 /etc/elenchus/elenchus.env
-# No value may be the text of a command. This must print "keys ok":
-sudo grep -Eq '=(\$\(|`)' /etc/elenchus/elenchus.env && echo "STOP: a value is a command" || echo "keys ok"
-sudo cut -d= -f1 /etc/elenchus/elenchus.env       # names only
+install -d -m 700 "$HOME/.config/elenchus"
+ENVF=$HOME/.config/elenchus/elenchus.env
+( umask 077
+  printf '%s\n' \
+    "ELENCHUS_DATA=$APP/data" \
+    "PORT=8080" \
+    "ELENCHUS_HOST=127.0.0.1" \
+    "SESSION_COOKIE_SECURE=true" \
+    "ELENCHUS_LOG_LEVEL=INFO" \
+    "ELENCHUS_PUBLIC_URL=https://ivi-elenchus.science.uva.nl" \
+    "ELENCHUS_LLM_REQUEST_SECONDS=30" \
+    "ELENCHUS_LLM_CALL_SECONDS=50" \
+    "ELENCHUS_BACKUP_COPY_DIR=/backup/elenchus" \
+    "EMAIL_BACKEND=smtp" \
+    "SMTP_HOST=localhost" \
+    "SMTP_PORT=25" \
+    "SMTP_USE_TLS=false" \
+    "SMTP_FROM=noreply-ivi-elenchus-science@uva.nl" > "$ENVF"
+  # The master key that protects the stored model key: made here, by a
+  # command of its own, never printed or copied anywhere.
+  echo "ELENCHUS_SECRET_KEY=$(openssl rand -base64 36)" >> "$ENVF" )
+grep -Eq '=(\$\(|`)' "$ENVF" && echo "STOP: a value is a command" || echo "keys ok"
+cut -d= -f1 "$ENVF"                       # names only
 ```
 
-Lines to add as FEIOG answers:
-
-| Setting | When | Value |
-|---|---|---|
-| `ELENCHUS_PUBLIC_URL` | [FEIOG] if their web server does not pass on the visitor's address (Apache's default does not) | `https://` and the address participants use |
-| `ELENCHUS_BACKUP_COPY_DIR` | [FEIOG] once UvA storage separate from the machine is attached (§7) | a directory on that storage, e.g. `/mnt/elenchus-backup/elenchus` |
-| `ELENCHUS_LLM_REQUEST_SECONDS`, `ELENCHUS_LLM_CALL_SECONDS` | [FEIOG] only if their web server waits less than 120 seconds (§5) | below what it waits |
-| `EMAIL_BACKEND=smtp`, `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASSWORD`, `SMTP_FROM` | [FEIOG] if UvA's mail server relays for us | as they give them |
-| `ELENCHUS_BACKUP_KEY` | set by the person who holds the backup key, themselves (§7) | the output of `openssl rand -base64 36` |
-
-The model's API key is **not** put in this file: an administrator enters it
-in the Settings window after the first sign-in, and it is stored encrypted
-under the master key.
+- **On `ivi-elenchus-dev`:** use `ELENCHUS_PUBLIC_URL=https://ivi-elenchus-dev.science.uva.nl`,
+  `SMTP_FROM=noreply-ivi-elenchus-dev-science@uva.nl` and
+  `ELENCHUS_BACKUP_COPY_DIR=/backup/elenchus-dev`. The storage is mounted
+  on both machines, so each one copies to a directory of its own.
+- **The sender address** follows FEIOG's pattern. Check it against their
+  message, and against the first invitation's *From* line (§6).
+- **The two limits** are there because of nginx's 60-second wait (§5). If
+  FEIOG raises the wait to 120 seconds, remove both lines and restart.
+- **The model's API key does not go in this file.** An administrator
+  enters it in the Settings window after the first sign-in, and it is
+  stored encrypted under the master key.
+- **The backup key** is added later, by the person who holds it (§7).
 
 ## 4. The first administrator, then the service
 
-The first administrator is made **before** the service starts (one process
-at a time may open the database), in your own terminal, because it asks
-for a password:
+The first administrator is made **before** the service starts, because only
+one process at a time may open the database. It asks for a password, which
+the administrator types:
 
 ```bash
-sudo -u elenchus env HOME=/opt/elenchus ELENCHUS_DATA=/var/lib/elenchus \
-     /opt/elenchus/venv/bin/elenchus admin create --email you@example.org --name "Your name"
+ELENCHUS_DATA="$APP/data" "$APP/venv/bin/elenchus" admin create --email you@uva.nl --name "Your name"
 ```
 
-`/etc/systemd/system/elenchus.service` — the Runbook's unit (§4 there), as
-it ran on the trial:
+The service is a **user unit**, `~/.config/systemd/user/elenchus.service`:
 
 ```ini
 [Unit]
-Description=Elenchus dialectical knowledge base server
-After=network-online.target
-Wants=network-online.target
+Description=Elenchus study server
 
 [Service]
 Type=simple
-User=elenchus
-Group=elenchus
-EnvironmentFile=/etc/elenchus/elenchus.env
+EnvironmentFile=%h/.config/elenchus/elenchus.env
 Environment=TZ=UTC
-ExecStart=/opt/elenchus/venv/bin/elenchus
+ExecStart=%h/elenchus/venv/bin/elenchus
 Restart=on-failure
 RestartSec=5
 TimeoutStopSec=30
 KillSignal=SIGTERM
-LimitNOFILE=4096
+UMask=0077
 NoNewPrivileges=true
-ProtectSystem=strict
-ProtectHome=true
-# The backup storage (§7) is named here with a leading "-": storage that is
-# not attached when the machine starts then does not stop the application.
-ReadWritePaths=/var/lib/elenchus -/mnt/elenchus-backup/elenchus
-PrivateTmp=true
+StandardOutput=append:%h/elenchus/logs/elenchus.log
+StandardError=inherit
 
 [Install]
-WantedBy=multi-user.target
+WantedBy=default.target
 ```
 
 ```bash
-sudo systemctl daemon-reload
-sudo systemctl enable --now elenchus
-curl -s http://127.0.0.1:8080/healthz     # {"status":"ok", ... "llm_configured":false ...}
-sudo ss -ltnp | grep 8080                 # 127.0.0.1:8080 only
-sudo journalctl -u elenchus -o cat --since "-5 min" | grep -E "ERROR|CRITICAL|WARNING"
+systemctl --user daemon-reload
+systemctl --user enable --now elenchus
+curl -s http://127.0.0.1:8080/healthz     # {"status":"ok", ...}
+ss -ltn | grep ':8080 '                   # 127.0.0.1:8080 only
+grep -E "WARNING|ERROR|CRITICAL" "$APP/logs/elenchus.log" || echo "no warnings"
 ```
 
-Under SELinux enforcing the trial saw no denials for the application. If
-one appears: `sudo ausearch -m avc -ts recent`.
+How it differs from the Runbook's system unit, and why:
+
+- **No `User=`.** It runs as the account that owns it.
+- **No `ProtectSystem` / `ProtectHome` / `ReadWritePaths`.** In a user unit
+  these need user namespaces, and they change how file ownership looks on
+  the storage. Here the account itself is the boundary.
+- **The log goes to a file of its own** (§8), not the system journal,
+  whose retention FEIOG sets.
+- **`WantedBy=default.target`**, with lingering on: the service starts when
+  the machine does, whether or not anyone is logged in. On the trial it was
+  answering 4 seconds after boot.
+
+Under SELinux enforcing, the trial saw no denials.
 
 ## 5. Their web server
 
-What it must do, whoever runs it:
+FEIOG's nginx does what the application needs, with one exception: **it
+waits 60 seconds for a reply.** A model call may take up to 90 seconds
+before the application gives up and says so, so as shipped the web server
+gives up first. The trial ran the same turn both ways, against a stand-in
+for the model's provider. The stand-in was overloaded twice and then took
+58 seconds to answer:
 
-- **Pass requests to `http://127.0.0.1:8080/`**, over HTTPS only. Under
-  SELinux an Apache on this machine needs `setsebool -P
-  httpd_can_network_connect 1` to do so; theirs may already have it.
-- **Wait long enough.** A model call may take up to 90 seconds before the
-  application gives up and says so; the web server must wait longer, or the
-  person sees an error while their turn is still being made — and is then
-  applied behind it. [FEIOG] If it waits 120 seconds or more, nothing is
-  set. If it waits less (60 seconds is Apache's and nginx's default), set
-  the two limits below its figure in the settings file, for example
-  `ELENCHUS_LLM_REQUEST_SECONDS=30` and `ELENCHUS_LLM_CALL_SECONDS=50`
-  behind a 60-second wait (the Runbook's §5 gives the figures they come
-  from). The System tab's *AI model* row shows the
-  limits in force.
-- **Accept uploads of a few megabytes** (an interview transcript, a consent
-  form, a provider report).
-- **Pass on the visitor's address** (`Host` and `X-Forwarded-Proto`), or
-  else `ELENCHUS_PUBLIC_URL` is set (§3). Either way, the System tab's
-  *Address* row must be green after the first sign-in.
+| Limits (a request / a whole call) | What the person saw | What happened to the turn |
+|---|---|---|
+| as shipped, 60 s / 90 s | nginx's bare *504 Gateway Time-out* page, after 60 s | **applied afterwards**, behind the error |
+| `ELENCHUS_LLM_REQUEST_SECONDS=30`, `ELENCHUS_LLM_CALL_SECONDS=50` | the application's own message after 50 s: *The AI took too long to respond…* | not applied |
+| 30 s / 50 s, with a reply that takes 25 s | the reply, after 25 s | applied |
 
-For reference, the Apache configuration the trial ran with:
+So the settings file carries the two limits (§3). The longest reply the
+AWS machine has recorded took 21 seconds. The System tab's *AI model* row
+shows the limits in force.
 
-```apache
-<VirtualHost *:443>
-  ServerName study.example.test
-  SSLEngine on
-  SSLCertificateFile /etc/pki/tls/certs/localhost.crt
-  SSLCertificateKeyFile /etc/pki/tls/private/localhost.key
-  ProxyPreserveHost On
-  RequestHeader set X-Forwarded-Proto "https"
-  ProxyTimeout 120
-  ProxyPass / http://127.0.0.1:8080/
-  ProxyPassReverse / http://127.0.0.1:8080/
-</VirtualHost>
-```
+The rest checks out:
+
+- **`Host` and `X-Forwarded-Proto` are passed on.** With
+  `ELENCHUS_PUBLIC_URL` set as well, mailed links begin with the public
+  address either way. The System tab's *Address* row must be green.
+- **Uploads:** nginx refuses a request body over 1 MB by default. An
+  hour's interview transcript is far below that. Ask FEIOG if a larger
+  upload is ever needed.
 
 ## 6. Checks before anyone else signs in
 
-1. `https://<address>/healthz` answers from **outside** UvA (a phone off
-   the university's wifi).
-2. Sign in. Settings window: the model, and the API key. The System tab:
-   *Address* green, the release and the libraries as expected, no alerts.
+1. `https://ivi-elenchus.science.uva.nl/healthz` answers from **outside**
+   UvA, from a phone off the university's wifi. (Only once the port is
+   open.)
+2. Sign in. In the Settings window, set the model and the API key. In the
+   System tab: *Address* is green, the release and libraries are as
+   expected, the *AI model* row shows 30 s / 50 s, and there are no alerts.
 3. **One real reply.** A practice dialogue of your own, one turn, or
    *Check now* on a study's model card. Nothing else proves the model can
    be reached from this machine. Then delete the practice dialogue.
-4. `sudo -u elenchus env HOME=/opt/elenchus ELENCHUS_DATA=/var/lib/elenchus
-   /opt/elenchus/venv/bin/elenchus audit` — run with the service stopped,
-   or from the System tab's *Consistency check*: nothing listed.
+4. An invitation to an address of your own arrives, from the sender in §3.
+   Look in the spam folder too.
+5. The System tab's *Consistency check* lists nothing.
 
 ## 7. Backups and the restore test
 
 The application backs itself up every day at 09:00 UTC; the Runbook's §7
-says how. On this machine:
+says how. On these machines:
 
-- **[FEIOG] The storage.** UvA storage separate from the machine, attached
-  with `nofail` so that a restart without it still boots. Make the
-  directory yourself, owned by `elenchus`, mode 750: the application never
-  creates it, so that a share that is not attached makes the copy fail
-  instead of filling the local disk. Put it in `ELENCHUS_BACKUP_COPY_DIR`
-  and in the unit's `ReadWritePaths` (§4).
-- **The key** is generated and set by the person who holds it, in their own
-  terminal (`sudoedit /etc/elenchus/elenchus.env`, one line
-  `ELENCHUS_BACKUP_KEY=` followed by the output of `openssl rand -base64
-  36`), and a copy kept off this machine. Without a key, archives are plain
-  and are never copied to the storage. Then `sudo systemctl restart
-  elenchus` and *Back up now* on the System tab: the archive is encrypted
-  and copied, and the card says so.
-- **The restore, timed**, before the first pilot session: on a second
-  machine [FEIOG] (or, while the data is made-up, any machine), from an
-  archive on the storage and the key alone:
+- **The copy directory.** Make it once. The application never creates it,
+  so that storage which is not mounted makes the copy fail instead of
+  filling the local disk:
 
   ```bash
-  elenchus restore elenchus-YYYYmmdd-HHMMSS.tar.gz.enc --verify-only --key-file KEYFILE
-  elenchus restore elenchus-YYYYmmdd-HHMMSS.tar.gz.enc --into /path/to/new-empty-dir --key-file KEYFILE
+  install -d -m 700 /backup/elenchus
   ```
 
-  Start an instance on the restored directory, sign in, open a dialectic.
-  Write down the date and the minutes it took.
+- **The key** is made and set by the person who holds it, in a terminal of
+  their own that nobody else is reading. They keep a copy off the machine:
 
-**The application's log is part of the record.** It holds every model
-call, alert and settings change, which the analysis needs afterwards. Make
-sure the journal is kept on disk and kept long enough:
+  ```bash
+  ( umask 077; echo "ELENCHUS_BACKUP_KEY=$(openssl rand -base64 36)" >> ~/.config/elenchus/elenchus.env )
+  grep '^ELENCHUS_BACKUP_KEY=' ~/.config/elenchus/elenchus.env | cut -d= -f2-   # into the password manager
+  systemctl --user restart elenchus
+  ```
+
+  Then *Back up now* in the System tab. The archive must show as encrypted
+  and copied. Without a key, archives are plain and are never copied.
+
+- **Missing storage.** If `/backup` is missing (for example after a restart),
+  the backup is still made on the machine. The copy fails with *"/backup/elenchus does not exist
+  (is the storage mounted?)"* and an alert. The next backup after the storage
+  returns copies everything that is missing. The trial did exactly this.
+
+- **The restore test, timed**, on `ivi-elenchus-dev`, **before the first
+  real enrolment**. It needs one archive from `/backup/elenchus` and the
+  key, written to a file with `umask 077` and deleted afterwards:
+
+  ```bash
+  A=/backup/elenchus/elenchus-YYYYmmdd-HHMMSS.tar.gz.enc
+  "$APP/venv/bin/elenchus" restore "$A" --verify-only --key-file KEYFILE
+  "$APP/venv/bin/elenchus" restore "$A" --into "$HOME/restore-test" --key-file KEYFILE
+  ```
+
+  Then do what a rebuild would do. Stop the service
+  (`systemctl --user stop elenchus`), point `ELENCHUS_DATA` in the settings
+  file at `$HOME/restore-test`, and start it again. Sign in at the
+  machine's address, open a dialectic, and write down the date and the
+  minutes it took. Afterwards, point `ELENCHUS_DATA` back. On the trial,
+  from the archive to a second instance answering with the same account
+  and dialectic took 3 seconds. A model key stored on the other machine is
+  encrypted under that machine's master key, so on this one it is entered
+  again in the Settings window.
+
+- The storage keeps its own snapshots (hourly, the last 7 days). With the
+  application's 14 days of archives, an erased participant's data is gone
+  from the storage within 21 days.
+
+## 8. The log is part of the record
+
+The log records every model call, alert, settings change and request. The
+analysis needs it after the study. It is written to
+`~/elenchus/logs/elenchus.log`. Once a month it is closed, compressed, kept
+on the machine, and copied **encrypted** to the storage, because it holds
+the email addresses of staff and judges and the web addresses people
+opened.
+
+`~/elenchus/bin/keep-log.sh`, mode 700:
 
 ```bash
-sudo journalctl --disk-usage; ls -d /var/log/journal    # persistent if this exists
-sudo install -d /etc/systemd/journald.conf.d
-printf '[Journal]\nStorage=persistent\nSystemMaxUse=2G\n' | \
-     sudo tee /etc/systemd/journald.conf.d/elenchus.conf > /dev/null
-sudo systemctl restart systemd-journald
+#!/bin/bash
+set -euo pipefail
+umask 077
+D=$HOME/elenchus/logs
+LOG=$D/elenchus.log
+STAMP=$(date -u +%Y%m%dT%H%M%SZ)
+[ -s "$LOG" ] || { echo "nothing to keep"; exit 0; }
+cp -p "$LOG" "$D/elenchus-$STAMP.log" && : > "$LOG"
+gzip -9 "$D/elenchus-$STAMP.log"
+if [ -z "${ELENCHUS_BACKUP_KEY:-}" ]; then echo "not copied: no backup key" >&2; exit 1; fi
+if [ ! -d /backup/elenchus ]; then echo "not copied: the backup storage is not there" >&2; exit 1; fi
+install -d -m 700 /backup/elenchus/logs
+openssl enc -aes-256-cbc -pbkdf2 -iter 200000 -salt -pass env:ELENCHUS_BACKUP_KEY \
+  -in "$D/elenchus-$STAMP.log.gz" -out "/backup/elenchus/logs/elenchus-$STAMP.log.gz.enc"
+echo "kept elenchus-$STAMP.log.gz and copied it, encrypted, to the backup storage"
 ```
 
-A monthly copy of `journalctl -u elenchus -o short-iso` to the backup
-storage is still to be settled. Its lines carry participant codes and
-counts, never names or what anyone wrote.
+`~/.config/systemd/user/elenchus-keep-log.service`:
 
-## 8. Upgrades
+```ini
+[Unit]
+Description=Keep the Elenchus log: monthly, compressed, encrypted copy to the backup storage
 
-Only between allocation blocks, never while a session is open, never on a
-Monday night, and announced to the study's administrators first.
-
-1. *Back up now* on the System tab; check the archive was copied.
-2. `sudo systemctl stop elenchus`
-3. Install the new release as in §2, against the new constraints list.
-4. `sudo systemctl start elenchus`; check `/healthz` shows the new version,
-   that `systemctl show elenchus -p MainPID` changed, and the journal.
-5. One real reply (§6, step 3).
-
-[FEIOG] Without a password prompt for these few commands, an upgrade can
-be run by a script. A rule of this shape (`sudo visudo -f
-/etc/sudoers.d/elenchus`, with the administrator's account name):
-
-```
-ACCOUNT ALL=(root) NOPASSWD: /usr/bin/systemctl start elenchus, /usr/bin/systemctl stop elenchus, /usr/bin/systemctl restart elenchus
-ACCOUNT ALL=(elenchus) NOPASSWD: /opt/elenchus/venv/bin/pip, /opt/elenchus/venv/bin/elenchus
+[Service]
+Type=oneshot
+EnvironmentFile=%h/.config/elenchus/elenchus.env
+ExecStart=%h/elenchus/bin/keep-log.sh
 ```
 
-Otherwise each upgrade is run by its administrator, in their own terminal.
+`~/.config/systemd/user/elenchus-keep-log.timer`:
 
-## 9. Monday nights
+```ini
+[Unit]
+Description=Keep the Elenchus log, on the first of each month
 
-[FEIOG] The machine updates itself and may restart. Everything above comes
-back by itself: the service is enabled, the storage is `nofail` and
-optional in the unit, and a copy missed while it was away is made at the
-next backup. An update of Python 3.12 itself (3.12.x) needs nothing; a
-move to another Python version would need the environment made again
-(§1–2). Sessions are not scheduled in that window.
+[Timer]
+OnCalendar=*-*-01 04:00:00 UTC
+Persistent=true
 
-## 10. What the trial did not cover
+[Install]
+WantedBy=timers.target
+```
 
-- An Intel processor (the trial ran on ARM; every library is published for
-  both).
-- FEIOG's own web server, firewall, login and network storage.
-- Mail through UvA's server.
-- A real model call from that network.
+```bash
+systemctl --user daemon-reload
+systemctl --user enable --now elenchus-keep-log.timer
+systemctl --user list-timers elenchus-keep-log.timer
+```
 
-Each is checked on the machine itself, in §6 and §7.
+A copy opens with the backup key:
+
+```bash
+openssl enc -d -aes-256-cbc -pbkdf2 -iter 200000 -pass file:KEYFILE -in elenchus-….log.gz.enc | gunzip
+```
+
+On the trial, the copy opened with the key. The service went on writing to
+the emptied log without a restart, because the file is opened for
+appending.
+
+## 9. Upgrades
+
+Upgrades happen only between allocation blocks, never while a session is
+open, never on a Monday night, and only after the study's administrators
+have been told.
+
+1. *Back up now* in the System tab; check the archive was copied.
+2. In a `podman` shell (see the start of this page), with `V` and `SHA` for
+   the new release and the new release's constraints list in
+   `$APP/constraints.txt`:
+
+   ```bash
+   "$APP/venv/bin/pip" download -q --no-deps --dest "$APP/releases" "elenchus==$V"
+   echo "$SHA  $APP/releases/elenchus-$V-py3-none-any.whl" | sha256sum -c -
+   OLD=$(systemctl --user show elenchus -p MainPID --value)
+   systemctl --user stop elenchus
+   "$APP/venv/bin/pip" install -q -c "$APP/constraints.txt" "$APP/releases/elenchus-$V-py3-none-any.whl"
+   "$APP/venv/bin/pip" check
+   systemctl --user start elenchus
+   curl -s http://127.0.0.1:8080/healthz                                   # the new version
+   echo "process: $OLD -> $(systemctl --user show elenchus -p MainPID --value)"
+   grep -E "Prompt elenchus|ERROR|CRITICAL" "$APP/logs/elenchus.log" | tail -3
+   ```
+
+3. One real reply (§6, step 3).
+
+The trial upgraded from 0.29.0 to 0.30.0 this way. Each upgrade needs the
+administrator at the keyboard for the `sudo` prompt. There is no
+unattended route on these machines.
+
+## 10. Monday nights
+
+The machine installs updates whenever they come, and restarts on Monday
+nights at about 02:00 Amsterdam time when an update needs it, which in
+practice is every week. Everything above comes back by itself:
+
+- the service, through lingering;
+- the log timer, which catches up if it missed the first of the month;
+- the copy to the storage, at the next backup if the storage was late.
+
+**No session may still be running at 02:00 Amsterdam time on a Monday
+night.** In winter that is 20:00 in New York and 17:00 in California.
+Between 14 and 28 March 2027, when only the US has moved its clocks, it is
+21:00 and 18:00.
+
+Python 3.12 patch updates need nothing done. A move to another Python
+version would need the environment made again (§1–2).
+
+## 11. What the trial did not cover
+
+- **An Intel processor.** The trial ran on ARM. Every library is published
+  for both; `ivi-elenchus-dev` is the check.
+- **FEIOG's own configuration:** their nginx beyond its defaults, the kind
+  of storage behind `/backup` and how its ownership looks from `podman`,
+  their login, and their firewall.
+- **Mail delivery.** The trial's relay held the message, from the right
+  sender and with a link beginning at the public address, but nothing left
+  the machine.
+- **A real model call** from the UvA network.
+
+Each is checked on the machines themselves, in §0, §6 and §7.
