@@ -41,6 +41,7 @@ from . import (
     interview_transcripts,
     invites,
     judge_consent,
+    log_redaction,
     material_review,
     notice,
     open_release,
@@ -91,6 +92,11 @@ init_registry(DATA_DIR)
 
 @asynccontextmanager
 async def lifespan(app: FastAPI) -> AsyncGenerator[None]:
+    # First, before any request is served: credentials in addresses
+    # (`/?p=<token>`, `/api/study/<token>`, …) are masked in the request
+    # log. Here rather than in `main()`, so that it holds however the
+    # server was started, and after the web server has set up its logging.
+    log_redaction.install()
     # Startup: registry is already initialized at module load. Apply
     # platform-DB migrations so the actors / invites / sessions tables
     # exist before any request hits an auth check.
