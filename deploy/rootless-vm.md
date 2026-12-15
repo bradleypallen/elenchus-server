@@ -345,15 +345,24 @@ D=$HOME/elenchus/logs
 LOG=$D/elenchus.log
 COPY=${ELENCHUS_BACKUP_COPY_DIR:-}
 STAMP=$(date -u +%Y%m%dT%H%M%SZ)
-[ -s "$LOG" ] || { echo "nothing to keep"; exit 0; }
-cp -p "$LOG" "$D/elenchus-$STAMP.log" && : > "$LOG"
-gzip -9 "$D/elenchus-$STAMP.log"
-if [ -z "${ELENCHUS_BACKUP_KEY:-}" ]; then echo "not copied: no backup key" >&2; exit 1; fi
-if [ ! -d "$COPY" ]; then echo "not copied: the backup storage is not there" >&2; exit 1; fi
+date -u +"-- %Y-%m-%d %H:%M UTC"
+if [ -s "$LOG" ]; then
+  cp -p "$LOG" "$D/elenchus-$STAMP.log" && : > "$LOG"
+  gzip -9 "$D/elenchus-$STAMP.log"
+  echo "kept elenchus-$STAMP.log.gz"
+fi
+if [ -z "${ELENCHUS_BACKUP_KEY:-}" ]; then echo "not copied: no backup key"; exit 1; fi
+if [ ! -d "$COPY" ]; then echo "not copied: the backup storage is not there"; exit 1; fi
 install -d -m 700 "$COPY/logs"
-openssl enc -aes-256-cbc -pbkdf2 -iter 200000 -salt -pass env:ELENCHUS_BACKUP_KEY \
-  -in "$D/elenchus-$STAMP.log.gz" -out "$COPY/logs/elenchus-$STAMP.log.gz.enc"
-echo "kept elenchus-$STAMP.log.gz and copied it, encrypted, to the backup storage"
+# Every kept log that has no copy yet, so that a month the storage missed is made good.
+for f in "$D"/elenchus-*.log.gz; do
+  [ -e "$f" ] || continue
+  out=$COPY/logs/$(basename "$f").enc
+  [ -e "$out" ] && continue
+  openssl enc -aes-256-cbc -pbkdf2 -iter 200000 -salt -pass env:ELENCHUS_BACKUP_KEY -in "$f" -out "$out.part"
+  mv "$out.part" "$out"
+  echo "copied $(basename "$out")"
+done
 ```
 
 `~/.config/systemd/user/elenchus-keep-log.service`:
@@ -366,6 +375,8 @@ Description=Keep the Elenchus log: monthly, compressed, encrypted copy to the ba
 Type=oneshot
 EnvironmentFile=%h/.config/elenchus/elenchus.env
 ExecStart=%h/elenchus/bin/keep-log.sh
+StandardOutput=append:%h/elenchus/logs/keep-log.log
+StandardError=inherit
 ```
 
 `~/.config/systemd/user/elenchus-keep-log.timer`:
@@ -386,7 +397,13 @@ WantedBy=timers.target
 systemctl --user daemon-reload
 systemctl --user enable --now elenchus-keep-log.timer
 systemctl --user list-timers elenchus-keep-log.timer
+systemctl --user start elenchus-keep-log.service     # one run now
+tail -3 "$APP/logs/keep-log.log"                     # "kept …", "copied …"
 ```
+
+Each run writes what it did to `keep-log.log`, because an account without root
+may not be able to read the system journal, and a failed copy would go
+unseen. If the storage was missing one month, the next run makes that copy too.
 
 A copy opens with the backup key:
 

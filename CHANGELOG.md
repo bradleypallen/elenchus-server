@@ -7,13 +7,14 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Documentation
 
-- **The guide for a server without root is now a general one**
-  (`deploy/rootless-vm.md`). It described one institution's machines; it
-  now uses made-up names and fits any machine that somebody else runs.
-  New in it, from a first real installation: what to ask the people who
-  run the machine, how to hand a file to the service account, setting the
-  backup key straight after the install (the first scheduled backup runs
-  at once), and a restore test that never touches the live settings.
+- **A general guide for installing on a server without root**
+  (`deploy/rootless-vm.md`): a machine that somebody else runs, behind
+  their web server. It covers what to ask the people who run it, how to
+  hand a file to the service account, setting the backup key straight
+  after the install (the first scheduled backup runs at once), and a
+  restore test that never touches the live settings. Its monthly log
+  script writes what it did to a file the account can read, and makes up
+  for a copy the storage missed.
 
 ## [0.30.1] — 2026-12-14
 
