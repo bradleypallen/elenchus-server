@@ -767,12 +767,12 @@ the whole of it.
   a rejected key, an email that could not be sent, a day's spend far above
   normal. If a participant
   reports the AI not answering, look here first; note the time.
-- **Backups** — the server backs itself up once a day. The card says
-  when the next one is, whether backups are encrypted, and whether they
-  are copied off the server; a red line there is for whoever maintains
-  the server. **Back up now** makes an extra one — worth pressing after
-  the last session of a day. The *export* is what you download to keep
-  the data.
+- **Backups** — the server backs itself up once a day, and by itself a
+  few minutes after each session ends; you don't have to press anything.
+  The card says when the next daily one is, whether backups are encrypted,
+  and whether they are copied off the server; a red line there is for
+  whoever maintains the server. **Back up now** makes an extra one. The
+  *export* is what you download to keep the data.
 
 **Don't change the AI model while a study is running** (gear icon → model).
 Every turn records the model it used, so a change would show — but it

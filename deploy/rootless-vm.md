@@ -262,7 +262,8 @@ off for this site, or kept briefly.
 
 ## 7. Backups and the restore test
 
-The application backs itself up every day at 09:00 UTC; the Runbook says how.
+The application backs itself up every day at 09:00 UTC, and a few minutes
+after each study session; the Runbook says how.
 
 - **The copy directory.** Make it once. The application never creates it, so
   that storage which is not mounted makes the copy fail instead of filling

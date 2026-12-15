@@ -79,7 +79,8 @@ pytest -v
   on the machine. A different secret from `ELENCHUS_SECRET_KEY`, and it
   must also be kept **off the server**: it is what opens the copies.
 - `ELENCHUS_BACKUP_AT` — daily time of the scheduled backup, `HH:MM` **UTC**
-  (default `09:00`); `off` = no schedule. See "Backups".
+  (default `09:00`); `off` = no schedule, and none after a session either.
+  See "Backups".
 - `ELENCHUS_BACKUP_COPY_DIR` — a directory on storage separate from the
   machine (a mounted share) that **encrypted** archives are copied to.
   Never created by the server; a plain archive is never copied there.
@@ -190,7 +191,7 @@ src/elenchus/
 │       ↓
 │   migrations/{platform,base}/*.sql
 ├── audit.py · backup.py · legacy.py           (operational tools)
-├── backup_crypto.py · backup_schedule.py       (the encrypted archive format; the daily run)
+├── backup_crypto.py · backup_schedule.py       (the encrypted archive format; the daily run and the one after each study session)
 ├── serialized_connection.py                    (one call at a time on a connection that request threads share)
 ├── restore.py · duckdb_dump.py                 (`elenchus restore`; dumps that load again)
 ├── turn_log.py                                 (append-only research capture)
@@ -498,6 +499,7 @@ Rules that must survive any change here:
 - **Nothing in an archive's layout comes from a base's name.** Dumps go under the base's own file path (`_dump_plan`: `bases/{owner}/{stem}/`) and the manifest maps them back; until 0.15.0 the directory was the name as typed, and a dialectic called `../../x` or `/tmp/x` made the backup write there. `restore.py` treats a manifest as untrusted input (`_safe_rel`) and a tar as untrusted (`_extract`).
 - **Every dump goes through `duckdb_dump.export_database`.** DuckDB writes views alphabetically, `base_sequents` reads `current_assessments`, and so a per-base dump as DuckDB writes it **cannot be imported**; `make_loadable` reorders `schema.sql`. The study export's `base/` dump uses it too; a new `EXPORT DATABASE` call site must as well. `restore.py` repairs older dumps as it loads them.
 - **The scheduler decides from `backup_runs`, not from a timer** (`backup_schedule.is_due`: the day's slot is settled by a scheduled run that didn't fail; a failure is retried hourly, three times at most; a manual backup doesn't settle it). No test runs the lifespan, so the loop is tested through `tick` and a driven `loop`.
+- **A study session is backed up within minutes of ending** (platform migration `0041`; a participant can't do one again, and the daily backup can lose a day). `pdb.advance_session_state` → `request_backup_after` writes a `backup_requests` row for every state after `active` (`BACKUP_AFTER_STATES`; a test walks `study_flow` so a new state can't be left out), never raising; `backup_schedule.after_session_due` runs one as `run_kind='after_session'`. **Nothing marks a request as met**: it is met by any backup that did not fail and started at least `backup.SESSION_SETTLE` (3 min) after it (`backup.waiting_since`) — not simply after it, because a task ended by the clock changes state first and stores its text once the turn in progress lets go of the base, up to a whole model call later; keep the settle time above `ELENCHUS_LLM_CALL_SECONDS`. At least `SESSION_GAP` (10 min) apart; three tries per newest request, then the next session's end or the daily one tries again. The System tab says when one is waiting or overdue (45 min). Measured on 152 dialectics (100 MB): 8–10 s a run, the slowest page meanwhile 0.25 s.
 - **`restore.py` and `duckdb_dump.py` import neither `server` nor the registry** (a test enforces it): they are what runs on a fresh machine. `elenchus restore` never writes into a directory that isn't empty, and removes what it made if it could not finish.
 - Timestamps are explicit naive UTC (`backup.now_utc`); archive names carry UTC.
 

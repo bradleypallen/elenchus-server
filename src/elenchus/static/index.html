@@ -7133,12 +7133,17 @@ function AdminSystemTab({ fs }) {
           <b>Schedule.</b>{' '}
           {!bk.schedule.enabled
             ? <span style={{ color: 'var(--deny)' }}>There is none: a backup is made only when someone presses BACK UP NOW.</span>
-            : <span>The server backs itself up every day at {bk.schedule.at_utc} UTC.{' '}
+            : <span>The server backs itself up every day at {bk.schedule.at_utc} UTC, and within minutes of each study session's end.{' '}
                 {bk.schedule.overdue
                   ? <span style={{ color: 'var(--deny)' }}>The latest scheduled backup has not been made — look at the alerts.</span>
                   : bk.schedule.due_now
                     ? <span>Today's is due and will be made within a few minutes.</span>
-                    : <span>Next: {when(bk.schedule.next_utc)}.</span>}</span>}
+                    : <span>Next daily one: {when(bk.schedule.next_utc)}.</span>}
+                {bk.schedule.session_overdue
+                  ? <span style={{ color: 'var(--deny)' }}> A study session that has ended is not in any backup yet. Press BACK UP NOW, and look at the alerts.</span>
+                  : bk.schedule.session_waiting
+                    ? <span> A session has just ended; its backup will be made within a few minutes.</span>
+                    : null}</span>}
         </div>
         <div style={{ ...note_, marginTop: 4 }}>
           <b>Encryption.</b>{' '}
@@ -7168,7 +7173,7 @@ function AdminSystemTab({ fs }) {
             <tbody>{bk.runs.slice(0, 5).map(r => (
               <tr key={r.id} style={{ borderTop: '1px solid var(--border)' }}>
                 <td style={{ ...td, whiteSpace: 'nowrap', color: 'var(--text-muted)' }}>{when(r.started_at)}</td>
-                <td style={td}>{r.run_kind === 'scheduled' ? 'scheduled' : 'by hand'}</td>
+                <td style={td}>{{ scheduled: 'scheduled', after_session: 'after a session' }[r.run_kind] || 'by hand'}</td>
                 <td style={{ ...td, color: r.outcome === 'ok' ? 'var(--text)' : 'var(--deny)' }}>
                   {runWord[r.outcome] || r.outcome}{r.outcome !== 'failed' && (r.encrypted ? ', encrypted' : ', not encrypted')}
                   {r.error ? <span> — {r.error}</span> : null}
