@@ -5,6 +5,16 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Documentation
+
+- **The guide for a server without root is now a general one**
+  (`deploy/rootless-vm.md`). It described one institution's machines; it
+  now uses made-up names and fits any machine that somebody else runs.
+  New in it, from a first real installation: what to ask the people who
+  run the machine, how to hand a file to the service account, setting the
+  backup key straight after the install (the first scheduled backup runs
+  at once), and a restore test that never touches the live settings.
+
 ## [0.30.1] — 2026-12-14
 
 ### Fixed
@@ -26,21 +36,14 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Documentation
 
-- **The installation guide for the UvA faculty machines, rewritten for
-  what they turned out to be** (`deploy/feiog-vm.md`): Alma Linux 10, and
-  no root. The application runs as a user service of the `podman`
-  account, with lingering. Its settings, data and log live in that
-  account's home. The faculty's nginx is in front, a mail relay is on
-  `localhost:25`, and the storage is on `/backup`. A trial on Alma Linux
-  10.3, set up the same way, ran every step: installing, mail, an
-  encrypted backup and its copy, an upgrade from 0.29.0 to 0.30.0, a
-  restore into a second instance, a restart with the storage missing,
-  and the test suite. It also showed that nginx's default 60-second wait
-  ends a slow turn before the application does: the person sees the web
-  server's error page, and the turn is applied afterwards. The guide sets
-  the call limits to 30 and 50 seconds, under which the application
-  answers first. The log is kept monthly, with an encrypted copy on the
-  storage.
+- **The installation guide for a server without root, rewritten** after a
+  trial on Alma Linux 10. The application runs as a user service with
+  lingering; its settings, data and log live in the service account's
+  home. The trial also ran a slow model reply behind a web server that
+  waits 60 seconds: the person sees the server's error page, and the turn
+  is applied afterwards. Under call limits of 30 and 50 seconds the
+  application answers first. The log is kept monthly, with an encrypted
+  copy on separate storage. (The guide is now `deploy/rootless-vm.md`.)
 
 ## [0.30.0] — 2026-12-13
 
@@ -182,10 +185,9 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Documentation
 
-- **A draft installation guide for the UvA faculty machine**
-  (`deploy/feiog-vm.md`), the Alma Linux counterpart of the operations
-  runbook, written from the trial installation of 12 December; what
-  waits on the faculty's answers is marked [FEIOG].
+- **A draft installation guide for a server without root**, the Alma
+  Linux counterpart of the operations runbook, written from the trial
+  installation of 12 December. (Now `deploy/rootless-vm.md`.)
 
 ### Changed
 

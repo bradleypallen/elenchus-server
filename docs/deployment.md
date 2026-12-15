@@ -29,7 +29,7 @@ couple dozen participants.
 |---|---|
 | Local development / trying it out | [Quick local](#quick-local) |
 | Production study on one VM | [Operations Runbook](OPERATIONS.md) |
-| The study's own machines: UvA FEIOG virtual machines (Alma Linux 10, no root, behind the faculty's nginx) | [`deploy/feiog-vm.md`](https://github.com/bradleypallen/elenchus-server/blob/main/deploy/feiog-vm.md) |
+| A server that somebody else runs: no root, behind their web server | [`deploy/rootless-vm.md`](https://github.com/bradleypallen/elenchus-server/blob/main/deploy/rootless-vm.md) |
 | Managed cloud (AWS / GCP), IaC, managed TLS & backups | [Cloud Deployment plan](cloud-deployment.md) |
 | Throwaway proof-of-concept to validate the mechanics | [PoC scaffolds](#proof-of-concept) |
 

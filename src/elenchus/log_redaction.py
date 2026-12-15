@@ -3,7 +3,7 @@
 The web server writes one line per request to the application's log, with
 the address as it was requested: `GET /?p=<token> HTTP/1.1" 200`. Several
 of the application's links carry a credential in that address, and a log is
-kept for the length of the study (`deploy/feiog-vm.md`, §8). A participant's
+kept for the length of the study (`deploy/rootless-vm.md`, §8). A participant's
 page link never changes, so a kept log would otherwise hold a working key to
 every participant's page; sign-in and invitation links are shorter-lived,
 but are credentials while they last.
