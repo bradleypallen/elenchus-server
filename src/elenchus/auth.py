@@ -251,7 +251,7 @@ def issue_password_reset(
     request_ip: str | None = None,
 ) -> str:
     """Create a single-use reset token for `actor_id`, store its hash, and
-    return the RAW token (embed it in a `/?reset=<token>` link). Issuing a
+    return the RAW token (embed it in a link: `link_codes.link`). Issuing a
     new token invalidates the actor's previous outstanding ones."""
     reg = get_registry()
     token = generate_token()

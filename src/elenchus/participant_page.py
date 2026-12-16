@@ -7,7 +7,7 @@ the consent form, another for each session and, later, another for the
 review of their own material — and answering the mail when one of them
 is opened too early — is exactly the kind of thing that should not need
 a person. So each participant has **a page of their own** behind one
-unguessable link (`/?p=<token>`, table `participant_pages`, platform
+unguessable link (`/#p=<token>`, table `participant_pages`, platform
 migration `0033`), sent once:
 
 - **Consent.** If the study has a consent form and theirs is not in, the

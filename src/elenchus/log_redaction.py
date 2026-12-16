@@ -1,9 +1,10 @@
 """Keep credentials out of the request log.
 
 The web server writes one line per request to the application's log, with
-the address as it was requested: `GET /?p=<token> HTTP/1.1" 200`. Several
-of the application's links carry a credential in that address, and a log is
-kept for the length of the study (`deploy/rootless-vm.md`, §8). A participant's
+the address as it was requested. Since December 2026 no link the application
+makes puts its credential there (`link_codes.py`), but links made before
+did — `GET /?p=<token> HTTP/1.1" 200` — and still work, and so does a request
+with the code in its path. A log is kept for the length of the study (`deploy/rootless-vm.md`, §8). A participant's
 page link never changes, so a kept log would otherwise hold a working key to
 every participant's page; sign-in and invitation links are shorter-lived,
 but are credentials while they last.
@@ -26,13 +27,13 @@ What counts as a credential in an address:
 - every query parameter the page reads must be in `QUERY_KEYS`, or be named
   in the test as not a credential.
 
-**A new link that carries a credential needs no change here if it uses one
-of these forms; otherwise it goes into one of the two lists.**
+**A new route that takes a credential in its path goes into
+`PATH_PREFIXES`**, which is also where `link_codes.py` puts a code back.
 
 Only the request log is filtered (the `uvicorn.access` logger); the
-application's own loggers never write a token. nginx in front keeps its
-own log of the same addresses. That log is configured by whoever runs the
-web server, not here.
+application's own loggers never write a token. A web server in front keeps
+its own log of the same addresses, which nothing here can mask: that is
+what `link_codes.py` is for.
 """
 
 from __future__ import annotations

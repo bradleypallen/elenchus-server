@@ -18,7 +18,7 @@ has to be data the release can be built from, not a picture of a form.
   are shown. A choice that the platform acts on is tagged with a `use`
   (`USES`): `open_publication`, `interview_quotations`, `future_contact`.
 - **A participant is asked through a personal link** (`issue_link`, table
-  `consent_records`, `/?consent=<token>`). The page needs no account and
+  `consent_records`, `/#consent=<token>`). The page needs no account and
   sets no session: it shows the form, takes a tick per statement and the
   **typed name that stands for a signature**, and stores them with the
   form's version and the time (`give`). Every required statement must be

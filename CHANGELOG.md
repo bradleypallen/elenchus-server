@@ -23,6 +23,23 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   - Measured on 152 dialectics (100 MB of data): 8 to 10 seconds a backup;
     the slowest page during one took a quarter of a second.
 
+- **No request log holds the code of a link any more.** A participant's own
+  link works for the whole study, and its code was part of the address, so
+  the web server in front, and wherever its log is copied to, wrote it down
+  in full (0.30.1 masked the application's own log only). In every link the
+  platform makes the code now stands behind a `#`, which a browser does not
+  send, and the page passes it on in a request header (`link_codes.py`).
+  Nothing changes for participants or staff, and links already sent still
+  work.
+
+### Fixed
+
+- **The login link in an email works.** It has led to a page that does not
+  exist ("404") since the feature was written in May 2026; the test only
+  read the text of the mail. It now opens the page and signs the person in,
+  once, and a mail scanner that follows the link no longer uses it up. A
+  link that has expired says so on the sign-in page.
+
 ### Documentation
 
 - **After a restore**, the runbook now says what must be done again:

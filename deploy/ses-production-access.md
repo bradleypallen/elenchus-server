@@ -91,7 +91,7 @@ account invitation with a single-use sign-up link; (2) a password-reset
 link, only on request; (3) a one-time sign-in link, only on request; (4)
 a notice that the account's password was changed. Example: "You have been
 invited to Elenchus as a judge. Click here to create your account:
-https://poc.elenchus.chat/?token=... If you weren't expecting this
+https://poc.elenchus.chat/#token=... If you weren't expecting this
 invitation, ignore this email." Mail is sent from no-reply@elenchus.chat;
 the domain is verified with Easy DKIM and publishes a DMARC record.
 

@@ -267,7 +267,7 @@ account and sets no session: the form, a tick per statement, and the
 **typed name that stands for a signature**. What is stored: the form's
 version, each answer, the name, and the time. Afterwards the page shows
 what was agreed — the participant's copy, which they can print. (A
-separate consent link, `/?consent=<token>`, is still made with each
+separate consent link, `/#consent=<token>`, is still made with each
 request and still works; nobody needs to send it.)
 
 On the roster, a participant's *consent* line says whether the form is in,
@@ -404,7 +404,7 @@ the randomized sequence.
 ### The participant's link
 
 Each participant has **one personal link**, made when they are enrolled
-(*Copy their link* on their row): `/?p=<token>`. It is the only thing the
+(*Copy their link* on their row): `/#p=<token>`. It is the only thing the
 administrator sends, and it is sent once. It opens **a page of the
 participant's own**, with no account and no sign-in:
 

@@ -29,7 +29,7 @@ machine that somebody else runs are theirs to publish.
 | **A wait of 120 seconds for a reply** (`proxy_read_timeout` in nginx) | A model call may take 90. See [the web server](#5-the-web-server). |
 | A mail relay, and the sender address you may use | Invitations and password resets go by mail. Without it, links are passed on by hand. |
 | Storage on a different system, mounted on the machine | For the backup copies. |
-| How long their web server's request logs are kept, and whether they can be off | Those logs hold participants' personal links in full. |
+| How long their web server's request logs are kept, and who can read them | They hold the network address of everyone who opens the site, and when. |
 | How often the machine is snapshotted, and how long snapshots are kept | It decides how soon erased data is really gone. |
 | When the machine restarts for updates | No session may be running then. |
 
@@ -242,9 +242,11 @@ grep -rhsE '^[[:space:]]*proxy_read_timeout' /etc/nginx     # nothing = 60 secon
 nginx also refuses a request body over 1 MB by default. An hour's interview
 transcript is far below that.
 
-**Its request log.** The application masks personal links in its own log, but
-the web server in front writes every address in full. Have that log switched
-off for this site, or kept briefly.
+**Its request log.** The code in a personal link is never part of the address
+the web server sees (it stands behind a `#`, and the page sends it in a header,
+`X-Elenchus-Code`), so the usual request log holds none. Ask that request
+headers are not logged for this site. Releases up to 0.30.1 put the codes in
+the address: there, have the log switched off or kept briefly.
 
 ## 6. Checks before anyone else signs in
 

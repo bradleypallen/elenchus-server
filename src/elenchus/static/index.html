@@ -263,11 +263,20 @@ function DisplayQuickPrefs() {
 
 // ── API helpers ──
 
+// The codes in links are credentials, and an address is written down in
+// logs nobody here controls (link_codes.py). So a link carries its code
+// after a `#`, which a browser does not send, and a request carries it in
+// a header, with `~` in the address where the code would be.
+const LINK_KINDS = ['p', 'study', 'consent', 'token', 'reset', 'login'];
+const linkTo = (kind, code) => `/#${kind}=${encodeURIComponent(code)}`;
+const fullLinkTo = (kind, code) => window.location.origin + linkTo(kind, code);
+const withCode = (code, opts = {}) => ({ ...opts, headers: { ...opts.headers, 'X-Elenchus-Code': code } });
+
 async function api(path, opts = {}) {
   const res = await fetch(API + path, {
-    headers: { 'Content-Type': 'application/json', ...opts.headers },
     credentials: 'same-origin',
     ...opts,
+    headers: { 'Content-Type': 'application/json', ...opts.headers },
   });
   if (res.status === 401) {
     // Session expired or never authenticated. Notify the AuthGate so it
@@ -645,11 +654,11 @@ const authLinkStyle = {
   fontFamily: 'var(--sans)', textDecoration: 'underline',
 };
 
-function Login({ onAuthed, onSwitchSignup, onSwitchMagic, onSwitchForgot }) {
+function Login({ note, onAuthed, onSwitchSignup, onSwitchMagic, onSwitchForgot }) {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState(null);
+  const [error, setError] = useState(note || null);
 
   const submit = async () => {
     if (!email || !password || busy) return;
@@ -715,7 +724,7 @@ function Signup({ initialToken, onAuthed, onSwitchLogin }) {
   useEffect(() => {
     if (!token) { setNeedsEmail(false); return; }
     let cancelled = false;
-    fetch(API + `/api/auth/invites/${encodeURIComponent(token)}`)
+    fetch(API + '/api/auth/invites/~', withCode(token))
       .then(r => r.ok ? r.json() : null)
       .then(info => { if (!cancelled) setNeedsEmail(!!(info && info.needs_email)); })
       .catch(() => {});
@@ -732,7 +741,7 @@ function Signup({ initialToken, onAuthed, onSwitchLogin }) {
                                accept_terms: true, research_use: researchUse,
                                ...(needsEmail ? { email_override: email.trim() } : {}) }),
       });
-      // Clean the ?token= from the URL so a refresh doesn't re-submit.
+      // Clean the code from the address so a refresh doesn't re-submit.
       if (window.history && window.history.replaceState) {
         window.history.replaceState({}, '', window.location.pathname);
       }
@@ -1249,14 +1258,14 @@ function ConsentFormBody({ fs, view, onGive, copyNote }) {
   );
 }
 
-// A consent link on its own (`/?consent=<token>`): the form and nothing
+// A consent link on its own (`/#consent=<token>`): the form and nothing
 // else. Kept for links already sent; what is sent now is the
 // participant's page, below.
 function ConsentPage({ token }) {
   const fs = afs;
   const [view, setView] = useState(null);
-  const url = `/api/consent/${encodeURIComponent(token)}`;
-  useEffect(() => { api(url).then(setView).catch(() => setView({ state: 'unknown' })); }, [token]);
+  const url = '/api/consent/~';
+  useEffect(() => { api(url, withCode(token)).then(setView).catch(() => setView({ state: 'unknown' })); }, [token]);
   const text = { color: 'var(--text-dim)', fontFamily: 'var(--sans)', fontSize: fs(13), lineHeight: 1.7 };
   if (!view) return <StudyShell fs={fs} title="Consent form"><p style={text}>…</p></StudyShell>;
   if (view.state !== 'open' && view.state !== 'given') {
@@ -1275,7 +1284,7 @@ function ConsentPage({ token }) {
   return (
     <StudyShell fs={fs} title="Consent form">
       <ConsentFormBody fs={fs} view={view} onGive={async (answers, typed_name) => {
-        setView(await api(url, { method: 'POST', body: JSON.stringify({ answers, typed_name }) }));
+        setView(await api(url, withCode(token, { method: 'POST', body: JSON.stringify({ answers, typed_name }) })));
       }} />
     </StudyShell>
   );
@@ -1294,9 +1303,9 @@ function MaterialReview({ fs, token }) {
   const [busy, setBusy] = useState(false);
   const [note, setNote] = useState(null);
   const [error, setError] = useState(null);
-  const url = `/api/participant/${encodeURIComponent(token)}/material`;
+  const url = '/api/participant/~/material';
   const take = (v) => { setView(v); setWithheld(v.withheld || []); setRemoved(v.removed || {}); setDirty(false); };
-  useEffect(() => { api(url).then(take).catch(e => setError(e.message)); }, [token]);
+  useEffect(() => { api(url, withCode(token)).then(take).catch(e => setError(e.message)); }, [token]);
   const text = { color: 'var(--text-dim)', fontFamily: 'var(--sans)', fontSize: fs(13), lineHeight: 1.7 };
   if (error && !view) return <StudyError fs={fs} message={error} />;
   if (!view) return <p style={text}>…</p>;
@@ -1333,7 +1342,7 @@ function MaterialReview({ fs, token }) {
     if (busy) return;
     setBusy(true); setError(null); setNote(null);
     try {
-      take(await api(url, { method: 'POST', body: JSON.stringify({ withheld, removed, finished }) }));
+      take(await api(url, withCode(token, { method: 'POST', body: JSON.stringify({ withheld, removed, finished }) })));
       setNote(finished ? 'Saved. Thank you — your material will be released as shown here.' : 'Saved. You can come back and change this until the date above.');
     } catch (e) { setError(e.message); }
     setBusy(false);
@@ -1437,8 +1446,8 @@ function ParticipantPage({ token }) {
   const [view, setView] = useState(null);
   const [showCopy, setShowCopy] = useState(false);
   const [showMaterial, setShowMaterial] = useState(false);
-  const url = `/api/participant/${encodeURIComponent(token)}`;
-  const load = () => api(url).then(setView).catch(() => setView({ state: 'unknown' }));
+  const url = '/api/participant/~';
+  const load = () => api(url, withCode(token)).then(setView).catch(() => setView({ state: 'unknown' }));
   useEffect(() => {
     load();
     // Coming back to the tab after a session: show where things stand now.
@@ -1468,7 +1477,7 @@ function ParticipantPage({ token }) {
     );
   }
   const c = view.consent;
-  const start = (s) => { window.location.href = `/?study=${encodeURIComponent(s.start)}`; };
+  const start = (s) => { window.location.href = linkTo('study', s.start); };
   const opensAt = (s) => new Date(s.opens_at).toLocaleString([], {
     weekday: 'long', day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit', timeZoneName: 'short' });
   const why = (s) => ({
@@ -1495,7 +1504,7 @@ function ParticipantPage({ token }) {
         {c.state === 'unavailable' && <p>The consent form is not available at the moment. Please contact the study team.</p>}
         {c.state === 'open' && (
           <ConsentFormBody fs={fs} view={c} onGive={async (answers, typed_name) => {
-            setView(await api(`${url}/consent`, { method: 'POST', body: JSON.stringify({ answers, typed_name }) }));
+            setView(await api(`${url}/consent`, withCode(token, { method: 'POST', body: JSON.stringify({ answers, typed_name }) })));
           }} />
         )}
         {c.state === 'given' && (
@@ -1567,15 +1576,32 @@ function AuthGate() {
   const [resetToken, setResetToken] = useState(null);
   const [consentToken, setConsentToken] = useState(null);
   const [pageToken, setPageToken] = useState(null);
+  const [loginNote, setLoginNote] = useState(null);
 
-  // On mount: check the URL for a study token (?study=) or invite
-  // token (?token=), then fall back to an existing session.
+  // On mount: look for a code in the address — a study link (#study=), an
+  // invitation (#token=), … — then fall back to an existing session.
   useEffect(() => {
     const url = new URL(window.location.href);
-    const token = url.searchParams.get('token');
-    const studyToken = url.searchParams.get('study');
-    const resetTok = url.searchParams.get('reset');
-    const consentTok = url.searchParams.get('consent');
+    const inHash = new URLSearchParams(url.hash.slice(1));
+    // Links made before December 2026 carried the code as `?p=` and so on,
+    // and still work.
+    const token = inHash.get('token') || url.searchParams.get('token');
+    const studyToken = inHash.get('study') || url.searchParams.get('study');
+    const resetTok = inHash.get('reset') || url.searchParams.get('reset');
+    const consentTok = inHash.get('consent') || url.searchParams.get('consent');
+    const pageTok = inHash.get('p') || url.searchParams.get('p');
+    const loginTok = inHash.get('login');
+    // Move an old link's code behind the `#`, so that a reload does not
+    // send it again.
+    const old = LINK_KINDS.find(k => url.searchParams.get(k) && !inHash.get(k));
+    if (old) window.history.replaceState({}, '', linkTo(old, url.searchParams.get(old)));
+    // A link opened in a tab that already has the page changes only the
+    // part after the `#`, and a browser does not load the page for that.
+    const onHash = () => {
+      const now = new URLSearchParams(window.location.hash.slice(1));
+      if (LINK_KINDS.some(k => now.get(k))) window.location.reload();
+    };
+    window.addEventListener('hashchange', onHash);
 
     (async () => {
       // A consent link shows the consent form and nothing else: it needs
@@ -1589,7 +1615,6 @@ function AuthGate() {
       // A participant's own page (participant_page.py): the one link they
       // are sent. Like the consent link it needs no account and stays in
       // the address bar; whatever cookie this browser holds is ignored.
-      const pageTok = url.searchParams.get('p');
       if (pageTok) {
         setPageToken(pageTok);
         setPhase('page');
@@ -1603,11 +1628,26 @@ function AuthGate() {
         setPhase('reset');
         return;
       }
+      // A login link signs the person in here, once. If it can't, say so
+      // on the sign-in page — even if this browser holds a session, which
+      // may be someone else's.
+      if (loginTok) {
+        window.history.replaceState({}, '', window.location.pathname);
+        try {
+          await api('/api/auth/magic/~', withCode(loginTok));
+          const me = await api('/api/auth/me');
+          setActor(me); setPhase('authed');
+        } catch (e) {
+          setLoginNote('This login link has expired or has already been used. Sign in with your password, or ask for a new link.');
+          setPhase('login');
+        }
+        return;
+      }
       // Study link takes precedence: consuming it issues a session
       // cookie for the participant actor in one step — no login.
       if (studyToken) {
         try {
-          await api(`/api/study/${encodeURIComponent(studyToken)}`, { method: 'POST' });
+          await api('/api/study/~', withCode(studyToken, { method: 'POST' }));
           window.history.replaceState({}, '', window.location.pathname);
           const me = await api('/api/auth/me');
           setActor(me); setPhase('authed');
@@ -1673,7 +1713,10 @@ function AuthGate() {
       setPhase((cur) => cur === 'pending' ? cur : 'login');
     };
     window.addEventListener('elenchus:unauthorized', onUnauthorized);
-    return () => window.removeEventListener('elenchus:unauthorized', onUnauthorized);
+    return () => {
+      window.removeEventListener('elenchus:unauthorized', onUnauthorized);
+      window.removeEventListener('hashchange', onHash);
+    };
   }, []);
 
   const onAuthed = async () => {
@@ -1703,6 +1746,7 @@ function AuthGate() {
   }
   if (phase === 'login') {
     return <Login
+      note={loginNote}
       onAuthed={onAuthed}
       onSwitchSignup={() => setPhase('signup')}
       onSwitchMagic={() => setPhase('magic')}
@@ -2662,7 +2706,7 @@ function App() {
               : 'This session has ended. Please contact the researcher if you have questions.'}
           </p>
           {studySession.participant_page_token && (
-            <button onClick={() => { window.location.href = `/?p=${encodeURIComponent(studySession.participant_page_token)}`; }} style={{
+            <button onClick={() => { window.location.href = linkTo('p', studySession.participant_page_token); }} style={{
               width: '100%', padding: '12px 16px', marginTop: 14,
               background: 'var(--accent)', border: 'none', borderRadius: 6,
               color: '#111', fontSize: fs(12), letterSpacing: 1, fontWeight: 500, cursor: 'pointer',
@@ -3495,12 +3539,12 @@ function AdminInvitesTab({ fs }) {
   const revoke = async (token) => {
     if (!confirm('Revoke this invite? It cannot be undone.')) return;
     try {
-      await api(`/api/admin/invites/${encodeURIComponent(token)}`, { method: 'DELETE' });
+      await api('/api/admin/invites/~', withCode(token, { method: 'DELETE' }));
       await load();
     } catch (e) { setError(e.message); }
   };
 
-  const inviteUrl = (token) => `${window.location.origin}/?token=${encodeURIComponent(token)}`;
+  const inviteUrl = (token) => fullLinkTo('token', token);
 
   return (
     <div>
@@ -4785,7 +4829,7 @@ function AdminEnrolmentPanel({ fs, onChanged }) {
 
   // The participant's one personal link (participant_page.py): consent,
   // then each session, from a page of their own. It is what gets sent.
-  const pageLinkFor = (token) => `${window.location.origin}/?p=${encodeURIComponent(token)}`;
+  const pageLinkFor = (token) => fullLinkTo('p', token);
   const copyPage = async (token) => {
     try { await navigator.clipboard.writeText(pageLinkFor(token)); setCopied(token); setTimeout(() => setCopied(null), 1500); }
     catch (e) { window.prompt('Copy this link:', pageLinkFor(token)); }
@@ -4809,7 +4853,7 @@ function AdminEnrolmentPanel({ fs, onChanged }) {
     setBusy(false);
   };
   const consentUrl = (pid) => `/api/admin/study/${encodeURIComponent(studyId)}/participants/${pid}/consent`;
-  const consentLinkFor = (token) => `${window.location.origin}/?consent=${encodeURIComponent(token)}`;
+  const consentLinkFor = (token) => fullLinkTo('consent', token);
   const copyConsent = async (token) => {
     try { await navigator.clipboard.writeText(consentLinkFor(token)); setCopied(token); setTimeout(() => setCopied(null), 1500); }
     catch (e) { window.prompt('Copy this link:', consentLinkFor(token)); }
@@ -4849,7 +4893,7 @@ function AdminEnrolmentPanel({ fs, onChanged }) {
     return rows.length ? Math.max(...rows.map(pt => pt.block)) + 1 : 1;
   })();
 
-  const linkFor = (token) => `${window.location.origin}/?study=${encodeURIComponent(token)}`;
+  const linkFor = (token) => fullLinkTo('study', token);
   const copy = async (token) => {
     try { await navigator.clipboard.writeText(linkFor(token)); setCopied(token); setTimeout(() => setCopied(null), 1500); }
     catch (e) { window.prompt('Copy this link:', linkFor(token)); }
@@ -5593,7 +5637,7 @@ function AdminStudyTab({ fs }) {
         method: 'POST', body: JSON.stringify(form),
       });
       setLastLink({
-        url: `${window.location.origin}/?study=${encodeURIComponent(res.token)}`,
+        url: fullLinkTo('study', res.token),
         condition: res.condition, name: form.display_name,
       });
       setForm(f => ({ ...f, display_name: '' }));
@@ -5604,7 +5648,7 @@ function AdminStudyTab({ fs }) {
 
   const voidToken = async (token) => {
     if (!confirm('Void this token? The participant will not be able to use the link.')) return;
-    try { await api(`/api/admin/study/tokens/${encodeURIComponent(token)}`, { method: 'DELETE' }); await load(); }
+    try { await api('/api/admin/study/tokens/~', withCode(token, { method: 'DELETE' })); await load(); }
     catch (e) { setError(e.message); }
   };
 
