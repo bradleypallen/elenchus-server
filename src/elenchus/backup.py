@@ -35,8 +35,8 @@ kept, so a schedule that has stopped can't delete the last backup. Age
 is what the study promises a participant who withdraws: their data
 leaves the backups within the retention period.
 
-**The record.** Every run — scheduled or by hand, finished or failed —
-is one row in `backup_runs` (platform migration `0027`) and one INFO
+**The record.** Every run — scheduled, after a study session, or by
+hand; finished or failed — is one row in `backup_runs` (platform migration `0027`) and one INFO
 line in the server log; failures raise alerts. `status()` is what the
 System tab shows.
 
@@ -86,8 +86,14 @@ COPY_ENV = "ELENCHUS_BACKUP_COPY_DIR"
 # reported as overdue: the scheduler looks every few minutes and
 # retries hourly, so by then something is wrong.
 OVERDUE_AFTER = timedelta(minutes=90)
+# The same for the backup after a study session, which is made within
+# a quarter of an hour and retried every ten minutes.
+SESSION_OVERDUE_AFTER = timedelta(minutes=45)
+# How long after a session's step everything it stores is surely stored:
+# longer than a whole model call (90 seconds unless set otherwise).
+SESSION_SETTLE = timedelta(minutes=3)
 
-RUN_KINDS = ("scheduled", "manual")
+RUN_KINDS = ("scheduled", "after_session", "manual")
 
 # The archive's layout: 2 = dumps under the base's file path, listed in
 # manifest.json (0.15.0). Archives without a manifest are format 1:
@@ -168,7 +174,7 @@ def log_policy() -> None:
     key = backup_crypto.key_status()
     logger.info(
         "Backups: %s; kept %s; %s; copy to %s",
-        f"daily at {pol.at:%H:%M} UTC" if pol.at else "no schedule",
+        f"daily at {pol.at:%H:%M} UTC and after each study session" if pol.at else "no schedule",
         f"{pol.retention_days} days" if pol.retention_days else "for ever",
         "encrypted" if key["configured"] else "NOT encrypted",
         pol.copy_dir or "nowhere",
@@ -552,6 +558,27 @@ def record_run(con, row: dict) -> None:
     )
 
 
+def waiting_since(con) -> tuple[datetime, datetime] | None:
+    """When the oldest and the newest session step that no backup is
+    sure to hold asked for one, or None if every step is in a backup.
+
+    A request is met by a backup of any kind that did not fail and
+    started at least `SESSION_SETTLE` after it. Not simply after it: a
+    task ended by the clock changes state first and stores its text when
+    the turn in progress has let go of the dialectic, which can be a
+    whole model call later."""
+    (good,) = con.execute(
+        "SELECT max(started_at) FROM backup_runs WHERE outcome != 'failed'"
+    ).fetchone()
+    held_up_to = good - SESSION_SETTLE if good else datetime(1970, 1, 1)
+    oldest, newest = con.execute(
+        "SELECT min(requested_at_utc), max(requested_at_utc) FROM backup_requests "
+        "WHERE requested_at_utc > ?",
+        [held_up_to],
+    ).fetchone()
+    return (oldest, newest) if oldest else None
+
+
 def _iso(ts: datetime | None) -> str | None:
     return ts.strftime("%Y-%m-%dT%H:%M:%SZ") if ts else None
 
@@ -728,7 +755,10 @@ async def run(
 
 def _raise_alerts(res: dict, pol: Policy) -> None:
     high, medium = alerting.Severity.HIGH, alerting.Severity.MEDIUM
-    what = "The scheduled backup" if res.get("run_kind") == "scheduled" else "A backup"
+    what = {
+        "scheduled": "The scheduled backup",
+        "after_session": "The backup after a study session",
+    }.get(res.get("run_kind"), "A backup")
     if res["outcome"] == "failed":
         _alert(high, "backup.failed", f"{what} failed", res["error"] or "")
         return
@@ -799,6 +829,8 @@ def status(
         "next_utc": None,
         "overdue": False,
         "due_now": False,
+        "session_waiting": False,
+        "session_overdue": False,
     }
     if pol.at is not None:
         slot = slot_before(now, pol.at)
@@ -814,6 +846,11 @@ def status(
         else:
             schedule["due_now"] = True
             schedule["next_utc"] = _iso(slot)
+        waiting = waiting_since(con)
+        if waiting:
+            late = now - max(waiting[0], up_since or waiting[0]) > SESSION_OVERDUE_AFTER
+            schedule["session_overdue"] = late
+            schedule["session_waiting"] = not late
     copy: dict = {"configured": bool(pol.copy_dir), "dir": pol.copy_dir}
     if pol.copy_dir:
         reachable = os.path.isdir(pol.copy_dir)

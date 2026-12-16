@@ -84,7 +84,7 @@ def make_loadable(dump_dir: str) -> bool:
     with open(tmp, "w", encoding="utf-8") as f:
         f.write(";\n".join(ordered) + ";\n")
     os.replace(tmp, path)
-    logger.info("Reordered %s so that it loads (%d statements)", path, len(ordered))
+    logger.debug("Reordered %s so that it loads (%d statements)", path, len(ordered))
     return True
 
 

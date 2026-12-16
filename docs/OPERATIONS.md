@@ -347,7 +347,10 @@ The response also surfaces two config sanity flags worth alerting on:
 The server backs itself up. A task inside the server process — the only
 process that can read its own DuckDB files — makes a backup every day at
 `ELENCHUS_BACKUP_AT` (HH:MM UTC, default `09:00`; `off` = no schedule),
-and catches up after a restart if the server was down at that time. The
+and catches up after a restart if the server was down at that time. It
+also makes one **after each study session**: about four minutes after the
+text is handed in (what the step stores is then there), and again for the
+questionnaires, at least ten minutes apart. `off` turns these off too. The
 admin's **BACK UP NOW** button (System tab; `POST /api/admin/backup`)
 runs the same pipeline on demand. No cron job and no stored admin
 password are needed; `scripts/backup.py` still works for an extra backup
@@ -430,6 +433,13 @@ data directory aside, move the restored one into its place with the
 service user as owner, start the server, and check `/healthz` and
 `elenchus audit`. Restoring is also the rollback path for an upgrade —
 migrations are forward-only.
+
+**What was done after the backup has to be done again**, and first of all
+an erasure or a withdrawal: an older backup still holds that person's data.
+Compare the restored protocol log and audit log with what you know happened
+since. If the old server may come back to life, make sure its service stays
+off, so that two copies aren't collecting data at once. Uploads, consents
+and ratings made since the backup are asked for again.
 
 **Do the drill before the first participant, with the key taken from
 where you keep it, not from the server.** It is the only test that the

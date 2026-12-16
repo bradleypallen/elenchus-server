@@ -752,6 +752,27 @@ def note_session_release(con, session_id: int) -> None:
         logger.exception("Could not record the release for session %s", session_id)
 
 
+# From the end of the task on, what a session adds cannot be collected
+# again: the submitted text and its dialogue, then the questionnaires.
+BACKUP_AFTER_STATES = ("post_session", "surveyed", "complete", "expired", "interrupted")
+
+
+def request_backup_after(con, session_id: int, state: str) -> None:
+    """Ask for a backup because a study session reached `state`
+    (`backup_schedule.after_session_due` is what acts on it). Like
+    `note_session_release` it never raises: the daily backup still
+    comes, and a fault here must not cost a participant their session."""
+    if state not in BACKUP_AFTER_STATES:
+        return
+    try:
+        con.execute(
+            "INSERT INTO backup_requests (session_id, state, requested_at_utc) VALUES (?, ?, ?)",
+            [session_id, state, datetime.now(UTC).replace(tzinfo=None)],
+        )
+    except Exception:
+        logger.exception("Could not ask for a backup after session %s", session_id)
+
+
 def list_session_releases(con, session_id: int) -> list[dict]:
     """The releases a session ran under, in the order they were first seen."""
     rows = con.execute(
@@ -796,6 +817,7 @@ def advance_session_state(con, session_id: int, to_state: str) -> dict | None:
             [session_id],
         )
     note_session_release(con, session_id)
+    request_backup_after(con, session_id, to_state)
     return find_study_session(con, session_id)
 
 

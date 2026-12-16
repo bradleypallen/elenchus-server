@@ -172,8 +172,8 @@ The data directory (`$ELENCHUS_DATA`, default `./dialectics/`) holds:
   assessments (the base consequence relation |∼_B), the bilateral
   position [C : D], open and resolved tensions, and conversation
   history.
-- `backups/elenchus-*.tar.gz[.enc]` — the server's daily backup and
-  `POST /api/admin/backup`; encrypted when `ELENCHUS_BACKUP_KEY` is set
+- `backups/elenchus-*.tar.gz[.enc]` — the server's own backups (daily, and
+  after each study session) and `POST /api/admin/backup`; encrypted when `ELENCHUS_BACKUP_KEY` is set
   (see *Operations* below).
 
 Schema versions live in each file's `meta.schema_version`. The
@@ -202,7 +202,8 @@ curl -sf http://localhost:8741/healthz
 # Audit drift between platform.duckdb and the filesystem.
 elenchus audit
 
-# Backups: the server makes one a day on its own (09:00 UTC by default),
+# Backups: the server makes one a day on its own (09:00 UTC by default)
+# and one after each study session,
 # encrypted when ELENCHUS_BACKUP_KEY is set and copied to
 # ELENCHUS_BACKUP_COPY_DIR when that is. An extra one, from outside:
 python scripts/backup.py --email admin@local --password ...

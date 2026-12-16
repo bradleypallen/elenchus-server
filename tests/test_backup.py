@@ -735,6 +735,8 @@ class TestRouteAndStatus:
             "next_utc": None,
             "overdue": False,
             "due_now": False,
+            "session_waiting": False,
+            "session_overdue": False,
         }
         assert s["key"]["configured"] is True and KEY not in raw
         assert s["copy"]["reachable"] is True and s["copy"]["archives"] == 1

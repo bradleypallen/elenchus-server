@@ -526,23 +526,31 @@ Things to know:
 
 ## Backups
 
-The server makes a backup every day (09:00 UTC unless set otherwise) and
-whenever an admin presses **BACK UP NOW** on the System tab
-(`POST /api/admin/backup`). A backup is one archive under
+The server makes a backup every day (09:00 UTC unless set otherwise), by
+itself after each study session, and whenever an admin presses **BACK UP
+NOW** on the System tab (`POST /api/admin/backup`). A backup is one archive under
 `$ELENCHUS_DATA/backups/` holding a DuckDB `EXPORT DATABASE` dump of the
 platform DB and of every dialectic. With a backup key configured it is
 encrypted; with a copy location configured, encrypted archives are also
 copied to storage separate from the server. Archives older than the
 retention period (14 days by default) are deleted in both places.
 
+**After a study session.** A participant can't do a session again, so a
+day is a long time to lose. About four minutes after a participant's text
+is handed in the server makes a backup, and at least ten minutes later
+another, if the questionnaires or anything else has been added since.
+Sessions that end close together share one. Nobody has to press anything.
+Only a session still under way can be lost with the server.
+
 The System tab's **BACKUPS** card shows the schedule and when the next
 backup is due, whether backups are encrypted, whether and where they are
-copied, how long they are kept, and the last few runs. A failed backup, a
-failed copy, or a copy location without a key raises an alert.
+copied, how long they are kept, and the last few runs. A red line says
+when a session that has ended is in no backup after 45 minutes. A failed
+backup, a failed copy, or a copy location without a key raises an alert.
 
 | Variable | Effect |
 |---|---|
-| `ELENCHUS_BACKUP_AT` | daily time, `HH:MM` UTC (default `09:00`); `off` = no schedule |
+| `ELENCHUS_BACKUP_AT` | daily time, `HH:MM` UTC (default `09:00`); `off` = no schedule, and none after a session |
 | `ELENCHUS_BACKUP_KEY` | encrypts every archive; keep a copy **off the server** |
 | `ELENCHUS_BACKUP_COPY_DIR` | a directory on other storage that encrypted archives are copied to |
 | `ELENCHUS_BACKUP_RETENTION_DAYS` | days an archive is kept (default `14`; `0` = for ever) |

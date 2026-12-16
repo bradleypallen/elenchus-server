@@ -5,7 +5,28 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Added
+
+- **A backup by itself after each study session.** The daily backup could
+  lose a day, and a participant cannot do a session again. About four
+  minutes after a participant's text is handed in the server now makes a
+  backup, encrypted and copied off the machine as the daily one is, and at
+  least ten minutes later another if the questionnaires have been added
+  since. Sessions that end close together share one; a failure is tried
+  again and raises an alert. Nobody has to press anything, and only a
+  session still under way can be lost with the server. The System tab says
+  when a session is waiting for its backup, and in red when one that ended
+  is in no backup after 45 minutes. `ELENCHUS_BACKUP_AT=off` turns these
+  off with the daily one.
+  - Platform migration `0041`: a new table, `backup_requests`, and a wider
+    check on `backup_runs.run_kind`.
+  - Measured on 152 dialectics (100 MB of data): 8 to 10 seconds a backup;
+    the slowest page during one took a quarter of a second.
+
 ### Documentation
+
+- **After a restore**, the runbook now says what must be done again:
+  anything since the backup, and first of all an erasure or a withdrawal.
 
 - **A general guide for installing on a server without root**
   (`deploy/rootless-vm.md`): a machine that somebody else runs, behind
