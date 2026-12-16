@@ -28,6 +28,8 @@ import smtplib
 from email.message import EmailMessage
 from typing import Protocol
 
+from . import link_codes
+
 logger = logging.getLogger(__name__)
 
 
@@ -208,9 +210,10 @@ def send_invite_email(token: str, recipient: str, role: str, base_url: str = "")
     """Send an invite email. `base_url` should be the deployment's
     public URL (e.g. `https://elenchus.example.com`); the recipient
     follows the link to complete signup."""
-    # The app is a single-page app served at "/"; it reads ?token= and shows
-    # the signup form. (There is no separate /signup route.)
-    link = f"{base_url.rstrip('/')}/?token={token}" if base_url else f"/?token={token}"
+    # The app is a single-page app served at "/"; it reads the code after
+    # the `#` (link_codes.py) and shows the signup form. (There is no
+    # separate /signup route.)
+    link = link_codes.link(base_url, "token", token)
     body = (
         f"You have been invited to Elenchus as a {role}.\n\n"
         f"Click here to create your account:\n  {link}\n\n"
@@ -220,8 +223,10 @@ def send_invite_email(token: str, recipient: str, role: str, base_url: str = "")
 
 
 def send_magic_link_email(token: str, recipient: str, base_url: str = "") -> None:
-    """Send a magic-link login email."""
-    link = f"{base_url.rstrip('/')}/auth/magic/{token}" if base_url else f"/auth/magic/{token}"
+    """Send a magic-link login email. The page signs the person in when it
+    is opened, not the address: a mail scanner that follows the link does
+    not use it up."""
+    link = link_codes.link(base_url, "login", token)
     body = (
         "Click here to log in to Elenchus:\n"
         f"  {link}\n\n"
@@ -233,7 +238,7 @@ def send_magic_link_email(token: str, recipient: str, base_url: str = "") -> Non
 
 def send_password_reset_email(token: str, recipient: str, base_url: str = "") -> None:
     """Send a password-reset email with a one-time link."""
-    link = f"{base_url.rstrip('/')}/?reset={token}" if base_url else f"/?reset={token}"
+    link = link_codes.link(base_url, "reset", token)
     body = (
         "We received a request to reset your Elenchus password.\n\n"
         "Click here to choose a new password:\n"

@@ -41,6 +41,7 @@ from . import (
     interview_transcripts,
     invites,
     judge_consent,
+    link_codes,
     log_redaction,
     material_review,
     notice,
@@ -92,9 +93,9 @@ init_registry(DATA_DIR)
 
 @asynccontextmanager
 async def lifespan(app: FastAPI) -> AsyncGenerator[None]:
-    # First, before any request is served: credentials in addresses
-    # (`/?p=<token>`, `/api/study/<token>`, …) are masked in the request
-    # log. Here rather than in `main()`, so that it holds however the
+    # First, before any request is served: credentials in addresses are
+    # masked in the request log. The links made now put none there
+    # (link_codes.py); older ones (`/?p=<token>`) do. Here rather than in `main()`, so that it holds however the
     # server was started, and after the web server has set up its logging.
     log_redaction.install()
     # Startup: registry is already initialized at module load. Apply
@@ -150,6 +151,8 @@ async def _sweep_open_bases() -> None:
 
 
 app = FastAPI(title="Elenchus", version="0.1.0", lifespan=lifespan)
+# The codes in links travel in a header, not in an address (link_codes.py).
+app.add_middleware(link_codes.CodeFromHeader)
 
 
 def _env_phase_b_enabled() -> bool:
@@ -1855,7 +1858,7 @@ def admin_reset_password(
     return {
         "status": "reset_issued",
         "id": user_id,
-        "reset_url": f"{base_url}/?reset={token}",
+        "reset_url": link_codes.link(base_url, "reset", token),
         "emailed": emailed,
         "email": target["email"],
     }

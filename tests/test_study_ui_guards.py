@@ -152,7 +152,7 @@ def test_the_consent_page_is_reached_without_an_account_and_says_nothing_it_was_
     assert src.index("if (consentTok) {") < src.index("if (studyToken) {")
     assert "e.detail.status === 'consent_required'" in src
     page = src[src.index("function ConsentPage(") : src.index("function ParticipantPage(")]
-    assert "`/api/consent/${encodeURIComponent(token)}`" in page
+    assert "const url = '/api/consent/~'" in page and "withCode(token" in page
     assert "/api/admin" not in page and "/api/study" not in page and "/api/auth" not in page
     # The form itself is one component, shared with the participant's page.
     body = src[src.index("function ConsentFormBody(") : src.index("function ConsentPage(")]
@@ -162,29 +162,29 @@ def test_the_consent_page_is_reached_without_an_account_and_says_nothing_it_was_
 
 
 def test_the_participants_page_is_one_link_for_the_whole_study():
-    """`/?p=<token>` is the participant's own page (participant_page.py):
+    """`/#p=<token>` is the participant's own page (participant_page.py):
     reached before any sign-in, it calls only its own public routes, and
     it starts a session by handing the browser that session's own link.
     The roster offers that one link to send; a finished session leads
     back to it."""
     src = _source()
-    assert "url.searchParams.get('p')" in src
+    assert "inHash.get('p') || url.searchParams.get('p')" in src
     assert "if (phase === 'page') {" in src and "<ParticipantPage token={pageToken} />" in src
     # Before the study link and the cookie check, as the consent link is.
     assert src.index("if (pageTok) {") < src.index("if (studyToken) {")
     page = src[src.index("function ParticipantPage(") : src.index("function AuthGate()")]
-    assert "`/api/participant/${encodeURIComponent(token)}`" in page
+    assert "const url = '/api/participant/~'" in page and "withCode(token" in page
     assert "/api/admin" not in page and "/api/study" not in page and "/api/auth" not in page
-    assert "`/?study=${encodeURIComponent(s.start)}`" in page
+    assert "linkTo('study', s.start)" in page
     for words in ("START SESSION", "CONTINUE SESSION", "Keep the link", "Your sessions"):
         assert words in page, words
     # It never shows what the server never sends: no topic, no condition.
     assert "topic" not in page and "condition" not in page
     panel = src[src.index("function AdminEnrolmentPanel(") :]
     assert "COPY THEIR LINK" in panel and "MAKE THEIR LINK" in panel
-    assert "${window.location.origin}/?p=${encodeURIComponent(token)}" in panel
+    assert "fullLinkTo('p', token)" in panel
     assert "RETURN TO YOUR STUDY PAGE" in src
-    assert "`/?p=${encodeURIComponent(studySession.participant_page_token)}`" in src
+    assert "linkTo('p', studySession.participant_page_token)" in src
 
 
 def test_the_study_tab_carries_consent():
@@ -195,7 +195,7 @@ def test_the_study_tab_carries_consent():
         assert words in panel, words
     assert "No consent, no session" in panel
     assert "I MAKE THIS STATEMENT" in src
-    assert "${window.location.origin}/?consent=${encodeURIComponent(token)}" in src
+    assert "fullLinkTo('consent', token)" in src
 
 
 def test_the_documented_practice_consent_form_is_a_valid_one():
@@ -295,7 +295,7 @@ def test_the_participants_review_is_on_their_own_page_and_the_release_is_the_adm
     offered to administrators only, and says when it would be partial."""
     src = _source()
     review = src[src.index("function MaterialReview(") : src.index("function ParticipantPage(")]
-    assert "`/api/participant/${encodeURIComponent(token)}/material`" in review
+    assert "const url = '/api/participant/~/material'" in review and "withCode(token" in review
     for forbidden in ("/api/admin", "/api/study", "/api/auth"):
         assert forbidden not in review, forbidden
     for words in (

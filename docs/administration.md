@@ -161,10 +161,18 @@ invite_only`).
    choosing the new account's role. If an email is given and an SMTP
    backend is configured, the invite link is emailed; otherwise the token
    is returned for you to share.
-2. The recipient opens `/?token=<token>`, sets a display name and
+2. The recipient opens `/#token=<token>`, sets a display name and
    password — and their email, if the invite was issued without one (the
-   page asks `GET /api/auth/invites/{token}` what it needs) — and the
+   page asks the server what the invite needs) — and the
    invite is consumed atomically (`POST /api/auth/signup`). Invites are single-use and expire after 30 days.
+
+**The code in a link is a credential, so it stands behind a `#`**, in
+every link the platform makes: an invitation, a password reset, a login
+link, a participant's page, a session. A browser does not send that part,
+and the page passes the code on in a request header, so it reaches no
+request log: not this application's, and not that of the web server in
+front or wherever that is copied to. Links made before December 2026
+(`/?token=…`) still work.
 
 Passwords are bcrypt-hashed (`BCRYPT_ROUNDS`, default 12 — never lower it
 in production). Sessions are cookie tokens with a 30-day TTL; changing a
