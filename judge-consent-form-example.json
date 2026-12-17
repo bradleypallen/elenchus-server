@@ -1,0 +1,41 @@
+{
+  "audience": "judge",
+  "version": "practice-judges-1",
+  "date": "2026-12-11",
+  "title": "Practice consent form for judges — not a real study's",
+  "introduction": "This is a practice form for trying out the judges' consent step. Statements 1 to 3 are required to take part. Statement 4 is your choice.",
+  "sections": [
+    {
+      "heading": "Required to take part",
+      "statements": [
+        {
+          "key": "read_letter",
+          "required": true,
+          "text": "I have read the practice information letter for judges, have been able to ask questions, and am satisfied with the answers."
+        },
+        {
+          "key": "voluntary",
+          "required": true,
+          "text": "I understand that taking part is voluntary and that I may stop at any time without giving a reason."
+        },
+        {
+          "key": "independent",
+          "required": true,
+          "text": "I will rate the practice texts independently, from my own knowledge, without the help of a language model."
+        }
+      ]
+    },
+    {
+      "heading": "Your choice",
+      "statements": [
+        {
+          "key": "thanked_by_name",
+          "required": false,
+          "use": "named_acknowledgement",
+          "text": "I agree to be thanked by name in the acknowledgements of publications."
+        }
+      ]
+    }
+  ],
+  "contact": "Questions about this practice form: ask whoever set up the practice study."
+}
