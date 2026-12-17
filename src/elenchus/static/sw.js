@@ -6,11 +6,15 @@
 // that had visited before kept running the *old* single-file frontend
 // after a server upgrade (the server's no-cache headers never got a
 // say). For a study that is a correctness problem, not a nicety — a
-// returning participant must get the current interface.
-const CACHE_NAME = "elenchus-v3";
+// returning participant must get the current interface. v4 gives up on
+// the server after NAVIGATION_TIMEOUT_MS and says it could not be reached,
+// instead of falling back to a saved copy of the page: a phone that could
+// not reach the server waited minutes on that copy and was then shown a
+// sign-in page that could not work.
+const CACHE_NAME = "elenchus-v4";
+const NAVIGATION_TIMEOUT_MS = 15000;
 
 const SHELL_URLS = [
-  "/",
   "/static/manifest.json",
   "/static/icon.svg",
   "/static/icon-192.png",
@@ -64,25 +68,19 @@ self.addEventListener("fetch", (event) => {
     return;
   }
 
-  // The HTML shell: network first, so a deploy reaches every browser on
-  // its next load. The cached copy is only an offline fallback.
+  // The HTML shell: always from the server, so a deploy reaches every
+  // browser on its next load. A saved copy is no use without the server
+  // (every view asks it for something), so when the server does not answer
+  // within NAVIGATION_TIMEOUT_MS — the time to the first byte of its
+  // answer, not to the end of a slow download — the page says so instead.
   if (event.request.mode === "navigate" || url.pathname === "/") {
+    const unreachable = () =>
+      new Response(OFFLINE_HTML, { status: 503, headers: { "Content-Type": "text/html" } });
+    const timeout = new Promise((resolve) =>
+      setTimeout(() => resolve(unreachable()), NAVIGATION_TIMEOUT_MS)
+    );
     event.respondWith(
-      fetch(event.request)
-        .then((response) => {
-          if (response.ok) {
-            const clone = response.clone();
-            caches.open(CACHE_NAME).then((cache) => cache.put(event.request, clone));
-          }
-          return response;
-        })
-        .catch(() =>
-          caches.match(event.request).then(
-            (cached) =>
-              cached ||
-              new Response(OFFLINE_HTML, { status: 503, headers: { "Content-Type": "text/html" } })
-          )
-        )
+      Promise.race([fetch(event.request).catch(unreachable), timeout])
     );
     return;
   }
@@ -120,40 +118,38 @@ const OFFLINE_HTML = `<!DOCTYPE html>
 <head>
 <meta charset="utf-8"/>
 <meta name="viewport" content="width=device-width, initial-scale=1"/>
-<title>Elenchus — Offline</title>
+<title>Elenchus</title>
 <style>
   *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
   body {
-    font-family: 'IBM Plex Mono', monospace;
-    background: #0a0a12; color: #e0e0f0;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    background: #f4f4f7; color: #1c1c28;
     display: flex; align-items: center; justify-content: center;
     min-height: 100vh; padding: 2rem;
   }
-  .card {
-    max-width: 420px; text-align: center;
-    border: 1px solid #2a2a42; border-radius: 8px;
-    padding: 2.5rem 2rem; background: #12121e;
+  @media (prefers-color-scheme: dark) {
+    body { background: #0a0a12; color: #e0e0f0; }
+    p { color: #a0a0b8 !important; }
   }
-  .icon { font-size: 4rem; margin-bottom: 1rem; color: #818cf8; }
-  h1 { font-size: 1.2rem; font-weight: 500; margin-bottom: 0.8rem; }
-  p { font-size: 0.85rem; color: #a0a0b8; line-height: 1.6; margin-bottom: 1rem; }
-  code { color: #818cf8; background: rgba(129,140,248,0.1); padding: 0.15em 0.4em; border-radius: 3px; }
+  .card { max-width: 420px; text-align: center; }
+  .mark { font-size: 0.7rem; letter-spacing: 0.5em; color: #8888a0; margin-bottom: 1rem; }
+  h1 { font-size: 1.6rem; font-weight: 300; margin-bottom: 1.5rem; }
+  p { font-size: 0.85rem; color: #55556a; line-height: 1.7; margin-bottom: 1.2rem; }
   button {
-    margin-top: 0.5rem; padding: 0.6rem 1.5rem;
-    background: transparent; color: #818cf8;
-    border: 1px solid #818cf8; border-radius: 4px;
-    font-family: inherit; font-size: 0.85rem; cursor: pointer;
+    padding: 0.7rem 1.5rem; background: #818cf8; color: #111;
+    border: none; border-radius: 6px; letter-spacing: 0.08em;
+    font-family: inherit; font-size: 0.8rem; font-weight: 500; cursor: pointer;
   }
-  button:hover { background: rgba(129,140,248,0.1); }
 </style>
 </head>
 <body>
 <div class="card">
-  <div class="icon">\u0395</div>
-  <h1>Server not reachable</h1>
-  <p>The Elenchus server is not running or this device is offline.</p>
-  <p>Start the server with <code>elenchus</code> and try again.</p>
-  <button onclick="location.reload()">Retry</button>
+  <div class="mark">\u1F1C\u039B\u0395\u0393\u03A7\u039F\u03A3</div>
+  <h1>Elenchus</h1>
+  <p>Elenchus could not be reached just now. Please check your internet
+  connection and try again. If it keeps happening, contact the person who
+  sent you the link.</p>
+  <button onclick="location.reload()">TRY AGAIN</button>
 </div>
 </body>
 </html>`;
