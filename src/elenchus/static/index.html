@@ -272,12 +272,43 @@ const linkTo = (kind, code) => `/#${kind}=${encodeURIComponent(code)}`;
 const fullLinkTo = (kind, code) => window.location.origin + linkTo(kind, code);
 const withCode = (code, opts = {}) => ({ ...opts, headers: { ...opts.headers, 'X-Elenchus-Code': code } });
 
+// When the server cannot be reached, a browser says "Failed to fetch" or
+// "Load failed", or keeps waiting for a minute or more. The person is told
+// in words, and a page's first request gives up after START_TIMEOUT_MS so
+// that nobody waits on a "…" (a phone that has the page saved from an
+// earlier visit otherwise showed a sign-in page that could not work).
+const UNREACHABLE_MESSAGE = 'Elenchus could not be reached. Please check your internet connection.';
+const START_TIMEOUT_MS = 15000;
+
+function unreachableError() {
+  const e = new Error(UNREACHABLE_MESSAGE);
+  e.unreachable = true;
+  return e;
+}
+
+// A request that is answered with neither a page nor a 404: the server
+// could not be reached, or failed. Not the same as "this link is not
+// valid", which only a 404 means.
+const failedToLoad = (e) => ({ state: e && e.status === 404 ? 'unknown' : 'unloaded' });
+
 async function api(path, opts = {}) {
-  const res = await fetch(API + path, {
-    credentials: 'same-origin',
-    ...opts,
-    headers: { 'Content-Type': 'application/json', ...opts.headers },
-  });
+  const { timeoutMs, ...fetchOpts } = opts;
+  const controller = timeoutMs ? new AbortController() : null;
+  const timer = controller ? setTimeout(() => controller.abort(), timeoutMs) : null;
+  let res;
+  try {
+    res = await fetch(API + path, {
+      credentials: 'same-origin',
+      ...fetchOpts,
+      ...(controller ? { signal: controller.signal } : {}),
+      headers: { 'Content-Type': 'application/json', ...fetchOpts.headers },
+    });
+  } catch (e) {
+    // fetch rejects only when no answer came at all (or we gave up waiting).
+    throw unreachableError();
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
   if (res.status === 401) {
     // Session expired or never authenticated. Notify the AuthGate so it
     // can swap to the login view; throw so callers don't see undefined.
@@ -1265,9 +1296,14 @@ function ConsentPage({ token }) {
   const fs = afs;
   const [view, setView] = useState(null);
   const url = '/api/consent/~';
-  useEffect(() => { api(url, withCode(token)).then(setView).catch(() => setView({ state: 'unknown' })); }, [token]);
+  useEffect(() => {
+    api(url, withCode(token, { timeoutMs: START_TIMEOUT_MS })).then(setView).catch(e => setView(failedToLoad(e)));
+  }, [token]);
   const text = { color: 'var(--text-dim)', fontFamily: 'var(--sans)', fontSize: fs(13), lineHeight: 1.7 };
   if (!view) return <StudyShell fs={fs} title="Consent form"><p style={text}>…</p></StudyShell>;
+  if (view.state === 'unloaded') {
+    return <StudyShell fs={fs} title="Consent form"><NotLoaded fs={fs} what="The consent form" /></StudyShell>;
+  }
   if (view.state !== 'open' && view.state !== 'given') {
     return (
       <StudyShell fs={fs} title="Consent form">
@@ -1447,7 +1483,11 @@ function ParticipantPage({ token }) {
   const [showCopy, setShowCopy] = useState(false);
   const [showMaterial, setShowMaterial] = useState(false);
   const url = '/api/participant/~';
-  const load = () => api(url, withCode(token)).then(setView).catch(() => setView({ state: 'unknown' }));
+  // A failed refresh (on coming back to the tab) keeps what is on screen;
+  // only a first load that fails says so.
+  const load = () => api(url, withCode(token, { timeoutMs: START_TIMEOUT_MS }))
+    .then(setView)
+    .catch(e => setView(prev => (prev && !prev.state) ? prev : failedToLoad(e)));
   useEffect(() => {
     load();
     // Coming back to the tab after a session: show where things stand now.
@@ -1456,6 +1496,9 @@ function ParticipantPage({ token }) {
   }, [token]);
   const text = { color: 'var(--text-dim)', fontFamily: 'var(--sans)', fontSize: fs(13), lineHeight: 1.7 };
   if (!view) return <StudyShell fs={fs} title="Your study page"><p style={text}>…</p></StudyShell>;
+  if (view.state === 'unloaded') {
+    return <StudyShell fs={fs} title="Your study page"><NotLoaded fs={fs} what="Your study page" /></StudyShell>;
+  }
   if (view.state === 'unknown') {
     return (
       <StudyShell fs={fs} title="Your study page">
@@ -1568,7 +1611,9 @@ function ParticipantPage({ token }) {
 
 function AuthGate() {
   // Resolution states: 'pending' (initial check in flight), 'login',
-  // 'signup', 'magic', 'forgot', 'reset', 'authed', 'study-error'.
+  // 'signup', 'magic', 'forgot', 'reset', 'authed', 'study-error',
+  // 'unreachable' (the server did not answer; a link's code stays in the
+  // address, so TRY AGAIN uses it again).
   const [phase, setPhase] = useState('pending');
   const [actor, setActor] = useState(null);
   const [initialToken, setInitialToken] = useState(null);
@@ -1634,10 +1679,16 @@ function AuthGate() {
       if (loginTok) {
         window.history.replaceState({}, '', window.location.pathname);
         try {
-          await api('/api/auth/magic/~', withCode(loginTok));
-          const me = await api('/api/auth/me');
+          await api('/api/auth/magic/~', withCode(loginTok, { timeoutMs: START_TIMEOUT_MS }));
+          const me = await api('/api/auth/me', { timeoutMs: START_TIMEOUT_MS });
           setActor(me); setPhase('authed');
         } catch (e) {
+          if (e.unreachable) {
+            // Put the link back, so that trying again uses it.
+            window.history.replaceState({}, '', linkTo('login', loginTok));
+            setPhase('unreachable');
+            return;
+          }
           setLoginNote('This login link has expired or has already been used. Sign in with your password, or ask for a new link.');
           setPhase('login');
         }
@@ -1647,12 +1698,16 @@ function AuthGate() {
       // cookie for the participant actor in one step — no login.
       if (studyToken) {
         try {
-          await api('/api/study/~', withCode(studyToken, { method: 'POST' }));
+          await api('/api/study/~', withCode(studyToken, { method: 'POST', timeoutMs: START_TIMEOUT_MS }));
           window.history.replaceState({}, '', window.location.pathname);
           const me = await api('/api/auth/me');
           setActor(me); setPhase('authed');
           return;
         } catch (e) {
+          if (e.unreachable) {
+            setPhase('unreachable');
+            return;
+          }
           // A second-session link opened too early. Say so — and don't
           // fall through to the cookie check below: this browser may
           // still hold the *first* session's cookie, which would land
@@ -1694,10 +1749,12 @@ function AuthGate() {
         }
       }
       try {
-        const me = await api('/api/auth/me');
+        const me = await api('/api/auth/me', { timeoutMs: START_TIMEOUT_MS });
         setActor(me); setPhase('authed');
       } catch (e) {
-        if (token) {
+        if (e.unreachable) {
+          setPhase('unreachable');
+        } else if (token) {
           setInitialToken(token);
           setPhase('signup');
         } else {
@@ -1741,6 +1798,19 @@ function AuthGate() {
         <div style={{ textAlign: 'center', color: 'var(--text-muted)', fontSize: 12 }}>
           …
         </div>
+      </AuthShell>
+    );
+  }
+  if (phase === 'unreachable') {
+    return (
+      <AuthShell>
+        <div style={{ textAlign: 'center', fontSize: afs(13), color: 'var(--text-dim)',
+                      fontFamily: 'var(--sans)', lineHeight: 1.7, padding: '8px 4px', marginBottom: 16 }}>
+          Elenchus could not be reached just now. Please check your internet
+          connection and try again. If it keeps happening, contact the person
+          who sent you the link.
+        </div>
+        <button onClick={() => window.location.reload()} style={authButtonStyle(true)}>TRY AGAIN</button>
       </AuthShell>
     );
   }
@@ -8146,6 +8216,24 @@ function WritingPane({ fs, studySession, text, setText, flushRef, onBeginDialogu
           )}
         </span>
       </div>
+    </div>
+  );
+}
+
+// What a page says when it could not be loaded: never that the link is
+// wrong (only a 404 means that), and a way to try again.
+function NotLoaded({ fs, what }) {
+  return (
+    <div style={{ textAlign: 'center' }}>
+      <p style={{ color: 'var(--text-dim)', fontFamily: 'var(--sans)', fontSize: fs(13), lineHeight: 1.7, marginBottom: 16 }}>
+        {what} could not be loaded just now. Please check your internet connection and try again.
+        If it keeps happening, contact the person who sent you the link.
+      </p>
+      <button onClick={() => window.location.reload()}
+        style={{ padding: '10px 18px', background: 'var(--accent)', border: 'none', borderRadius: 6, color: '#111',
+                 fontSize: fs(12), letterSpacing: 1, fontWeight: 500, cursor: 'pointer' }}>
+        TRY AGAIN
+      </button>
     </div>
   );
 }

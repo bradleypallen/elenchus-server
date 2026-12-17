@@ -76,6 +76,7 @@ Enroll a practice person and work through session 1 as them.
 | Press **Finish session** with the box empty | Refused with a message; the session stays `active` | — |
 | Press **Finish**, cancel at the confirmation, keep working | Nothing was submitted | Text still editable |
 | Press **Finish** while the AI is mid-reply | The text is submitted and the session moves on; the in-flight turn either completes or is logged as failed | `turn_log.json` |
+| With the session open, **turn off the connection** (wifi off, or flight mode) and reload; then do the same with the participant's own page | Within about 15 seconds: *Elenchus could not be reached* (or *Your study page could not be loaded*) and **TRY AGAIN** — never a sign-in page, never *This link isn't valid*. Turn the connection back on and press it: you are back where you were | — |
 | After finishing, **open the link again** | "This study link has already been used." — not the task | — |
 
 ## Links and gating

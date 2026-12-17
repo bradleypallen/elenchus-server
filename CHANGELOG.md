@@ -5,6 +5,26 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Fixed
+
+- **When the server cannot be reached, the page says so, within 15
+  seconds.** A browser that had opened Elenchus before, and then could not
+  reach it, waited a minute or more on its saved copy of the page, sat on
+  "…" for as long again, and then showed the ordinary sign-in page, which
+  could not work: a participant or judge with a bad connection would take
+  it for a problem with their account. A participant's own page said
+  *This link isn't valid* whenever it could not load, which only a wrong
+  link should say. Now every page says that Elenchus could not be reached,
+  asks the person to check their connection, and has a *Try again* button
+  that uses the same link again; a participant's page that is already on
+  screen stays there if a refresh fails. A request that gets no answer at
+  all, during the work too, is reported in words instead of the browser's
+  "Failed to fetch" or "Load failed". The page shown when the server does
+  not answer no longer tells the reader to start the server.
+  - The service worker (cache `elenchus-v4`) no longer keeps a copy of the
+    page: without the server it is of no use, and it was what kept a phone
+    waiting.
+
 ## [0.31.0] — 2026-12-16
 
 ### Added
