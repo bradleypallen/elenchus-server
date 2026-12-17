@@ -5,6 +5,8 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.31.1] — 2026-12-17
+
 ### Fixed
 
 - **When the server cannot be reached, the page says so, within 15
