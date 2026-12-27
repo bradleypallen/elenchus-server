@@ -5,6 +5,43 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Added
+
+- **A participant can send an edit by itself.** The AI reads the text each
+  time something is sent, and only then, which nothing on the page said.
+  When the text differs from what the AI last read, *Send my changes* now
+  appears under the editor, in both conditions; the turn log marks such a
+  turn (`action_context.action` = `revise`).
+- **What was read from the text is shown** (Elenchus condition): a line
+  under each reply, *From your text: 2 claims added, 1 withdrawn*, counted
+  from what was recorded, and still there after a reload.
+- **Finish says when the AI has not read the latest text**, and how to talk
+  about it first. Finishing anyway is allowed; the choice is recorded
+  (editor event `unread_text_warning`).
+- The tutorial asks the participant to change a sentence and send it.
+- `integrity.json` → `capture.text`: how many turns carried a changed text,
+  how many of them were the change sent alone, and whether the AI had read
+  the text as submitted.
+
+### Changed
+
+- **The text looks as editable as it is.** It could always be edited
+  throughout, but the editor was the grey of the page behind it and the one
+  line saying so went away when the conversation began. The editor is now
+  white like the message box, one line about editing stays above it, and
+  the task folds away once the conversation has begun (*Show task* brings
+  it back).
+
+### Fixed
+
+- **When the AI could not be reached on *Begin dialogue*, pressing it again
+  was refused** and the message box stayed locked until the page was
+  reloaded. The conversation now counts as begun once the AI has answered,
+  so the button can be pressed again, with the draft as it then stands; a
+  second press while the first is still being answered opens nothing twice.
+- After a failed call, the next turn told the model that the text was
+  unchanged although it had never read the change.
+
 ## [0.31.1] — 2026-12-17
 
 ### Fixed

@@ -27,7 +27,7 @@ from __future__ import annotations
 
 import logging
 
-from . import reply_structure
+from . import reply_structure, study_text
 from .db import get_registry
 from .db import platform as pdb
 
@@ -171,6 +171,8 @@ def _content_metrics_from(con, base_id: str) -> dict:
         # to watch for the Elenchus condition's fidelity. Until 0.29.0
         # `recovered_parses` counted those as "recovered" too.
         replies = reply_structure.summary(con)
+        # A study session's text beside its dialogue (study_text.py).
+        text = study_text.summary(con)
         events_by_source = dict(
             con.execute("SELECT source, COUNT(*) FROM state_events GROUP BY source").fetchall()
         )
@@ -222,6 +224,7 @@ def _content_metrics_from(con, base_id: str) -> dict:
             "uncaptured_assistant_turns": int(uncaptured),
             "recovered_parses": replies["recovered"],
             "opponent_replies": replies,
+            **({"text": text} if text else {}),
             "state_events": {k: int(v) for k, v in sorted(events_by_source.items())},
             "requested_models": requested_models,
             "models_seen": models_seen,

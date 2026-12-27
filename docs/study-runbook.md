@@ -240,10 +240,18 @@ Useful to know when they write to you. One session, roughly 90 minutes:
 1. **Welcome** — what the session involves. They press *Begin tutorial*.
 2. **Tutorial (~15 min)** — the real screen, on a practice topic ("kinds
    of pets"): the conversation with the AI on the left, **their text on
-   the right**. Nothing here counts. They press *Start the main task*.
+   the right**. They write a first draft, press *Begin dialogue*, and are
+   then asked to change a sentence and press *Send my changes*, to see
+   that the AI responds to an edit. Nothing here counts. They press *Start
+   the main task*.
 3. **Main task (~60 min)** — their topic and its brief appear above the
-   writing box. They talk with the AI and write their introduction. The
-   text **saves by itself** every few seconds.
+   writing box; once the conversation has begun the brief folds away, and
+   *Show task* brings it back. They talk with the AI and write their
+   introduction. The text **saves by itself** every few seconds.
+   - **They can edit the text at any time.** The AI reads it as it stands
+     each time they send something. If they have changed it since, a
+     *Send my changes* button appears under the text: it sends the edit
+     without their having to write a message.
    - A clock shows their time on the task. About ten minutes before the
      end a note says how long is left. **When the time is up the task
      ends by itself**: the text is submitted as it stands and the screen
@@ -253,7 +261,8 @@ Useful to know when they write to you. One session, roughly 90 minutes:
      time passes on their clock.
    - They can press **Finish session** before the time is up. That
      submits the text. It asks them to confirm, because **they can't come
-     back to the task afterwards**.
+     back to the task afterwards**, and says so if the AI has not read
+     their latest changes. Finishing anyway is fine.
 4. **Questionnaires (~10–15 min)** — four short ones, in this order:
    NASA-TLX, the Epistemic Experience Questionnaire, Trust in Automated
    Systems, the System Usability Scale.
@@ -329,6 +338,8 @@ filled in (section 8), and *log not filled in* until then.
 | "I closed the window / my laptop died." | Nothing is lost; the text autosaves. | They open the **same link** again. |
 | "The AI isn't answering" / "Couldn't reach the AI service…" / "The AI service is busy. Please send your message again in about 20 seconds." / "The AI took too long to respond…" / "Something went wrong. Please try again." | A temporary problem reaching the AI. Their text is safe, and the failed message is logged. | Ask them to wait a minute — or as long as the message says — and send the message again. If it goes on, press **Pause clock** so they lose no more time, and contact the admin. When it works again, **Give back** the minutes they lost before you paused, then **Resume clock**. |
 | "This study link has already been used." | The session behind that link is finished. | Expected once they're done. If they *weren't* done, contact the admin with the participant's code. |
+| "I can't change my text any more." | The text is open for the whole session: they click in it and type. It is locked only while you have the clock paused, and once the time is up. | Ask them to click in the white box under *Your text*. If it really doesn't take typing, ask them to reload the page — nothing is lost — and tell the study lead what they saw. |
+| "Does the AI know I changed my text?" | It reads the text as it stands each time they send something, not while they type. | They press **Send my changes** under the text, or just send their next message. |
 | "I pressed Finish by mistake." | The text they had at that moment was submitted. **It can't be reopened.** | Tell the study lead, with the code and session number. Don't enroll them again. |
 | A participant **stops** — during a session or between the two. | A withdrawal. Ask whether what has been collected may be kept. | On their row press **withdraw…**. If the data may be kept, choose the first option and **Record the withdrawal**: a session under way is closed, their link stops offering sessions, and nothing more is asked of them or of you. If they want it deleted, that is the next row. |
 | A participant asks for their **data to be deleted** (at any time before publication; they write to the responsible researcher). | An erasure — an administrator's act, and the one thing here that cannot be undone. | An admin: **withdraw…** on their row → *They asked for their data to be deleted* → set the day they asked → type their code → **Erase their data**. Everything their sessions produced is removed, with their name; their code, their place in the randomization, their consent form, the panel's ratings of their texts and the log entry stay. Then read the *Withdrawals* box: it names anyone who downloaded an export earlier — **ask them to delete that copy** — and says when the backups will have let go of the data. It must all be done within 30 days of their asking. |
@@ -502,7 +513,9 @@ takes about half an hour, and nothing in it needs anyone else's help.
    welcome. In the tutorial the conversation is locked until you have
    written a first draft: write a couple of sentences in the practice
    text box and press **Begin dialogue** — the AI's first reply is about
-   what you wrote. Send one message.
+   what you wrote. Send one message. Then do what the box above the text
+   asks: change or add a sentence and press **Send my changes** — the AI
+   responds to the change, and the box goes away.
 5. Start the main task. Write a first draft of two or three sentences,
    watch the word and sentence counts under the editor, and press
    **Begin dialogue** once it allows (fifty words or three sentences).

@@ -48,12 +48,20 @@ positum.** The task opens on the editor with the conversation locked;
 once a first draft exists (fifty words or three sentences) the
 participant presses *Begin dialogue* and the draft is sent as the
 opening of the conversation — the opponent extracts the initial
-position from it, the assistant reads it. Every later turn carries the
-text as it stands, so the conversation is about the introduction being
-written. In the Elenchus condition the text is the authoritative
+position from it, the assistant reads it. The text stays open for the
+whole session, and every later turn carries it as it stands, so the
+conversation is about the introduction being written. The AI reads the
+text **when something is sent, and only then**; once the text differs
+from what it last read, a *Send my changes* button appears under the
+editor, which sends the edit by itself, without a message having to be
+typed. Pressing *Finish session* with changes the AI has not read says so
+first, and lets them finish. In the Elenchus condition the text is the authoritative
 statement of the position: a claim added to the draft is a commitment,
 one removed a retraction, and the opponent may raise tensions within the
-draft and between the draft and what was said. The opponent never writes
+draft and between the draft and what was said. A line under each reply
+says what was recorded from the text (*From your text: 2 claims added, 1
+withdrawn*); the baseline keeps no position and shows none. The opponent
+never writes
 prose for the participant; the baseline assistant helps with the text as
 an assistant would, drafting included — that is the comparator. The
 design and its reasons are in
@@ -643,14 +651,18 @@ during a session cannot be recovered afterwards.** Each session records:
 - **The text**: the submitted version, *and* every distinct autosaved
   draft with its timestamp — so the text's growth can be set against the
   dialogue.
-- **Editor events**: pastes (by **length and time only — never content**)
-  and each soft time warning shown.
+- **Editor events**: pastes (by **length and time only — never content**),
+  each soft time warning shown, and each time *Finish* said that the AI
+  had not read the latest text (`unread_text_warning`, with `finished` 1
+  if the participant went on and 0 if they went back).
 - **Every exchange with the LLM**, in both conditions: the participant's
   message, exactly what the LLM was shown, its **verbatim** output, which
   parse-recovery path was used, the dialectical state before and after,
   the system prompt's name, [version label and hash](prompts.md), and
   model / latency / tokens.
-  Exchanges whose LLM call *failed* are recorded too.
+  Exchanges whose LLM call *failed* are recorded too. A turn sent with
+  *Send my changes* has `action_context.action` = `revise`, so it can be
+  told from one the participant typed.
 - **Every change to the position**: commits, denials, retractions,
   refinements, tensions proposed / accepted / contested — each with its
   time, the turn that caused it, whether it came from the opponent or a
@@ -667,6 +679,18 @@ prose-only turn recorded no claims and no tensions and showed the
 respondent none, so on that turn the Elenchus condition's treatment was
 not delivered; each one is also an item on the roster's to-do list as
 it happens (`reply_structure.py`).
+
+Its `capture.text` sets the text beside the dialogue, in both conditions:
+`turns_with_changed_text`, how many of them were the change sent alone
+(`changes_sent_alone`), and `submitted_text_read_by_model` — whether the
+AI had read the text as it was handed in. Where that is `false` (they
+finished anyway, or the clock ended the task) the last changes were never
+discussed, and in the Elenchus condition the recorded position can differ
+from the submitted text: compare the last `submit` or `timeout` row of
+`text_snapshots.json` with the one the last answered turn names
+(`draft_snapshot_id`). A `positum` snapshot whose turn failed opened
+nothing; the one that opened the dialogue is the one the first answered
+turn names.
 
 ## 6. Blinded rating
 

@@ -168,6 +168,17 @@ def test_the_runbooks_practice_run_needs_only_an_admin_account():
             f"/api/dialectics/{practice}/message", json={"message": "I'd add that they move."}
         )
     )
+    # The tutorial asks for an edit, sent by itself.
+    edited = "Clouds are water. They float. They move with the wind."
+    _ok(window.put("/api/study/session/text", json={"content": edited}))
+    assert _ok(window.get("/api/study/session/text"))["read_content"] != edited
+    sent = _ok(
+        window.post(
+            f"/api/dialectics/{practice}/message",
+            json={"message": "I've revised my text.", "context": {"action": "revise"}},
+        )
+    )
+    assert sent["text_read"] == edited
     task = _ok(window.post("/api/study/session/begin-task"))
     assert task["task_minutes"] == 5 and task["soft_warning_minutes"] == [1, 5]
     assert task["positum_done"] is False and task["positum_min"] == {"words": 50, "sentences": 3}

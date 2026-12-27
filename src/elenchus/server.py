@@ -5776,12 +5776,16 @@ def _live_study_session(actor: dict) -> dict:
 @app.get("/api/study/session/text")
 async def study_text_get(actor: dict = Depends(auth.current_actor)):
     """The participant's latest saved draft for the base they are
-    working in (empty if they haven't written anything yet)."""
+    working in (empty if they haven't written anything yet), and the
+    draft the model last read (None before the dialogue): the page
+    compares the two to say when a change has not been read."""
     session = _live_study_session(actor)
     handle = get_registry().get_handle(_study_working_base(session))
     async with handle.lock:
         latest = study_text.latest_snapshot(handle.state.base.con)
+        read = study_text.last_read(handle.state.base.con)
     return {
+        "read_content": read["content"] if read else None,
         "content": latest["content"] if latest else "",
         "word_count": latest["word_count"] if latest else 0,
         "saved_at": latest["at_utc"] if latest else None,
@@ -5816,6 +5820,9 @@ async def study_text_save(req: StudyTextRequest, actor: dict = Depends(auth.curr
     return snapshot
 
 
+# Working bases whose first draft is with the model right now.
+_opening_dialogue: set[str] = set()
+
 _POSITUM_REQUIRED = {
     "positum_required": True,
     "user_message": "Write a first draft of your introduction first — the conversation "
@@ -5829,8 +5836,11 @@ async def study_positum(actor: dict = Depends(auth.current_actor)):
     first draft is the positum (design-notes/text-as-positum.md). The
     latest saved text must meet the minimum; it is stored as a `positum`
     snapshot and sent as the opening turn — the opponent extracts the
-    initial position from it, the baseline assistant reads it. Once per
-    working base; refused after the task length like any change."""
+    initial position from it, the baseline assistant reads it. Refused
+    after the task length like any change, and once the model has answered:
+    a failed call opened nothing, so the participant presses the button
+    again. One opening at a time — a second press while the first is with
+    the model would open the dialogue twice."""
     session = _live_study_session(actor)
     if _time_is_up(session):
         raise HTTPException(409, _TASK_ENDED)
@@ -5844,7 +5854,21 @@ async def study_positum(actor: dict = Depends(auth.current_actor)):
             con = handle.state.base.con
             if study_text.positum_snapshot(con) is not None:
                 raise HTTPException(
-                    409, {"user_message": "The conversation has already begun from your draft."}
+                    409,
+                    {
+                        # The page asks for the conversation again: its
+                        # first press was answered, but not to this page.
+                        "already_begun": True,
+                        "user_message": "The conversation has already begun from your draft.",
+                    },
+                )
+            if name in _opening_dialogue:
+                raise HTTPException(
+                    409,
+                    {
+                        "user_message": "The AI is still reading your draft — please try "
+                        "again in a moment."
+                    },
                 )
             latest = study_text.latest_snapshot(con)
             content = latest["content"] if latest else ""
@@ -5862,6 +5886,7 @@ async def study_positum(actor: dict = Depends(auth.current_actor)):
             snapshot = study_text.save_snapshot(
                 con, content, trigger="positum", actor_id=actor["id"]
             )
+            _opening_dialogue.add(name)
         logger.info(
             "Positum: session=%s base=%r words=%d condition=%s",
             session["id"],
@@ -5869,17 +5894,20 @@ async def study_positum(actor: dict = Depends(auth.current_actor)):
             snapshot["word_count"],
             "baseline" if is_baseline else "elenchus",
         )
-        result = await _send_message_held(
-            handle,
-            name,
-            MessageRequest(message=content),
-            actor,
-            is_baseline,
-            draft=content,
-            previous_draft=None,
-            positum=True,
-            draft_snapshot_id=snapshot["id"],
-        )
+        try:
+            result = await _send_message_held(
+                handle,
+                name,
+                MessageRequest(message=content),
+                actor,
+                is_baseline,
+                draft=content,
+                previous_draft=None,
+                positum=True,
+                draft_snapshot_id=snapshot["id"],
+            )
+        finally:
+            _opening_dialogue.discard(name)
     return {**result, "session": _study_session_payload(session)}
 
 
@@ -5933,6 +5961,7 @@ async def study_finish(req: StudyTextRequest, actor: dict = Depends(auth.current
             snapshot = study_text.save_snapshot(
                 handle.state.base.con, content, trigger="submit", actor_id=actor["id"]
             )
+            read = study_text.last_read(handle.state.base.con)
     except ValueError as e:
         raise HTTPException(413, {"user_message": str(e)}) from None
 
@@ -5954,13 +5983,17 @@ async def study_finish(req: StudyTextRequest, actor: dict = Depends(auth.current
     if updated is None:
         raise HTTPException(409, "Session state changed concurrently — reload and retry")
     logger.info(
-        "Study text submitted: session=%d condition=%s topic=%r words=%d elapsed_s=%s text_id=%s",
+        "Study text submitted: session=%d condition=%s topic=%r words=%d elapsed_s=%s text_id=%s "
+        "read_by_model=%s",
         session["id"],
         session["condition"],
         token.get("topic_title", ""),
         snapshot["word_count"],
         elapsed,
         text_id,
+        # False: the last changes were never discussed (the page said so
+        # before they finished) and the recorded position may differ.
+        read is not None and study_text.same_text(read["content"], content),
     )
     return _study_session_payload(updated)
 
@@ -6281,8 +6314,21 @@ def get_dialectic(name: str, actor: dict = Depends(auth.current_actor)):
     """Get the current state of a dialectic, including conversation history."""
     state = _authorize_and_get_state(name, actor)
     result = state.to_dict()
-    result["conversation"] = state.get_conversation()
+    result["conversation"] = _conversation_with_readings(state)
     return result
+
+
+def _conversation_with_readings(state) -> list[dict]:
+    """The conversation as the page shows it — and, in a study session,
+    under each reply what was read off the participant's text on that
+    turn, so a reload shows what the turn itself showed."""
+    conversation = state.get_conversation(with_ids=True)
+    found = {r.pop("conversation_id"): r for r in study_text.readings(state.base.con)}
+    for message in conversation:
+        reading = found.get(message.pop("id"))
+        if reading:
+            message["from_text"] = reading
+    return conversation
 
 
 @app.post("/api/dialectics/{name}/message")
@@ -6327,8 +6373,10 @@ async def send_message(
 def _draft_for_turn(handle, name: str, actor: dict) -> dict:
     """What a study participant's turn carries of their written text
     (design-notes/text-as-positum.md): the draft as last saved and the
-    draft the model saw at its previous turn. An ordinary dialectic
-    carries nothing. Refuses a study turn before the positum."""
+    draft the model last read — at its last *answered* turn, so that an
+    edit sent with a call that failed is still a change at the next one.
+    An ordinary dialectic carries nothing. Refuses a study turn before
+    the dialogue has begun."""
     con = get_registry().platform_con()
     session = _study_session_for_base(con, name)
     if session is None:
@@ -6337,11 +6385,7 @@ def _draft_for_turn(handle, name: str, actor: dict) -> dict:
     if study_text.positum_snapshot(bcon) is None:
         raise HTTPException(409, _POSITUM_REQUIRED)
     latest = study_text.latest_snapshot(bcon)
-    previous_id = bcon.execute(
-        "SELECT draft_snapshot_id FROM turn_log WHERE draft_snapshot_id IS NOT NULL "
-        "ORDER BY id DESC LIMIT 1"
-    ).fetchone()
-    previous = study_text.find_snapshot(bcon, previous_id[0]) if previous_id else None
+    previous = study_text.last_read(bcon)
     return {
         "draft": latest["content"] if latest else "",
         "previous_draft": previous["content"] if previous else None,
@@ -6382,6 +6426,21 @@ def _note_reply_structure(handle, name: str, turn: dict | None) -> None:
         logger.exception("Could not note the prose-only turn %s of %r", turn.get("id"), name)
 
 
+def _reading_of_turn(handle, name: str, turn: dict | None) -> dict | None:
+    """What this turn read off the participant's text (study_text.readings),
+    or None. Never raises: the turn has been applied, and the person must
+    get their reply."""
+    if not turn:
+        return None
+    try:
+        for reading in study_text.readings(handle.state.base.con):
+            if reading["turn_id"] == turn.get("id"):
+                return reading
+    except Exception:
+        logger.exception("Could not read what turn %s of %r took from the text", turn, name)
+    return None
+
+
 async def _send_message_held(
     handle,
     name: str,
@@ -6408,6 +6467,7 @@ async def _send_message_held(
                 lock=handle.lock,
                 actor_id=actor["id"],
                 base_id=name,
+                action_context=req.context,
                 **draft_kwargs,
             )
         else:
@@ -6421,13 +6481,20 @@ async def _send_message_held(
                 **draft_kwargs,
             )
             _note_reply_structure(handle, name, result.get("_turn"))
-        return {
+        reply = {
             "response": result.get("response", ""),
             "speech_acts": result.get("speech_acts", []),
             "new_tensions": result.get("new_tensions", []),
             "state": handle.state.to_dict(),
             "condition": "baseline" if is_baseline else "elenchus",
         }
+        if draft is not None:
+            # A study turn: the draft the model has now read (the page
+            # compares it with the editor) and, for the opponent, the
+            # changes to the position it recorded from it.
+            reply["text_read"] = draft
+            reply["from_text"] = _reading_of_turn(handle, name, result.get("_turn"))
+        return reply
     except LLMCallError as e:
         # The LLMClient already classified the failure, recorded
         # usage, and dispatched an alert. Surface the category to the

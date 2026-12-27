@@ -15,13 +15,13 @@ import json
 import pytest
 from fastapi.testclient import TestClient
 
-from elenchus import auth, study_text
+from elenchus import auth, integrity, study_text
 from elenchus import server as srv
 from elenchus.db import get_registry
 from elenchus.db import platform as pdb
 from elenchus.llm_client import ChatCategory, ChatResult
 from elenchus.server import app
-from elenchus.turn_log import list_state_events, list_turns
+from elenchus.turn_log import list_state_events, list_turns, record_turn
 
 POSITUM = (
     "Tides are the periodic rise and fall of sea level. They are driven mainly by the "
@@ -41,14 +41,28 @@ class RecordingClient:
     def __init__(self):
         self.requests: list[tuple[list[dict], str]] = []
         self.next_acts: list[dict] = []
+        self.fail_next = 0
+        self.prose_next = False
 
     def _respond(self, messages, system) -> ChatResult:
         self.requests.append((messages, system or ""))
+        if self.fail_next:
+            self.fail_next -= 1
+            return ChatResult(
+                category=ChatCategory.RATE_LIMIT,
+                text="",
+                attempts=4,
+                latency_ms=1,
+                error_message="busy",
+                model=self.model,
+            )
         if "prover-skeptic" in (system or ""):
             acts, self.next_acts = self.next_acts, []
             text = json.dumps(
                 {"speech_acts": acts, "new_tensions": [], "response": "Noted. Go on."}
             )
+            if self.prose_next:
+                self.prose_next, text = False, "Noted. Go on."
         else:
             text = "Here is a suggestion for your second paragraph."
         return ChatResult(
@@ -288,6 +302,232 @@ class TestThePositum:
         assert r.status_code == 409 and r.json()["detail"]["task_ended"] is True
 
 
+def _say(p: TestClient, base: str, message: str = "Go on.", **extra) -> dict:
+    r = p.post(f"/api/dialectics/{base}/message", json={"message": message, **extra})
+    assert r.status_code == 200, r.text
+    return r.json()
+
+
+def _begun(condition: str = "elenchus") -> tuple[TestClient, str]:
+    p, _ = _participant(condition)
+    base = _in_task(p)
+    _save(p, POSITUM)
+    assert p.post("/api/study/session/positum").status_code == 200
+    return p, base
+
+
+def _bcon(base: str):
+    return get_registry().get_handle(base).state.base.con
+
+
+class TestAFailedOpening:
+    """The model call behind *Begin dialogue* can fail (a busy provider).
+    Until 0.32.0 the dialogue then counted as begun: a second press was
+    refused, and the message box stayed locked until a reload."""
+
+    def test_the_button_works_again(self, llm):
+        p, _ = _participant("elenchus")
+        base = _in_task(p)
+        _save(p, POSITUM)
+        llm.fail_next = 1
+        r = p.post("/api/study/session/positum")
+        assert r.status_code >= 429 and r.json()["detail"]["user_message"]
+        assert p.get("/api/study/session").json()["positum_done"] is False
+        assert p.get("/api/study/session/text").json()["read_content"] is None
+        # Not begun, so there is nothing to send a message to either.
+        assert p.post(f"/api/dialectics/{base}/message", json={"message": "hi"}).status_code == 409
+        # They may well write on before pressing again: that draft opens it.
+        better = POSITUM + " Tidal bores occur in some estuaries."
+        _save(p, better)
+        r = p.post("/api/study/session/positum")
+        assert r.status_code == 200, r.text
+        assert r.json()["session"]["positum_done"] is True and r.json()["text_read"] == better
+        assert "RESPONDENT'S FIRST DRAFT" in llm.last_user_content()
+        assert study_text.positum_snapshot(_bcon(base))["content"] == better
+        assert [t["outcome"] for t in list_turns(_bcon(base))] == ["llm_error", "ok"]
+        # And once only, said in a way the page can act on.
+        r = p.post("/api/study/session/positum")
+        assert r.status_code == 409 and r.json()["detail"]["already_begun"] is True
+
+    def test_a_second_press_while_the_first_is_with_the_model(self, llm):
+        p, _ = _participant("elenchus")
+        base = _in_task(p)
+        _save(p, POSITUM)
+        srv._opening_dialogue.add(base)
+        try:
+            r = p.post("/api/study/session/positum")
+        finally:
+            srv._opening_dialogue.discard(base)
+        assert r.status_code == 409 and "still reading" in r.json()["detail"]["user_message"]
+        assert "already_begun" not in r.json()["detail"] and llm.requests == []
+        # The mark is taken off whether the call succeeds or fails.
+        llm.fail_next = 1
+        p.post("/api/study/session/positum")
+        assert srv._opening_dialogue == set()
+        assert p.post("/api/study/session/positum").status_code == 200
+        assert srv._opening_dialogue == set()
+
+    def test_a_dialogue_an_earlier_release_let_begin_stays_begun(self, llm):
+        """There the failed opening was followed by a message, on a draft
+        edited since: the dialogue has begun, and is not asked for again."""
+        p, _ = _participant("elenchus")
+        base = _in_task(p)
+        _save(p, POSITUM)
+        llm.fail_next = 1
+        p.post("/api/study/session/positum")
+        later = study_text.save_snapshot(_bcon(base), POSITUM + " More.", trigger="autosave")
+        record_turn(_bcon(base), mode="elenchus", user_message="hi", draft_snapshot_id=later["id"])
+        assert p.get("/api/study/session").json()["positum_done"] is True
+
+
+class TestWhatTheModelHasRead:
+    def test_the_page_is_told_which_draft_was_read(self, llm):
+        p, base = _begun()
+        assert p.get("/api/study/session/text").json()["read_content"] == POSITUM
+        revised = POSITUM + " Tidal bores occur in some estuaries."
+        _save(p, revised)
+        got = p.get("/api/study/session/text").json()
+        assert (got["content"], got["read_content"]) == (revised, POSITUM)
+        assert _say(p, base)["text_read"] == revised
+        assert p.get("/api/study/session/text").json()["read_content"] == revised
+
+    def test_an_edit_sent_with_a_failed_call_is_still_a_change(self, llm):
+        p, base = _begun()
+        _save(p, POSITUM + " Tidal bores occur in some estuaries.")
+        llm.fail_next = 1
+        r = p.post(f"/api/dialectics/{base}/message", json={"message": "See the new line."})
+        assert r.status_code >= 429
+        assert p.get("/api/study/session/text").json()["read_content"] == POSITUM
+        _say(p, base, "See the new line.")
+        content = llm.last_user_content()
+        assert "PREVIOUS DRAFT (as of your last turn)" in content
+        assert "unchanged since your last turn" not in content
+
+
+class TestSendingTheChangeByItself:
+    """*Send my changes*: a turn with the text as it stands and nothing
+    typed, told apart in the log by its context."""
+
+    @pytest.mark.parametrize("condition", ["elenchus", "baseline"])
+    def test_in_both_conditions(self, llm, condition):
+        p, base = _begun(condition)
+        _save(p, POSITUM + " Tidal bores occur in some estuaries.")
+        _say(p, base, "I've revised my text.", context={"action": "revise"})
+        content = llm.last_user_content()
+        assert "Tidal bores" in content and "I've revised my text." in content
+        # Recorded, never sent: no note about a button in either.
+        assert "[NOTE:" not in content and "revise" not in content.replace("revised", "")
+        opening, turn = list_turns(_bcon(base))
+        assert opening["action_context"] is None
+        assert turn["action_context"] == {"action": "revise"}
+        assert turn["user_message"] == "I've revised my text."
+
+
+class TestWhatWasReadOffTheText:
+    def test_counts_what_was_recorded(self, llm):
+        p, _ = _participant("elenchus")
+        base = _in_task(p)
+        _save(p, POSITUM)
+        llm.next_acts = [
+            {"type": "COMMIT", "proposition": c, "source": "text"} for c in ("A", "B", "C")
+        ] + [{"type": "DENY", "proposition": "N", "source": "text"}]
+        first = p.post("/api/study/session/positum").json()["from_text"]
+        assert first["first"] is True
+        assert (first["added"], first["denied"], first["reworded"], first["withdrawn"]) == (
+            3,
+            1,
+            0,
+            0,
+        )
+        # One of each, and what is not the text's or changes nothing.
+        _save(p, POSITUM + " And more.")
+        llm.next_acts = [
+            {"type": "COMMIT", "proposition": "D", "source": "text"},
+            {"type": "COMMIT", "proposition": "A", "source": "text"},  # held already
+            {"type": "COMMIT", "proposition": "E"},  # said, not written
+            {"type": "RETRACT", "proposition": "B", "source": "text"},
+            {"type": "RETRACT", "proposition": "never held", "source": "text"},
+            {"type": "REFINE", "old_proposition": "C", "proposition": "C2", "source": "text"},
+        ]
+        got = _say(p, base)["from_text"]
+        assert got["first"] is False
+        assert (got["added"], got["denied"], got["reworded"], got["withdrawn"]) == (1, 0, 1, 1)
+        # A reload shows under each reply what the turn itself showed.
+        conversation = p.get(f"/api/dialectics/{base}").json()["conversation"]
+        assert [set(m) for m in conversation] == [
+            {"role", "content"},
+            {"role", "content", "from_text"},
+        ] * 2
+        again = conversation[3]["from_text"]
+        assert {k: again[k] for k in ("added", "reworded", "withdrawn")} == {
+            "added": 1,
+            "reworded": 1,
+            "withdrawn": 1,
+        }
+
+    def test_a_change_of_style_says_that_nothing_changed(self, llm):
+        p, base = _begun()
+        _save(p, POSITUM.replace("They are", "These are"))
+        got = _say(p, base)["from_text"]
+        assert not any(got[k] for k in ("added", "denied", "reworded", "withdrawn"))
+
+    def test_silent_when_there_is_nothing_to_say(self, llm):
+        p, base = _begun()
+        assert _say(p, base)["from_text"] is None  # the text did not change
+        _save(p, POSITUM + "  \n")
+        assert _say(p, base)["from_text"] is None  # nor by a trailing space
+        _save(p, POSITUM + " More.")
+        llm.prose_next = True  # nothing was recorded from this reply at all
+        assert _say(p, base)["from_text"] is None
+
+    def test_never_in_the_baseline(self, llm):
+        p, base = _begun("baseline")
+        _save(p, POSITUM + " More.")
+        assert _say(p, base)["from_text"] is None
+        assert all(
+            "from_text" not in m for m in p.get(f"/api/dialectics/{base}").json()["conversation"]
+        )
+
+
+class TestFinishingWithUnreadChanges:
+    def _finish(self, p, base, text, caplog):
+        with caplog.at_level("INFO", logger="elenchus.server"):
+            r = p.post("/api/study/session/finish", json={"content": text})
+        assert r.status_code == 200, r.text
+        (line,) = [m for m in caplog.messages if m.startswith("Study text submitted")]
+        return line, study_text.summary(_bcon(base))
+
+    def test_is_allowed_and_on_the_record(self, llm, caplog):
+        p, base = _begun()
+        _save(p, POSITUM + " One.")
+        _say(p, base, "I've revised my text.", context={"action": "revise"})
+        assert study_text.summary(_bcon(base))["submitted_text_read_by_model"] is None
+        final = POSITUM + " One. Two."
+        _save(p, final)
+        r = p.post(
+            "/api/study/session/text/events",
+            json={"events": [{"type": "unread_text_warning", "finished": 1}]},
+        )
+        assert r.json() == {"stored": 1}
+        (event,) = study_text.list_editor_events(_bcon(base))
+        assert event["payload"] == {"finished": 1}
+        line, summary = self._finish(p, base, final, caplog)
+        assert "read_by_model=False" in line
+        assert summary == {
+            "turns_with_changed_text": 1,
+            "changes_sent_alone": 1,
+            "submitted_text_read_by_model": False,
+        }
+        metrics = integrity._content_metrics(get_registry(), base)
+        assert metrics["capture"]["text"] == summary
+
+    def test_read_as_submitted(self, llm, caplog):
+        p, base = _begun()
+        line, summary = self._finish(p, base, POSITUM + "\n", caplog)
+        assert "read_by_model=True" in line
+        assert summary["submitted_text_read_by_model"] is True
+
+
 class TestTheOrdinaryInterface:
     def test_carries_no_draft(self, llm):
         uid = pdb.create_actor(
@@ -302,3 +542,5 @@ class TestTheOrdinaryInterface:
         assert "DRAFT" not in content and 'RESPONDENT SAYS: "Tides follow the Moon."' in content
         (turn,) = list_turns(get_registry().get_handle("mine").state.base.con)
         assert turn["draft_snapshot_id"] is None
+        assert "from_text" not in r.json() and "text_read" not in r.json()
+        assert "text" not in integrity._content_metrics(get_registry(), "mine")["capture"]

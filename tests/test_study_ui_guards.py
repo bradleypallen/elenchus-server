@@ -332,3 +332,60 @@ def test_the_protocol_log_and_the_move_log_are_in_the_page():
     assert "key.replace('.record', '.moves')" in review and "u.ref === ref" in review
     release = src[src.index("function OpenReleasePanel(") : src.index("function ConsentDetail(")]
     assert "before de-identification" in release and "not yet what is deposited" in release
+
+
+def _writing_pane(src: str) -> str:
+    return src[src.index("function WritingPane(") : src.index("function NotLoaded(")]
+
+
+def test_the_editor_reads_as_editable_all_session():
+    """The text can be edited throughout, and the page has to say so: until
+    0.32.0 the one line about it went away with the first draft, over an
+    editor the colour of the page behind it, and testers took it for
+    closed."""
+    src = _source()
+    pane = _writing_pane(src)
+    assert "Edit your text at any time. The AI reads it as it stands each time you send." in src
+    at = pane.index("{STUDY_EDIT_ANY_TIME}")
+    assert "{!positumPending && (" in pane[at - 260 : at]
+    # The editor looks like the message box: the surface, on the page.
+    editor = pane[pane.index("data-study-editor") : pane.index("SEND MY CHANGES")]
+    assert "background: 'var(--surface)', border: '1px solid var(--border)'" in editor
+    assert "minHeight: 0, background: 'var(--bg)'," in pane
+    # The task folds away once the dialogue has begun, and can be opened.
+    assert "setBriefOpen(positumPending)" in pane and "'SHOW TASK'" in pane
+
+
+def test_an_edit_can_be_sent_by_itself_in_both_conditions():
+    """The writing pane is the same in both conditions (see its header), so
+    nothing in it may depend on the condition — this button included."""
+    src = _source()
+    pane = _writing_pane(src)
+    assert "SEND MY CHANGES" in pane and "{unread && (" in pane
+    assert "condition" not in pane and "isBaseline" not in pane
+    assert "sendMessage(STUDY_REVISED_MESSAGE, { action: 'revise' });" in src
+    assert """const STUDY_REVISED_MESSAGE = "I've revised my text.";""" in src
+    # Every turn saves the text first and learns which draft was read.
+    assert src.count("dxPath('/message')") == 1
+    assert src.count("await postTurn(") == 4
+    # The tutorial asks for one.
+    assert "<b>Now try an edit.</b>" in pane and "const practiseEdit = isTutorial" in pane
+
+
+def test_what_was_read_from_the_text_is_never_shown_in_the_baseline():
+    """The baseline keeps no position: no claims, so no line about them."""
+    src = _source()
+    assert "{isOpp && !baseline && msg.fromText && (" in src
+    assert src.count("describeReading(") == 2
+
+
+def test_finish_says_when_the_model_has_not_read_the_text():
+    src = _source()
+    at = src.index("const studyFinish = async")
+    finish = src[at : src.index("const studyAdvance", at)]
+    assert "The AI has not read your latest changes." in finish
+    assert "The AI has not read your text yet." in finish
+    assert "type: 'unread_text_warning', finished: finished ? 1 : 0" in finish
+    # Asked before anything is submitted, and noted before the record closes.
+    assert finish.index("confirm(prompt)") < finish.index("if (noted) await noted;")
+    assert finish.index("if (noted) await noted;") < finish.index("/api/study/session/finish")

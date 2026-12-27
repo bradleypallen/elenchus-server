@@ -260,6 +260,24 @@ class StudyHarness:
                     note="accept follow-up",
                 )
 
+        # An edit sent by itself, as the page's *Send my changes* does.
+        participant.put(
+            "/api/study/session/text",
+            json={
+                "content": self.driver.participant_positum(persona, cond, tutorial=False)
+                + " This is a sentence added while talking.",
+                "trigger": "autosave",
+            },
+            action="autosave_text",
+            note="an edit mid-dialogue",
+        )
+        participant.post(
+            f"/api/dialectics/{task_base}/message",
+            json={"message": "I've revised my text.", "context": {"action": "revise"}},
+            action="task_turn",
+            note="changes sent alone",
+        )
+
         # 6c. One more task turn.
         participant.post(
             f"/api/dialectics/{task_base}/message",

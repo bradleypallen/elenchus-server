@@ -177,8 +177,9 @@ against what you did:
   with `source` (`opponent` or `ui`) — did the button you pressed
   produce an event?
 - `text_snapshots.json` — the drafts, ending with the one marked
-  `submit`; `editor_events.json` — your pastes (length only) and the
-  reminders you saw.
+  `submit`; `editor_events.json` — your pastes (length only), the
+  reminders you saw, and each time *Finish* told you the AI had not read
+  your latest text.
 - `integrity.json` — under `capture`, **`uncaptured_assistant_turns`
   must be 0**. Any other number means an exchange whose raw output
   can't be recovered, which is a finding in itself. In the Elenchus
@@ -223,6 +224,10 @@ copy**.
 | Write one line and press **Begin dialogue** | Refused with the minimum in plain words (fifty words or three sentences; twenty or two in the tutorial) |
 | Write enough, press **Begin dialogue**, then reload | The first reply is about your draft; after the reload the folded *Your first draft* is the first thing in the conversation and the box is open |
 | Edit the text, then send a message | What the AI says fits the edited text, not the earlier one (it is shown the draft as last saved, and a message saves first) |
+| Edit the text mid-conversation, with half a message typed in the message box, and press **Send my changes** | The button appeared with the edit; the AI responds to the edit; your half message is still in its box; the button is gone until you edit again |
+| In the Elenchus session, add a sentence and delete another, then send; then only fix a comma and send | A line under each reply says what was recorded from the text — a claim added and one withdrawn, then *no claims changed*. **Reload**: the lines are still there. In the baseline session there is no such line |
+| Edit the text and press **Finish** without sending | The confirmation says the AI has not read your latest changes and how to send them first; *Cancel* leaves everything as it was |
+| Press **Begin dialogue** with the connection off, then turn it back on and press it again | An error you can read the first time; the second press works, or shows the conversation if the first had got through after all. Never a locked page |
 | **Dialectics** → search for a word that only appears *inside* someone's dialogue | Nothing: the search covers names and owners, never what was written |
 | **Dialectics** → **View** on another account's dialectic, and submit with no reason, then a three-letter one | Refused both times; nothing is shown and nothing appears in the access log |
 | Give a real reason and view it; look for any way to type, accept, contest, retract or delete | There is none: the view is read-only |
