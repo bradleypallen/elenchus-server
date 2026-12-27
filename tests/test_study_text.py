@@ -165,6 +165,7 @@ class TestDrafts:
             "content": "",
             "word_count": 0,
             "saved_at": None,
+            "read_content": None,  # the model has read nothing yet
         }
 
     def test_autosave_appends_history_and_get_returns_latest(self):

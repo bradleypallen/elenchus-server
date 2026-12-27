@@ -417,12 +417,15 @@ class DialecticalState:
 
     # ── Conversation history (for multi-turn oracle) ──
 
-    def get_conversation(self) -> list:
-        """Get conversation history as API message format."""
+    def get_conversation(self, *, with_ids: bool = False) -> list:
+        """Get conversation history as API message format (with each
+        row's id, which the turn log refers to, if asked)."""
         rows = self.base.con.execute(
-            "SELECT role, content FROM conversation ORDER BY id"
+            "SELECT role, content, id FROM conversation ORDER BY id"
         ).fetchall()
-        return [{"role": r[0], "content": r[1]} for r in rows]
+        return [
+            {"role": r[0], "content": r[1], **({"id": r[2]} if with_ids else {})} for r in rows
+        ]
 
     def add_conversation(self, role: str, content: str) -> int:
         """Store a conversation turn. Only the natural language, not the

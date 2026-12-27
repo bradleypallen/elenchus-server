@@ -236,3 +236,26 @@ the participant experienced the dialogue and the writing as one task.
   the dialectic.
 - **Tell the opponent about the writing task** and nothing more.
   Removes the asymmetry; leaves the gap.
+
+## 8. Addendum, 2026-12-27: the edit as a move
+
+A tester found that the text did not look editable except at the start
+and the end of a session, and that it was unclear whether changing it
+changed the position. In two scripted sessions with the study's model the
+second worked as §3 intends: claims added (4 of 4), deleted (2 of 2) and
+reworded (2 of 2) in the text were recorded as such, and changes of style
+(2 of 2) were left alone. What was missing was on the page, and is built
+in 0.32.0 with the principal investigator's decisions of that day:
+
+- **An edit counts as a turn.** *Send my changes* sends the text as it
+  stands with "I've revised my text." and nothing typed, in both
+  conditions.
+- **At the end, a warning and no more.** *Finish* says when the AI has not
+  read the latest changes. There is no final pass of the model over the
+  submitted text: it would record claims the participant never discussed.
+  Whether the submitted text had been read is measured instead
+  (`capture.text` in the integrity report).
+- **Not built, on purpose:** turns sent by themselves while the
+  participant writes. They would interrupt, and react to half a sentence.
+
+The prompts are unchanged.

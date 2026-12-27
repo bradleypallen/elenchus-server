@@ -20,7 +20,7 @@ from unittest.mock import AsyncMock, patch
 import pytest
 from fastapi.testclient import TestClient
 
-from elenchus import auth, study_text
+from elenchus import auth, study_text, turn_log
 from elenchus.db import get_registry
 from elenchus.db import platform as pdb
 from elenchus.dialectical_state import DialecticalState
@@ -311,8 +311,16 @@ class TestMessageRouteDispatch:
         state = DialecticalState.create(path, "participant-base")
         # A study turn is refused until the first draft has opened the
         # dialogue (design-notes/text-as-positum.md); this is the dispatch
-        # test, so the positum is written directly.
-        study_text.save_snapshot(state.base.con, "A first draft of the text.", trigger="positum")
+        # test, so the positum and its answered turn are written directly.
+        opened = study_text.save_snapshot(
+            state.base.con, "A first draft of the text.", trigger="positum"
+        )
+        turn_log.record_turn(
+            state.base.con,
+            mode=condition,
+            user_message="A first draft of the text.",
+            draft_snapshot_id=opened["id"],
+        )
         state.base.con.close()
         return c, "participant-base"
 

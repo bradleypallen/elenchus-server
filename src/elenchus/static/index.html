@@ -95,6 +95,9 @@
   ::-webkit-scrollbar { width: 5px; }
   ::-webkit-scrollbar-track { background: transparent; }
   ::-webkit-scrollbar-thumb { background: var(--border); border-radius: 3px; }
+  /* The participant's editor: it must look like what it is, a box to type in. */
+  textarea[data-study-editor]:focus { border-color: var(--accent) !important; }
+  textarea[data-study-editor]:disabled { opacity: 0.55; }
   /* Markdown inside opponent messages */
   .msg-md p { margin: 0 0 0.5em; }
   .msg-md p:last-child { margin-bottom: 0; }
@@ -1911,6 +1914,10 @@ function App() {
   // The participant's text (the writing pane's content). Held here
   // because FINISH SESSION, in the header, is what submits it.
   const [studyText, setStudyText] = useState('');
+  // The draft the AI last read (null before the dialogue). It reads the
+  // text when something is sent, and only then; the difference between
+  // this and `studyText` is what it has not seen.
+  const [textRead, setTextRead] = useState(null);
   // The writing pane registers its save-now here, so a turn never goes
   // to the model with an unsaved draft (the model is shown the text as
   // last saved — design-notes/text-as-positum.md).
@@ -1920,6 +1927,8 @@ function App() {
   const positumPending = isParticipant
     && (studySession?.state === 'tutorial' || studySession?.state === 'active')
     && studySession?.positum_done === false;
+  const textUnread = isParticipant && !positumPending && textRead != null
+    && !sameText(studyText, textRead);
   const isBaseline = studySession?.condition === 'baseline';
   const [displayPrefs, setDisplayPrefs] = useState(loadDisplayPrefs);
   // The sign-in page and the study screens change the preferences
@@ -2174,12 +2183,28 @@ function App() {
       setError('Your text is empty — please write your introduction before finishing.');
       return;
     }
-    const prompt = words < 60
-      ? `Your text is only ${words} words — the target is two or three paragraphs. Finish anyway? You will not be able to return to the task.`
-      : 'Finish the session and submit your text? You will not be able to return to the task.';
-    if (!confirm(prompt)) return;
+    // Finishing with changes the AI has not read is allowed — the text is
+    // the participant's — but they are told, and how to talk about them first.
+    const unread = positumPending || textUnread;
+    const prompt = (positumPending
+        ? 'The AI has not read your text yet. To talk about it first, press Cancel and then “Begin dialogue”.\n\n'
+        : textUnread
+          ? 'The AI has not read your latest changes. To talk about them first, press Cancel and then “Send my changes”.\n\n'
+          : '')
+      + (words < 60
+        ? `Your text is only ${words} words — the target is two or three paragraphs. Finish anyway? You will not be able to return to the task.`
+        : 'Finish the session and submit your text? You will not be able to return to the task.');
+    const finished = confirm(prompt);
+    // Recorded before the text goes in: afterwards the record is closed.
+    const noted = unread
+      ? api('/api/study/session/text/events', {
+          method: 'POST', body: JSON.stringify({ events: [{ type: 'unread_text_warning', finished: finished ? 1 : 0 }] }),
+        }).catch(() => {})
+      : null;
+    if (!finished) return;
     setStudyBusy(true); setError(null);
     try {
+      if (noted) await noted;
       const s = await api('/api/study/session/finish', {
         method: 'POST', body: JSON.stringify({ content: studyText }),
       });
@@ -2295,7 +2320,8 @@ function App() {
         // (the positum); it is shown folded, not as a chat bubble.
         const positum = isParticipant && m.role === 'user' && firstUser;
         if (m.role === 'user') firstUser = false;
-        return { role: roleMap[m.role] || m.role, content, ...(positum ? { positum: true } : {}) };
+        return { role: roleMap[m.role] || m.role, content, ...(positum ? { positum: true } : {}),
+                 ...(m.from_text ? { fromText: m.from_text } : {}) };
       });
       setMessages([
         { role: 'system', content: `Resumed dialectic: ${s.name}` },
@@ -2315,17 +2341,29 @@ function App() {
     } catch (e) { setError(e.message); }
   };
 
-  const sendMessage = async (msg) => {
+  // Every turn goes through here. A participant's text is saved first, so
+  // the draft the AI reads is the one on screen, and the answer says which
+  // draft that was.
+  const postTurn = async (body) => {
+    const saved = isParticipant && flushDraft.current ? await flushDraft.current() : true;
+    if (!saved && body.context?.action === 'revise') {
+      throw new Error('Your changes could not be saved just now, so they were not sent. Please try again in a moment.');
+    }
+    const res = await api(dxPath('/message'), { method: 'POST', body: JSON.stringify(body) });
+    if (res.text_read != null) setTextRead(res.text_read);
+    return res;
+  };
+
+  // `context` marks a turn a button sent rather than typed words: then
+  // whatever is in the message box is not part of it, and stays there.
+  const sendMessage = async (msg, context = null) => {
     if (!msg?.trim() || loading) return;
-    setInput('');
+    if (!context) setInput('');
     setMessages(prev => [...prev, { role: 'respondent', content: msg }]);
     setLoading(true);
     setError(null);
     try {
-      if (isParticipant && flushDraft.current) await flushDraft.current();
-      const res = await api(dxPath('/message'), {
-        method: 'POST', body: JSON.stringify({ message: msg })
-      });
+      const res = await postTurn(context ? { message: msg, context } : { message: msg });
       setState(res.state);
       // Always surface the opponent's turn. Normally that's its `response`
       // prose; if the model returned only tensions/speech-acts with no
@@ -2338,7 +2376,7 @@ function App() {
             : (res.speech_acts?.length ? '(Updated the position.)' : ''));
       if (opp) {
         setMessages(prev => [...prev, {
-          role: 'opponent', content: opp,
+          role: 'opponent', content: opp, fromText: res.from_text,
           acts: res.speech_acts, tensions: res.new_tensions
         }]);
       }
@@ -2347,13 +2385,21 @@ function App() {
         // The clock was stopped as this was sent: nothing went to the
         // model. Put the message back in the box for when it resumes.
         setMessages(prev => (prev.length && prev[prev.length - 1].role === 'respondent' ? prev.slice(0, -1) : prev));
-        setInput(msg);
+        if (!context) setInput(msg);
       } else {
         setError(e.message);
         setMessages(prev => [...prev, { role: 'error', content: e.message }]);
       }
     }
     setLoading(false);
+  };
+
+  // An edit to the text is a move of its own: this sends the text as it
+  // stands without the participant having to say something as well. The
+  // context is recorded with the turn, so it can be told from typed words.
+  const studySendChanges = () => {
+    if (loading || studyPaused || !textUnread) return;
+    sendMessage(STUDY_REVISED_MESSAGE, { action: 'revise' });
   };
 
   const submitPositum = async () => {
@@ -2370,22 +2416,33 @@ function App() {
     if (loading) return;
     setLoading(true); setError(null);
     try {
-      if (flushDraft.current) await flushDraft.current();
+      if (flushDraft.current && !(await flushDraft.current())) {
+        throw new Error('Your draft could not be saved just now. Please try again in a moment.');
+      }
       const res = await api('/api/study/session/positum', { method: 'POST' });
       setState(res.state);
       setStudySession(res.session);
+      setTextRead(res.text_read);
       const opening = res.response
         || (res.new_tensions?.length ? '(Proposed a new tension — see the Tensions pane.)'
             : (res.speech_acts?.length ? '(Read your draft and updated the position.)' : ''));
       setMessages(prev => [
         ...prev,
         { role: 'respondent', content: studyText, positum: true },
-        ...(opening ? [{ role: 'opponent', content: opening, acts: res.speech_acts, tensions: res.new_tensions }] : []),
+        ...(opening ? [{ role: 'opponent', content: opening, fromText: res.from_text, acts: res.speech_acts, tensions: res.new_tensions }] : []),
       ]);
     } catch (e) {
-      if (!e.taskPaused) {
-        setError(e.message);
-        setMessages(prev => [...prev, { role: 'error', content: e.message }]);
+      if (e.detail?.already_begun) {
+        // An earlier press was answered after this page had given up on
+        // it (or in another tab): show the conversation it opened.
+        await refreshStudySession();
+        const r = await api('/api/study/session/text').catch(() => null);
+        if (r) setTextRead(r.read_content);
+      } else if (!e.taskPaused) {
+        // A failed call opened nothing: the button is still there.
+        const said = e.category ? `${e.message} Your draft is saved — press Begin dialogue to try again.` : e.message;
+        setError(said);
+        setMessages(prev => [...prev, { role: 'error', content: said }]);
       }
     }
     setLoading(false);
@@ -2404,13 +2461,13 @@ function App() {
       setLoading(true);
       setError(null);
       try {
-        const oppRes = await api(dxPath('/message'), {
-          method: 'POST', body: JSON.stringify({ message: followUp, context: { action: 'accept', tension_id: t.id, gamma: t.gamma, delta: t.delta } })
+        const oppRes = await postTurn({
+          message: followUp, context: { action: 'accept', tension_id: t.id, gamma: t.gamma, delta: t.delta }
         });
         setState(oppRes.state);
         if (oppRes.response) {
           setMessages(prev => [...prev, {
-            role: 'opponent', content: oppRes.response,
+            role: 'opponent', content: oppRes.response, fromText: oppRes.from_text,
             acts: oppRes.speech_acts, tensions: oppRes.new_tensions
           }]);
         }
@@ -2435,13 +2492,13 @@ function App() {
       setLoading(true);
       setError(null);
       try {
-        const oppRes = await api(dxPath('/message'), {
-          method: 'POST', body: JSON.stringify({ message: followUp, context: { action: 'contest', tension_id: t.id, gamma: t.gamma, delta: t.delta } })
+        const oppRes = await postTurn({
+          message: followUp, context: { action: 'contest', tension_id: t.id, gamma: t.gamma, delta: t.delta }
         });
         setState(oppRes.state);
         if (oppRes.response) {
           setMessages(prev => [...prev, {
-            role: 'opponent', content: oppRes.response,
+            role: 'opponent', content: oppRes.response, fromText: oppRes.from_text,
             acts: oppRes.speech_acts, tensions: oppRes.new_tensions
           }]);
         }
@@ -2466,13 +2523,13 @@ function App() {
       setLoading(true);
       setError(null);
       try {
-        const oppRes = await api(dxPath('/message'), {
-          method: 'POST', body: JSON.stringify({ message: followUp, context: { action: 'retract', proposition: prop } })
+        const oppRes = await postTurn({
+          message: followUp, context: { action: 'retract', proposition: prop }
         });
         setState(oppRes.state);
         if (oppRes.response) {
           setMessages(prev => [...prev, {
-            role: 'opponent', content: oppRes.response,
+            role: 'opponent', content: oppRes.response, fromText: oppRes.from_text,
             acts: oppRes.speech_acts, tensions: oppRes.new_tensions
           }]);
         }
@@ -3333,7 +3390,9 @@ function App() {
       )}
       {showWritingPane && (
         <WritingPane fs={fs} studySession={studySession} text={studyText} setText={setStudyText}
-          flushRef={flushDraft} onBeginDialogue={studyBeginDialogue} busy={loading} />
+          textRead={textRead} setTextRead={setTextRead} unread={textUnread}
+          flushRef={flushDraft} onBeginDialogue={studyBeginDialogue}
+          onSendChanges={studySendChanges} busy={loading} />
       )}
 
       {/* Input */}
@@ -3517,6 +3576,18 @@ function PositumMessage({ msg, fs, who }) {
   );
 }
 
+// What was recorded from the participant's text on a turn, in words:
+// "From your text: 2 claims added, 1 withdrawn." — and for the draft the
+// dialogue began from, where there was nothing to add to, "recorded".
+function describeReading(r) {
+  const source = r.first ? 'From your first draft' : 'From your text';
+  const parts = [[r.first ? 'recorded' : 'added', r.added], ['denied', r.denied], ['reworded', r.reworded], ['withdrawn', r.withdrawn]]
+    .filter(([, n]) => n > 0)
+    .map(([what, n], i) => (i === 0 ? `${n} claim${n === 1 ? '' : 's'} ${what}` : `${n} ${what}`));
+  if (!parts.length) return r.first ? `${source}: no claims read.` : `${source}: your changes were read; no claims changed.`;
+  return `${source}: ${parts.join(', ')}.`;
+}
+
 function Message({ msg, fs, baseline }) {
   if (msg.role === 'system' || msg.role === 'error') {
     return (
@@ -3554,6 +3625,12 @@ function Message({ msg, fs, baseline }) {
             fontSize: fs(13), lineHeight: 1.7, whiteSpace: 'pre-wrap',
             color: 'var(--respondent-text)',
           }}>{msg.content}</div>
+        )}
+        {isOpp && !baseline && msg.fromText && (
+          <div style={{
+            marginTop: 8, paddingTop: 6, borderTop: '1px solid var(--opp-border)',
+            fontSize: fs(11), lineHeight: 1.5, color: 'var(--text-dim)',
+          }}>{describeReading(msg.fromText)}</div>
         )}
       </div>
     </div>
@@ -7908,6 +7985,12 @@ const STUDY_TASK_INSTRUCTION =
   'you actually believe about how these concepts fit together, including where you ' +
   'think usage is unsettled. ' + STUDY_RATED_ON;
 
+// The one line about editing that stays above the editor for the whole
+// session, and the words a turn carries when the edit is all there is.
+const STUDY_EDIT_ANY_TIME =
+  'Edit your text at any time. The AI reads it as it stands each time you send.';
+const STUDY_REVISED_MESSAGE = "I've revised my text.";
+
 function fmtClock(totalSeconds) {
   const m = Math.floor(totalSeconds / 60), sec = totalSeconds % 60;
   return `${m}:${String(sec).padStart(2, '0')}`;
@@ -7927,6 +8010,11 @@ function countSentences(text) {
 function countWords(text) {
   const m = text.match(/\S+/g);
   return m ? m.length : 0;
+}
+
+// Whether two drafts say the same, spacing aside (study_text.same_text).
+function sameText(a, b) {
+  return (a.match(/\S+/g) || []).join(' ') === (b.match(/\S+/g) || []).join(' ');
 }
 
 // Seconds on the main task: anchored to the server's figure (so a
@@ -7978,7 +8066,8 @@ function StudyPausedOverlay({ fs }) {
   );
 }
 
-function WritingPane({ fs, studySession, text, setText, flushRef, onBeginDialogue, busy }) {
+function WritingPane({ fs, studySession, text, setText, textRead, setTextRead, unread,
+                       flushRef, onBeginDialogue, onSendChanges, busy }) {
   const isTutorial = studySession.state === 'tutorial';
   // Until the first draft has opened the dialogue, the pane is where the
   // session starts (design-notes/text-as-positum.md).
@@ -7987,7 +8076,10 @@ function WritingPane({ fs, studySession, text, setText, flushRef, onBeginDialogu
   const paused = !isTutorial && !!studySession.paused;
   const [loaded, setLoaded] = useState(false);
   const [saveState, setSaveState] = useState('saved'); // 'saved' | 'unsaved' | 'saving' | 'error'
-  const [briefOpen, setBriefOpen] = useState(true);
+  // The task is what matters until the first draft is written; from then
+  // on the room is the text's, and SHOW TASK brings it back.
+  const [briefOpen, setBriefOpen] = useState(positumPending);
+  useEffect(() => { setBriefOpen(positumPending); }, [studySession.id, studySession.state, positumPending]);
   const lastSaved = useRef('');
   const latest = useRef(text);
   const nextTrigger = useRef('autosave');
@@ -8005,15 +8097,19 @@ function WritingPane({ fs, studySession, text, setText, flushRef, onBeginDialogu
       if (cancelled) return;
       lastSaved.current = r.content || '';
       setText(r.content || '');
+      setTextRead(r.read_content ?? null);
       setSaveState('saved');
       setLoaded(true);
     }).catch(() => { if (!cancelled) setLoaded(true); });
     return () => { cancelled = true; };
   }, [studySession.id, studySession.state]);
 
+  // Resolves to whether the text as it was when called is on the server.
   const save = useCallback(async (trigger) => {
     const content = latest.current;
-    if (!loaded || saving.current || content === lastSaved.current) return;
+    if (!loaded || saving.current) return false;
+    if (content === lastSaved.current) return true;
+    let ok = true;
     saving.current = true; setSaveState('saving');
     try {
       await api('/api/study/session/text', {
@@ -8022,16 +8118,18 @@ function WritingPane({ fs, studySession, text, setText, flushRef, onBeginDialogu
       lastSaved.current = content;
       setSaveState(latest.current === content ? 'saved' : 'unsaved');
     } catch (e) {
+      ok = false;
       setSaveState('error'); // retried by the next edit or the interval below
     }
     saving.current = false;
+    return ok;
   }, [loaded]);
 
   // Save now, waiting out a save in flight — what a turn to the model
   // calls first, so the draft it is shown is the draft on screen.
   const flush = useCallback(async () => {
     for (let i = 0; i < 50 && saving.current; i++) await new Promise(r => setTimeout(r, 100));
-    await save('autosave');
+    return save('autosave');
   }, [save]);
   useEffect(() => {
     if (flushRef) flushRef.current = flush;
@@ -8109,6 +8207,14 @@ function WritingPane({ fs, studySession, text, setText, flushRef, onBeginDialogu
       ? `About ${minutesLeft} minute${minutesLeft === 1 ? '' : 's'} left — the task ends when the clock runs out.`
       : null;
 
+  // In the tutorial, once the dialogue has begun: try an edit. Done when
+  // the AI has read a text other than the one that opened the dialogue.
+  const [firstRead, setFirstRead] = useState(null);
+  useEffect(() => { setFirstRead(null); }, [studySession.id, studySession.state]);
+  useEffect(() => { if (firstRead == null && textRead != null) setFirstRead(textRead); }, [textRead, firstRead]);
+  const practiseEdit = isTutorial && !positumPending
+    && (firstRead == null || textRead == null || sameText(firstRead, textRead));
+
   const title = isTutorial ? studySession.practice_topic_title : studySession.topic_title;
   const brief = isTutorial ? studySession.practice_topic_brief : studySession.topic_brief;
   const words = countWords(text);
@@ -8120,7 +8226,7 @@ function WritingPane({ fs, studySession, text, setText, flushRef, onBeginDialogu
   return (
     <div style={{
       gridColumn: '-2 / -1', gridRow: '2 / 4', display: 'flex', flexDirection: 'column',
-      minHeight: 0, background: 'var(--surface)',
+      minHeight: 0, background: 'var(--bg)',
     }}>
       <div style={{
         padding: '10px 14px', borderBottom: '1px solid var(--border)',
@@ -8165,6 +8271,21 @@ function WritingPane({ fs, studySession, text, setText, flushRef, onBeginDialogu
           have at least {positumMin.words} words or {positumMin.sentences} sentences. You can keep editing throughout.
         </div>
       )}
+      {!positumPending && (
+        <p style={{
+          margin: '10px 14px 0', fontFamily: 'var(--sans)', fontSize: fs(12), lineHeight: 1.5, color: 'var(--text-dim)',
+        }}>{STUDY_EDIT_ANY_TIME}</p>
+      )}
+      {practiseEdit && (
+        <div role="status" style={{
+          margin: '10px 14px 0', padding: '8px 10px', borderRadius: 4,
+          fontFamily: 'var(--sans)', fontSize: fs(12), lineHeight: 1.5,
+          color: 'var(--text)', background: 'var(--surface2)', border: '1px solid var(--border)',
+        }}>
+          <b>Now try an edit.</b> Change or add a sentence in your text, then press <b>Send my changes</b> and see
+          how the AI responds to it. The main task works the same way.
+        </div>
+      )}
 
       {warning && (
         <div role="status" style={{
@@ -8187,13 +8308,15 @@ function WritingPane({ fs, studySession, text, setText, flushRef, onBeginDialogu
         spellCheck={true}
         style={{
           flex: 1, minHeight: 0, margin: 14, padding: '12px 14px', resize: 'none',
-          background: 'var(--bg)', border: '1px solid var(--border)', borderRadius: 6,
+          background: 'var(--surface)', border: '1px solid var(--border)', borderRadius: 6,
           color: 'var(--text)', fontFamily: 'var(--sans)', fontSize: fs(14), lineHeight: 1.7,
           outline: 'none',
         }}
       />
 
       <div style={{
+        // As tall with the button as without, so the editor doesn't move when it appears.
+        minHeight: 42,
         padding: '0 14px 12px', display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10,
         fontFamily: 'var(--mono)', fontSize: fs(10), color: 'var(--text-muted)',
       }}>
@@ -8213,6 +8336,17 @@ function WritingPane({ fs, studySession, text, setText, flushRef, onBeginDialogu
                 color: positumReady && !busy ? '#111' : 'var(--text-muted)',
                 cursor: positumReady && !busy ? 'pointer' : 'default',
               }}>{busy ? '…' : 'BEGIN DIALOGUE'}</button>
+          )}
+          {unread && (
+            <button onClick={onSendChanges} disabled={busy || !loaded || timeUp || paused}
+              title="The AI has not read your latest changes. Send your text as it stands, without writing a message"
+              style={{
+                padding: '6px 12px', border: 'none', borderRadius: 4, letterSpacing: 1, fontWeight: 500,
+                fontSize: fs(10), fontFamily: 'var(--mono)', whiteSpace: 'nowrap',
+                background: busy ? 'var(--surface2)' : 'var(--accent)',
+                color: busy ? 'var(--text-muted)' : '#111',
+                cursor: busy ? 'default' : 'pointer',
+              }}>SEND MY CHANGES</button>
           )}
         </span>
       </div>

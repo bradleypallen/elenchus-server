@@ -57,9 +57,11 @@ The prompt is the system text. With it, at every turn, the model is sent:
    with and are stored as written;
 2. **the turn itself** — for the opponent, the formal position in full
    (commitments, denials, tensions, implications, retractions), the
-   respondent's draft as it stands and as it stood at the previous turn,
-   and what the respondent said; for the baseline assistant, the draft as
-   it stands and the message. This part is recorded word for word in the
+   respondent's draft as it stands and as it stood when the model last
+   read it, and what the respondent said; for the baseline assistant, the
+   draft as it stands and the message. A participant who presses *Send my
+   changes* has said, in both conditions, "I've revised my text."; that a
+   button sent it is recorded (`action_context`), not sent. This part is recorded word for word in the
    turn log (`request_content`). When an accept, contest or retract
    **button** sent the message, the opponent's turn also carries a note
    that the state already reflects the act (`[NOTE: This action was
@@ -88,6 +90,12 @@ hour.
 | 0.29.0 – | All of it, in both conditions; the opponent's own replies as it wrote them. |
 | 0.28.0 | All of it, in both conditions. No summary. The opponent's replies as the prose the respondent was shown. |
 | – 0.27.0 | **Opponent:** the last six exchanges; after the tenth turn, a "rolling summary" ahead of them, made by a call of its own every tenth turn. The summary was always made from turns 6–10, from the first 200 characters of each message, and each replaced the last, so that by turn 21 nine turns were in neither the summary nor the six exchanges. It was sent as a user message followed by the assistant line *"Understood. I have the dialectical context."*, which the model had not written. Only the latest summary's text was kept (`meta.summary` in the dialectic's file); the turn log records, per turn, whether one was sent (`summary_included`), not its text. **Baseline:** the last eight exchanges, no summary. |
+
+Until 0.32.0 the draft "at the previous turn" was that of the previous
+*attempt*: after a call that failed, the next turn told the model that
+the text was unchanged when it had not read the change. The turn log
+shows any such case — a turn whose `draft_snapshot_id` is that of a
+failed turn (`outcome` = `llm_error`) just before it.
 
 A session recorded before 0.28.0 that went past seven turns is one in
 which the model did not have the whole conversation; `history_window` and

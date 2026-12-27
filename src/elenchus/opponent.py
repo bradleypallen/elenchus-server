@@ -865,6 +865,7 @@ Retracted:{self._fmt_list(s["retracted"], atom_ids)}"""
         previous_draft: str | None = None,
         positum: bool = False,
         draft_snapshot_id: int | None = None,
+        action_context: dict | None = None,
     ) -> dict:
         """Baseline (AI-as-tool) chat path for Sloan-condition participants.
 
@@ -879,6 +880,9 @@ Retracted:{self._fmt_list(s["retracted"], atom_ids)}"""
 
         Cost tracking, alerting, retry, and LLMCallError surfacing all
         come for free from the shared `_async_chat` chokepoint.
+
+        `action_context` is recorded, never sent: it is how the turn log
+        tells a turn a button sent (*Send my changes*) from typed words.
         """
         # The whole conversation, as an assistant in a chat window has it.
         history = self._conversation_for_request(state)
@@ -908,6 +912,7 @@ Retracted:{self._fmt_list(s["retracted"], atom_ids)}"""
         system = baseline_system_prompt(state.base.name)
         turn = {
             "actor_id": actor_id,
+            "action_context": action_context,
             "request_content": request_content,
             "history_window": len(history),
             "summary_included": False,
@@ -1420,6 +1425,8 @@ Write 1-3 short paragraphs. Be concise and precise. Describe the position as it 
                 logger.info("Dropped speech act with nothing to apply: %r", act)
                 dropped(act, "unknown type or missing proposition")
 
+        # A tension is the opponent's move whatever the last act above came
+        # from: `turn_event`, not the loop's `event`, which may say 'text'.
         for t in parsed.get("new_tensions", []):
             gamma = t.get("gamma", [])
             delta = t.get("delta", [])
@@ -1428,13 +1435,13 @@ Write 1-3 short paragraphs. Be concise and precise. Describe the position as it 
                 # Ensure atoms exist
                 for a in gamma + delta:
                     state.base.add_atoms({a}, contributor="oracle")
-                state.add_tension(gamma, delta, reason, event=event)
+                state.add_tension(gamma, delta, reason, event=turn_event)
             else:
                 turn_log.record_state_event(
                     state.base.con,
                     "PROPOSE_TENSION",
                     {"tension": t},
-                    event=event,
+                    event=turn_event,
                     outcome="dropped",
                     note="empty gamma and delta",
                 )

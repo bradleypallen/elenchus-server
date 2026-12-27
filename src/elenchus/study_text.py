@@ -15,9 +15,11 @@ of what was pasted (the snapshots before and after already bracket it).
 
 from __future__ import annotations
 
+import json
 import logging
 import re
 
+from .reply_structure import PROSE_ONLY
 from .turn_log import _decode, _json, _rows, now_utc
 
 logger = logging.getLogger(__name__)
@@ -44,6 +46,9 @@ ALWAYS_STORED_TRIGGERS = FINAL_TRIGGERS | {"positum"}
 EDITOR_EVENT_PAYLOAD_KEYS = {
     "paste": ("length",),
     "soft_warning_shown": ("threshold_minutes",),
+    # FINISH was pressed with changes the model had not read (or before the
+    # dialogue began) and the page said so; `finished` is 1 if they went on.
+    "unread_text_warning": ("finished",),
 }
 MAX_EVENTS_PER_REQUEST = 50
 
@@ -124,10 +129,18 @@ def find_snapshot(con, snapshot_id: int) -> dict | None:
 
 
 def positum_snapshot(con) -> dict | None:
-    """The snapshot that opened the dialogue, or None if it hasn't."""
+    """The snapshot that opened the dialogue, or None if it hasn't begun.
+
+    It has begun once the model has *answered*: a `positum` snapshot whose
+    call failed opened nothing, and the participant presses *Begin
+    dialogue* again, which stores another. So this is the last `positum`
+    snapshot at or before the draft the first answered turn carried."""
     row = con.execute(
         "SELECT id, at_utc, trigger, content, char_count, word_count "
-        "FROM text_snapshots WHERE trigger = 'positum' ORDER BY id LIMIT 1"
+        "FROM text_snapshots WHERE trigger = 'positum' AND id <= ("
+        "  SELECT draft_snapshot_id FROM turn_log "
+        "  WHERE outcome = 'ok' AND draft_snapshot_id IS NOT NULL ORDER BY id LIMIT 1"
+        ") ORDER BY id DESC LIMIT 1"
     ).fetchone()
     if row is None:
         return None
@@ -217,6 +230,128 @@ def record_editor_events(con, events: list[dict], *, actor_id: int | None = None
             MAX_EVENTS_PER_REQUEST,
         )
     return stored
+
+
+# ── What the model has read of the text ──────────────────────────────
+#
+# The model reads the draft when a turn is sent, and only then. These say
+# which draft that was and what came of it, so that the page can show the
+# participant that an edit counted (or has not been read yet) and the
+# analysis can say whether the submitted text was ever discussed.
+
+
+def last_read(con) -> dict | None:
+    """The draft the model last read: the snapshot its last *answered*
+    turn carried. A failed call read nothing, so it is not that one."""
+    row = con.execute(
+        "SELECT draft_snapshot_id FROM turn_log "
+        "WHERE outcome = 'ok' AND draft_snapshot_id IS NOT NULL ORDER BY id DESC LIMIT 1"
+    ).fetchone()
+    return find_snapshot(con, row[0]) if row else None
+
+
+def same_text(a: str, b: str) -> bool:
+    """Whether two drafts say the same, spacing aside — a trailing space
+    or a blank line is not a change to tell anyone about."""
+    return a.split() == b.split()
+
+
+def _held(payload: dict, side: str) -> bool:
+    return any(
+        p.get("side") == side and p.get("status") == "open" for p in payload.get("prior") or []
+    )
+
+
+def _count_acts(events: list[tuple[str, dict]]) -> dict:
+    """The claims a turn's text-sourced acts changed. A REFINE is logged
+    with the retraction and the commitment it consists of; those are the
+    one rewording, not two more changes. A claim already held is not an
+    addition."""
+    refined = [
+        (p["old_proposition"], p["proposition"])
+        for kind, p in events
+        if kind == "REFINE" and p.get("old_proposition") and p.get("proposition")
+    ]
+    olds, news = {o for o, _ in refined}, {n for _, n in refined}
+    added = denied = withdrawn = 0
+    for kind, p in events:
+        prop = p.get("proposition")
+        if kind == "COMMIT" and prop not in news and not _held(p, "C"):
+            added += 1
+        elif kind == "DENY" and not _held(p, "D"):
+            denied += 1
+        elif kind == "RETRACT" and prop not in olds:
+            withdrawn += 1
+    return {
+        "added": added,
+        "denied": denied,
+        "reworded": len(refined),
+        "withdrawn": withdrawn,
+    }
+
+
+def readings(con) -> list[dict]:
+    """What the opponent read off the text, turn by turn: one entry for
+    the first draft and for each later turn that was sent a changed draft
+    (or read something off an unchanged one), with the claims added,
+    denied, reworded and withdrawn *as recorded* — from `state_events`,
+    not from what the reply says. A prose-only reply recorded nothing and
+    has no entry; nor does the baseline, which keeps no position."""
+    turns = con.execute(
+        "SELECT t.id, t.assistant_conversation_id, t.parse_strategy, s.content "
+        "FROM turn_log t JOIN text_snapshots s ON s.id = t.draft_snapshot_id "
+        "WHERE t.outcome = 'ok' AND t.mode = 'elenchus' ORDER BY t.id"
+    ).fetchall()
+    if not turns:
+        return []
+    acts: dict[int, list[tuple[str, dict]]] = {}
+    for turn_id, kind, payload in con.execute(
+        "SELECT turn_id, event_type, payload FROM state_events "
+        "WHERE source = 'text' AND outcome = 'applied' "
+        "AND event_type IN ('COMMIT', 'DENY', 'RETRACT', 'REFINE') ORDER BY id"
+    ).fetchall():
+        acts.setdefault(turn_id, []).append((kind, json.loads(payload)))
+    out, previous = [], None
+    for turn_id, conversation_id, strategy, content in turns:
+        first, changed = previous is None, previous is None or not same_text(previous, content)
+        previous = content
+        counts = _count_acts(acts.get(turn_id, []))
+        if strategy == PROSE_ONLY or not (changed or any(counts.values())):
+            continue
+        out.append(
+            {"turn_id": turn_id, "conversation_id": conversation_id, "first": first, **counts}
+        )
+    return out
+
+
+def summary(con) -> dict | None:
+    """The text and the dialogue, for the integrity report: how many
+    answered turns were sent a changed draft, how many of those were the
+    participant sending the change by itself (`action_context.action` =
+    `revise`), and — once the text is in — whether the model had read it
+    as submitted. None where nothing was written."""
+    if con.execute("SELECT COUNT(*) FROM text_snapshots").fetchone()[0] == 0:
+        return None
+    rows = con.execute(
+        "SELECT s.content, t.action_context FROM turn_log t "
+        "JOIN text_snapshots s ON s.id = t.draft_snapshot_id "
+        "WHERE t.outcome = 'ok' ORDER BY t.id"
+    ).fetchall()
+    changed = sum(not same_text(a[0], b[0]) for a, b in zip(rows, rows[1:], strict=False))
+    sent_alone = sum(
+        json.loads(context).get("action") == "revise" for _, context in rows if context
+    )
+    final = con.execute(
+        "SELECT content FROM text_snapshots WHERE trigger IN ('submit', 'timeout') "
+        "ORDER BY id DESC LIMIT 1"
+    ).fetchone()
+    return {
+        "turns_with_changed_text": changed,
+        "changes_sent_alone": sent_alone,
+        "submitted_text_read_by_model": (
+            None if final is None else bool(rows) and same_text(rows[-1][0], final[0])
+        ),
+    }
 
 
 # ── Readers (study export) ───────────────────────────────────────────
