@@ -5,6 +5,8 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.32.0] — 2026-12-27
+
 ### Added
 
 - **A participant can send an edit by itself.** The AI reads the text each
