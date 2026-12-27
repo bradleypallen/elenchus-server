@@ -39,6 +39,9 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   reloaded. The conversation now counts as begun once the AI has answered,
   so the button can be pressed again, with the draft as it then stands; a
   second press while the first is still being answered opens nothing twice.
+- In the move log (`state_events`), a tension proposed on a turn whose last
+  speech act was read off the text was given the source `text`; a tension is
+  always the opponent's, and is now logged so.
 - After a failed call, the next turn told the model that the text was
   unchanged although it had never read the change.
 

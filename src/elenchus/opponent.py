@@ -1425,6 +1425,8 @@ Write 1-3 short paragraphs. Be concise and precise. Describe the position as it 
                 logger.info("Dropped speech act with nothing to apply: %r", act)
                 dropped(act, "unknown type or missing proposition")
 
+        # A tension is the opponent's move whatever the last act above came
+        # from: `turn_event`, not the loop's `event`, which may say 'text'.
         for t in parsed.get("new_tensions", []):
             gamma = t.get("gamma", [])
             delta = t.get("delta", [])
@@ -1433,13 +1435,13 @@ Write 1-3 short paragraphs. Be concise and precise. Describe the position as it 
                 # Ensure atoms exist
                 for a in gamma + delta:
                     state.base.add_atoms({a}, contributor="oracle")
-                state.add_tension(gamma, delta, reason, event=event)
+                state.add_tension(gamma, delta, reason, event=turn_event)
             else:
                 turn_log.record_state_event(
                     state.base.con,
                     "PROPOSE_TENSION",
                     {"tension": t},
-                    event=event,
+                    event=turn_event,
                     outcome="dropped",
                     note="empty gamma and delta",
                 )

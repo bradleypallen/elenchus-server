@@ -41,6 +41,7 @@ class RecordingClient:
     def __init__(self):
         self.requests: list[tuple[list[dict], str]] = []
         self.next_acts: list[dict] = []
+        self.next_tensions: list[dict] = []
         self.fail_next = 0
         self.prose_next = False
 
@@ -58,8 +59,9 @@ class RecordingClient:
             )
         if "prover-skeptic" in (system or ""):
             acts, self.next_acts = self.next_acts, []
+            tensions, self.next_tensions = self.next_tensions, []
             text = json.dumps(
-                {"speech_acts": acts, "new_tensions": [], "response": "Noted. Go on."}
+                {"speech_acts": acts, "new_tensions": tensions, "response": "Noted. Go on."}
             )
             if self.prose_next:
                 self.prose_next, text = False, "Noted. Go on."
@@ -292,6 +294,28 @@ class TestThePositum:
         assert ("Tides are driven mainly by the Moon", "opponent") in by_source
         state = get_registry().get_handle(base).state.to_dict()
         assert "Tidal bores occur in some estuaries" in state["commitments"]
+
+    def test_a_tension_is_the_opponents_whatever_it_was_raised_beside(self, llm):
+        """Until 0.32.0 a tension proposed on a turn whose last act was read
+        off the text was logged as coming from the text too."""
+        p, _ = _participant("elenchus")
+        base = _in_task(p)
+        _save(p, POSITUM)
+        llm.next_acts = [{"type": "COMMIT", "proposition": "A", "source": "text"}]
+        llm.next_tensions = [
+            {"gamma": ["A"], "delta": ["B"], "reason": "why"},
+            {"gamma": [], "delta": [], "reason": "empty, so dropped"},
+        ]
+        assert p.post("/api/study/session/positum").status_code == 200
+        events = [
+            (e["event_type"], e["source"], e["outcome"])
+            for e in list_state_events(get_registry().get_handle(base).state.base.con)
+        ]
+        assert events == [
+            ("COMMIT", "text", "applied"),
+            ("PROPOSE_TENSION", "opponent", "applied"),
+            ("PROPOSE_TENSION", "opponent", "dropped"),
+        ]
 
     def test_the_task_clock_still_rules(self, llm, monkeypatch):
         p, _ = _participant("elenchus")
