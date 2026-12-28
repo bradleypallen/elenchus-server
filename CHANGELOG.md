@@ -5,6 +5,8 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.32.1] — 2026-12-27
+
 ### Fixed
 
 - **An invitation opened where someone is already signed in** went to that
