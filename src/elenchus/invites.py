@@ -152,7 +152,7 @@ def signup_with_invite(
     if invite["consumed_at"] is not None:
         raise HTTPException(status_code=400, detail="This invite has already been used")
 
-    email = invite["intended_email"] or email_override
+    email = (invite["intended_email"] or email_override or "").strip()
     if not email:
         raise HTTPException(
             status_code=400,
