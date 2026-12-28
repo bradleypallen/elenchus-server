@@ -367,9 +367,9 @@ Rules that must survive any change here: **no row, no file** — `record` raises
 
 **Both are in the study export** (format `5`): `clock.json` and `session_log.json` per session — the log without `logged_by_name`, ids pseudonymized (`_build_pseudonyms` now also collects whoever logged a deviation, touched a clock or saved a log, so staff who only ran sessions are `R-…`, not `UNMAPPED-…`). `docs/data-access.md` (policy version 8) tells participants what the log holds.
 
-**The questionnaire battery's order is the protocol's too**: `questionnaires.ORDER` = NASA-TLX, EEQ, Trust, SUS; `list_instruments()` follows it and the page walks that list. `INSTRUMENT_VERSION` covers the order as well as the wording (`2` since the reorder), and `tests/test_questionnaires.py` pins both.
+**The questionnaire battery's order is the protocol's too**: `questionnaires.ORDER` = NASA-TLX, EEQ, Trust, SUS; `list_instruments()` follows it and the page walks that list. `INSTRUMENT_VERSION` covers the order as well as the wording (`3` since the comparative questions; the four are as in `2`), and `tests/test_questionnaires.py` pins both.
 
-Still to build from the same protocol, when asked: the five comparative items after session 2 "if adopted". (The designated model and the pre-block probe run are the next section.)
+**The five comparative questions after session 2** (`questionnaires.COMPARATIVE`, `eeq_c`; adopted by the PI 2026-12-27, their wording pinned in `tests/test_comparative_questions.py`): one per construct of the EEQ specification, in the order of the interview guide's questions 2 to 6, answered `1` / `2` (the session) or `0` (no difference) — an answer never names a condition. `pdb.compares_two_sessions(con, session)` is the one rule for who is asked: a participant's period-2 session whose first has a submitted text, never a hand-issued link. Whatever asks "which questionnaires does this session have" goes through `questionnaires.battery(comparative=…)`, not `ORDER`. The participant's last screen shows their answers (`comparison` in the session payload, only once `complete`), because the interview starts from them; the staff's pages show only that they were answered.
 
 ## Self-Service in the Running of a Study
 

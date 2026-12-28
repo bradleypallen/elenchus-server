@@ -323,7 +323,9 @@ class StudyHarness:
         )
 
         # 8. Questionnaires.
-        st, body = participant.get("/api/study/instruments", action="get_instruments")
+        st, body = participant.get(
+            f"/api/study/instruments?session_id={session_id}", action="get_instruments"
+        )
         instruments = [i["instrument"] for i in (body or {}).get("instruments", [])]
         for inst in instruments:
             participant.post(

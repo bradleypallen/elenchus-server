@@ -93,6 +93,20 @@ def _canned_model(monkeypatch):
     monkeypatch.setattr(srv.opponent, "_llm_client", CannedLLMClient())
 
 
+def _answer_questionnaires(who: TestClient, session_id: int) -> list[str]:
+    """Every questionnaire the page gives in this session, mid-scale."""
+    given = _ok(who.get(f"/api/study/instruments?session_id={session_id}"))["instruments"]
+    for instrument in given:
+        answers = {i["id"]: (i["scale_min"] + i["scale_max"]) // 2 for i in instrument["items"]}
+        _ok(
+            who.post(
+                f"/api/study/session/{session_id}/survey",
+                json={"instrument": instrument["instrument"], "responses": answers},
+            )
+        )
+    return [instrument["instrument"] for instrument in given]
+
+
 def test_the_runbooks_practice_run_needs_only_an_admin_account():
     con = get_registry().platform_con()
     admin_id = pdb.create_actor(
@@ -215,14 +229,7 @@ def test_the_runbooks_practice_run_needs_only_an_admin_account():
     assert reopened.put("/api/study/session/text", json={"content": "too late"}).status_code == 409
 
     # 8. The questionnaires.
-    for instrument in _ok(reopened.get("/api/study/instruments"))["instruments"]:
-        answers = {i["id"]: (i["scale_min"] + i["scale_max"]) // 2 for i in instrument["items"]}
-        _ok(
-            reopened.post(
-                f"/api/study/session/{done['id']}/survey",
-                json={"instrument": instrument["instrument"], "responses": answers},
-            )
-        )
+    assert _answer_questionnaires(reopened, done["id"]) == ["nasa_tlx", "eeq", "tias", "sus"]
     for state in ("surveyed", "complete"):
         last_screen = _ok(reopened.post("/api/study/session/advance", json={"to_state": state}))
     # The last screen leads back to their page, where session 2 now starts.
@@ -290,11 +297,18 @@ def test_the_runbooks_practice_run_needs_only_an_admin_account():
         two.post("/api/study/session/finish", json={"content": "Clouds are grouped by height."})
     )
     assert ended["state"] == "post_session" and not ended["timed_out"]
+    # The four questionnaires again and, after a second session, the five
+    # questions comparing the two; the last screen keeps the answers.
+    _ok(two.post("/api/study/session/advance", json={"to_state": "surveyed"}))
+    assert _answer_questionnaires(two, on_task["id"])[-1] == "eeq_c"
+    finished = _ok(two.post("/api/study/session/advance", json={"to_state": "complete"}))
+    assert [a["answer"] for a in finished["comparison"]] == ["Session 1"] * 5
 
     log_url = f"/api/admin/study/sessions/{on_task['id']}/log"
     sheet = _ok(admin.get(log_url))
     assert sheet["participant_code"] == "P01" and sheet["period"] == 2
     assert sheet["text"]["submitted"] and sheet["text"]["submitted_by"] == "participant"
+    assert sheet["questionnaires"]["complete"] and len(sheet["questionnaires"]["order"]) == 5
     assert sheet["clock"]["pause_count"] == 1 and sheet["entry"] is None
     unanswered = admin.post(log_url, json={"remarks": "Nothing to report."})
     assert unanswered.status_code == 422

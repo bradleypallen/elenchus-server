@@ -20,7 +20,8 @@ alternatives:
 `post_session`         — end-of-task summary shown to the participant
                          before questionnaires fire.
 `surveyed`             — NASA-TLX / EEQ / TiAS / SUS batteries, in that
-                         order (`questionnaires.ORDER`).
+                         order (`questionnaires.ORDER`); after a second
+                         session, the five comparative questions too.
 `complete`             — terminal success. Token's job done.
 `expired`              — scheduled_end passed before the participant
                          reached `complete`.

@@ -187,7 +187,8 @@ against what you did:
   turn where the AI answered without its structured reply (no claims or
   tensions recorded), and the roster's to-do list will have named it.
 - `surveys.json` — the questionnaires you filled in, each with the
-  `instrument_version` it was given under.
+  `instrument_version` it was given under: four after session 1; after
+  session 2 also `eeq_c`, the comparison of the two.
 - `clock.json` — every pause and every minute given back; the text's
   `active_elapsed_seconds` in `text.json` should be the time you actually
   worked, not the time on the wall.

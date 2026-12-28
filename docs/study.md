@@ -486,7 +486,7 @@ published. It holds:
 | `manifest.json` | What the archive holds and what it does not: whose material is in it, whose review is still open and until when (`complete: false` — a release built early is partial and says so), how many did not agree or withdrew, how many items were withheld and passages removed |
 | `participants.json` | Code, allocated sequence, whether they withdrew, whether their material is included, their **screening answers**, and for each session its period, condition, topic letter, **date** (the day, not the time) and whether it was completed. Never the name. For a participant whose data was erased: the code, the sequence and the fact only |
 | `ratings.json` | **For every participant**: per text, each judge's latest ratings, justifications, coverage-checklist answers and guess; per pair, the ranking. Judges as `J-…` |
-| `questionnaires.json` | **For every participant**: their questionnaire answers |
+| `questionnaires.json` | **For every participant**: their questionnaire answers, with the five comparative ones after session 2 (`eeq_c`: the number of the session chosen, `0` for no difference) |
 | `material/{code}/session-{n}/` | `text.txt`, `transcript.json`, and for the structured session `record.json` and `moves.json` (the move log) — **only** for participants who agreed to open publication, have not withdrawn, and whose review is over; less what they withheld, with removed passages replaced by `[removed at the participant's request]` |
 
 **The archive is what participants allowed — not yet what is deposited.**
@@ -626,9 +626,10 @@ something for the panel to rate. The first submission stands.
 After the task, the participant completes four instruments, **in the
 order the session protocol gives** — the order of this table
 (`questionnaires.ORDER`). `instrument_version` is stamped on every
-submission so the export reproduces exactly what they saw; version `2`
-is this order, version `1` (before 0.18.0) ran NASA-TLX, SUS, Trust,
-EEQ.
+submission so the export reproduces exactly what they saw; version `3`
+is this order with the comparative questions after session 2, version `2`
+the same without them, and version `1` (before 0.18.0) ran NASA-TLX, SUS,
+Trust, EEQ.
 
 | Instrument | What it measures | Scale |
 |---|---|---|
@@ -636,6 +637,16 @@ EEQ.
 | `eeq` | Epistemic Experience — ownership, articulation, challenge (8 items) | 1–7 |
 | `tias` | Trust in Automated Systems (12 items) | 1–7 |
 | `sus` | System Usability Scale (10 items) | 1–5 |
+| `eeq_c` | **After session 2 only**: five questions comparing the two sessions, one each on agency, novelty, traceability, completeness and flow | Session 1 / Session 2 / No difference |
+
+The comparative questions take under a minute and need nothing from the
+administrator: the page asks them by itself when the session is a
+participant's second and their first ended with a submitted text (never on
+a hand-issued link). An answer is stored as the number of the session
+chosen, `0` for no difference; which form of interaction that session had
+is in the allocation, not in the answer. They stand in the order of the
+interview questions they belong to, and **the participant's last page keeps
+the answers in view**, so that the interviewer can start from them.
 
 Submissions are validated strictly (every item present, in range, no
 extras) and rejected whole on any error. The EEQ is custom to this study;
@@ -898,7 +909,7 @@ Participant routes:
 | `POST /api/study/session/text/events` | Editor events (paste length, warning shown) |
 | `POST /api/study/session/finish` | Submit the text; `active → post_session` |
 | `POST /api/study/session/advance?to_state=` | Later transitions |
-| `GET /api/study/instruments` · `POST /api/study/session/{id}/survey` | Questionnaires |
+| `GET /api/study/instruments?session_id={id}` · `POST /api/study/session/{id}/survey` | Questionnaires |
 
 Judge routes (admin or judge):
 

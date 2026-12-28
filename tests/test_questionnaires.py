@@ -2,7 +2,8 @@
 
 Three slices:
   1. Instrument definitions — the four Sloan instruments exist with
-     the expected item counts and scales.
+     the expected item counts and scales (the comparative questions that
+     follow them after session 2: `test_comparative_questions.py`).
   2. `validate_responses` — strict completeness + range + type rules.
   3. HTTP routes — definitions endpoint, submission (validation,
      authorization), per-session listing, researcher cohort view.
@@ -112,8 +113,8 @@ def _login_kind(kind: str) -> TestClient:
 
 
 class TestInstrumentDefinitions:
-    def test_four_instruments_present(self):
-        assert set(INSTRUMENTS.keys()) == {"nasa_tlx", "sus", "tias", "eeq"}
+    def test_the_four_instruments_and_the_comparison_are_present(self):
+        assert set(INSTRUMENTS.keys()) == {"nasa_tlx", "sus", "tias", "eeq", "eeq_c"}
 
     def test_nasa_tlx_shape(self):
         items = INSTRUMENTS["nasa_tlx"]["items"]
@@ -158,7 +159,8 @@ class TestInstrumentDefinitions:
         from elenchus.questionnaires import ORDER
 
         assert ORDER == ("nasa_tlx", "eeq", "tias", "sus")
-        assert set(ORDER) == set(INSTRUMENTS) and len(ORDER) == len(INSTRUMENTS)
+        assert {*ORDER, "eeq_c"} == set(INSTRUMENTS) and len(ORDER) == len(INSTRUMENTS) - 1
+        assert questionnaires.battery(comparative=True) == (*ORDER, "eeq_c")
         assert [entry["instrument"] for entry in list_instruments()] == list(ORDER)
         assert [entry["title"] for entry in list_instruments()] == [
             "NASA Task Load Index",
@@ -166,7 +168,7 @@ class TestInstrumentDefinitions:
             "Trust in Automated Systems",
             "System Usability Scale",
         ]
-        assert INSTRUMENT_VERSION == "2"
+        assert INSTRUMENT_VERSION == "3"
 
 
 # ─── Validation ──────────────────────────────────────────────────────
@@ -261,14 +263,14 @@ class TestSubmitSurvey:
     def test_all_four_instruments_submittable(self):
         actor_id, sid = _make_participant_session()
         c = _login_actor(actor_id)
-        for name in INSTRUMENTS:
+        for name in questionnaires.ORDER:
             r = c.post(
                 f"/api/study/session/{sid}/survey",
                 json={"instrument": name, "responses": _full_responses(name)},
             )
             assert r.status_code == 200, f"{name}: {r.text}"
         rows = pdb.list_survey_responses_for_session(get_registry().platform_con(), sid)
-        assert {r["instrument"] for r in rows} == set(INSTRUMENTS.keys())
+        assert {r["instrument"] for r in rows} == set(questionnaires.ORDER)
 
     def test_validation_errors_rejected_whole(self):
         actor_id, sid = _make_participant_session()

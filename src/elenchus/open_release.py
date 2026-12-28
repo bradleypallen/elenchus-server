@@ -80,7 +80,7 @@ from .study_export import _build_pseudonyms
 
 logger = logging.getLogger(__name__)
 
-RELEASE_FORMAT_VERSION = "3"
+RELEASE_FORMAT_VERSION = "4"
 PREFIX = "release"
 
 
@@ -392,7 +392,9 @@ def build(study_id: str, *, output_dir: str, built_by: int | None, reg, load_bas
                 "they withdrew, their screening answers and the date of each of their sessions.",
                 "ratings.json": "For every participant: the panel's ratings of each text, "
                 "with justifications, coverage-checklist answers, rankings and guesses.",
-                "questionnaires.json": "For every participant: their questionnaire answers.",
+                "questionnaires.json": "For every participant: their questionnaire answers. "
+                f"`{questionnaires.COMPARATIVE}` (after session 2) compares the two sessions: "
+                "each answer is the number of the session chosen, 0 for no difference.",
                 "material/": "Texts, transcripts, records of claims and tensions and their move "
                 "logs — only of "
                 "participants who agreed to open publication and whose 14-day review is over, "
