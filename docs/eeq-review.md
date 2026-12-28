@@ -20,10 +20,15 @@ a non-specialist can see. The decision column is yours.
 > [`src/elenchus/questionnaires.py`](https://github.com/bradleypallen/elenchus-server/blob/main/src/elenchus/questionnaires.py)
 > under `INSTRUMENTS["eeq"]`, scored 1–7 (Strongly disagree → Strongly
 > agree). **Any change to item text or scale must bump
-> `INSTRUMENT_VERSION`** (currently `"1"`) — it is stamped onto every
+> `INSTRUMENT_VERSION`** (currently `"3"`) — it is stamped onto every
 > stored response so cross-cohort data stays interpretable. Edit the
 > items, bump the version, and `tests/test_questionnaires.py` /
 > `tests/test_migrations.py` will lock in the new shape.
+
+> **After session 2** five further questions compare the two sessions
+> (`eeq_c`, agreed by the PI on 27 December 2026; see
+> [Running a Study](study.md#4-questionnaires)). They are not part of the
+> eight items reviewed here.
 
 ---
 

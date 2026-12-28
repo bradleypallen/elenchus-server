@@ -950,6 +950,20 @@ def list_survey_responses_for_session(con, session_id: int) -> list[dict]:
     return [_row_to_survey_response(r) for r in rows]
 
 
+def compares_two_sessions(con, session: dict) -> bool:
+    """Whether a session's questionnaires end with the five comparative
+    questions: it is a participant's second, and their first got as far as
+    a submitted text — otherwise there is nothing to compare it with. Never
+    for a hand-issued link, which has no participant behind it."""
+    token = find_participant_token(con, session.get("study_token") or "")
+    if not token or token.get("participant_id") is None or token.get("period") != 2:
+        return False
+    first = find_participant_period_token(con, token["participant_id"], 1)
+    if not first or first.get("session_id") is None:
+        return False
+    return find_study_text_for_session(con, first["session_id"]) is not None
+
+
 def list_survey_responses(con, *, instrument: str | None = None) -> list[dict]:
     """Cohort view for researchers, newest first."""
     if instrument is None:

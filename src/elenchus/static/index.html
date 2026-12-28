@@ -2842,7 +2842,7 @@ function App() {
             <ol style={{ paddingLeft: 22, marginBottom: 12 }}>
               <li style={{ marginBottom: 6 }}><b>Tutorial</b> (~15 minutes) — practice with the interface on a warm-up topic.</li>
               <li style={{ marginBottom: 6 }}><b>Main task</b> (about {studySession.task_minutes || 60} minutes) — start by writing a first draft of your introduction in the panel on the right; the conversation with the AI begins from that draft, and you keep editing the text as you talk. A clock shows your time. You can end the task yourself once your text is ready; when the time is up, it is submitted as it stands.</li>
-              <li style={{ marginBottom: 6 }}><b>Questionnaires</b> (~10–15 minutes) — four short instruments about your experience.</li>
+              <li style={{ marginBottom: 6 }}><b>Questionnaires</b> (~10–15 minutes) — four short instruments about your experience{studySession.compares_two_sessions ? ', then five quick questions comparing your two sessions' : ''}.</li>
             </ol>
             <p style={{ marginBottom: 12 }}>
               Your work is recorded for research purposes. Your identity is
@@ -2899,10 +2899,11 @@ function App() {
               ? (studySession.participant_page_token
                   ? (studySession.material_review
                       ? 'Your session is complete and everything has been recorded. Your study page now has your own material — your texts and your exchanges with the language model — for you to look over before anything is released: you have 14 days to withhold any of it or remove passages.'
-                      : 'Your session is complete and everything has been recorded. Your study page shows what comes next; you can also simply close this window.')
-                  : 'Your session is complete and everything has been recorded. You can close this window, or sign out below.')
+                      : 'Your session is complete and everything has been recorded. Your study page shows what comes next' + (studySession.comparison ? '.' : '; you can also simply close this window.'))
+                  : 'Your session is complete and everything has been recorded.' + (studySession.comparison ? '' : ' You can close this window, or sign out below.'))
               : 'This session has ended. Please contact the researcher if you have questions.'}
           </p>
+          {studySession.comparison && <ComparisonGiven fs={fs} answers={studySession.comparison} />}
           {studySession.participant_page_token && (
             <button onClick={() => { window.location.href = linkTo('p', studySession.participant_page_token); }} style={{
               width: '100%', padding: '12px 16px', marginTop: 14,
@@ -8494,8 +8495,27 @@ function StudyError({ fs, message }) {
   );
 }
 
+// The participant's own answers to the comparative questions, on their last
+// screen: the interview starts from them, and the participant reads them out.
+function ComparisonGiven({ fs, answers }) {
+  return (
+    <div style={{ marginTop: 16, padding: 14, borderRadius: 6, background: 'var(--surface)',
+                  border: '1px solid var(--border)', fontFamily: 'var(--sans)', fontSize: fs(12), lineHeight: 1.6 }}>
+      <p style={{ color: 'var(--text)', marginBottom: 10 }}>
+        If your interview follows now, please keep this page open: it starts from the answers you just gave.
+      </p>
+      {answers.map(a => (
+        <div key={a.question} style={{ marginBottom: 8, color: 'var(--text-dim)' }}>
+          {a.question} <b style={{ color: 'var(--text)' }}>{a.answer}</b>
+        </div>
+      ))}
+    </div>
+  );
+}
+
 function SurveyRunner({ fs, sessionId, onDone }) {
-  // Walks the participant through the four instruments sequentially.
+  // Walks the participant through the instruments sequentially: four, and
+  // after a second session the five questions comparing the two.
   // Each instrument is submitted whole; the backend rejects partial
   // submissions, and the UI disables SUBMIT until every item has a
   // value.
@@ -8508,7 +8528,7 @@ function SurveyRunner({ fs, sessionId, onDone }) {
   useEffect(() => {
     (async () => {
       try {
-        const data = await api('/api/study/instruments');
+        const data = await api(`/api/study/instruments?session_id=${sessionId}`);
         setInstruments(data.instruments);
       } catch (e) { setError(e.message); }
     })();
@@ -8566,7 +8586,22 @@ function SurveyRunner({ fs, sessionId, onDone }) {
             <div style={{ fontFamily: 'var(--sans)', fontSize: fs(13), marginBottom: 10, lineHeight: 1.5 }}>
               {item.text}
             </div>
-            {(item.scale_max - item.scale_min) > 10 ? (
+            {item.options ? (
+              // A choice between named answers (the comparative questions).
+              <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                {item.options.map(o => (
+                  <button key={o.value} aria-pressed={values[item.id] === o.value}
+                    onClick={() => setValues(v => ({ ...v, [item.id]: o.value }))}
+                    style={{
+                      padding: '8px 14px', borderRadius: 17,
+                      border: '1px solid ' + (values[item.id] === o.value ? 'var(--accent)' : 'var(--border)'),
+                      background: values[item.id] === o.value ? 'var(--accent)' : 'var(--surface2)',
+                      color: values[item.id] === o.value ? '#111' : 'var(--text-dim)',
+                      cursor: 'pointer', fontSize: fs(12), fontFamily: 'var(--sans)',
+                    }}>{o.label}</button>
+                ))}
+              </div>
+            ) : (item.scale_max - item.scale_min) > 10 ? (
               // Wide scale (NASA-TLX 0–100): slider + live value.
               <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
                 <span style={{ fontSize: fs(10), color: 'var(--text-muted)', width: 70 }}>{inst.scale_labels.min}</span>

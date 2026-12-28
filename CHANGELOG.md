@@ -5,6 +5,25 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Added
+
+- **Five questions comparing the two sessions, after session 2** (the
+  session protocol's comparative items, instrument `eeq_c`): one each on
+  agency, novelty, traceability, completeness and flow, answered *Session
+  1*, *Session 2* or *No difference*. The page asks them by itself after
+  the four questionnaires, when the participant's first session ended with
+  a text; the participant's last page keeps the answers in view, because
+  the interview starts from them. Stored, exported and released with the
+  other questionnaires; an answer is the number of the session chosen, `0`
+  for no difference. The session log counts them.
+
+### Changed
+
+- `INSTRUMENT_VERSION` is `3` (the four questionnaires are unchanged), the
+  study export's format `12` and the open release's `4`; both say how to
+  read the comparative answers. `GET /api/study/instruments` takes an
+  optional `session_id` and then gives what that session is given.
+
 ## [0.32.1] — 2026-12-27
 
 ### Fixed

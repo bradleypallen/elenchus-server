@@ -4608,13 +4608,27 @@ class SurveySubmission(BaseModel):
 
 
 @app.get("/api/study/instruments")
-def study_instruments(actor: dict = Depends(auth.current_actor)):
-    """The four post-session instrument definitions, with version.
-    The frontend renders these dynamically; the export reproduces
-    exactly what each participant saw."""
+def study_instruments(session_id: int | None = None, actor: dict = Depends(auth.current_actor)):
+    """The post-session instrument definitions, with version, in the
+    order they are given: the four every session has and, for a session
+    that is a participant's second (`session_id`), the five comparative
+    questions after them. The frontend renders these dynamically; the
+    export reproduces exactly what each participant saw."""
     from . import questionnaires
 
-    return {"instruments": questionnaires.list_instruments()}
+    comparative = False
+    if session_id is not None:
+        con = get_registry().platform_con()
+        session = pdb.find_study_session(con, session_id)
+        if session is None:
+            raise HTTPException(404, f"Session #{session_id} not found")
+        if actor["id"] != session["actor_id"] and actor.get("kind") not in (
+            "admin",
+            "researcher",
+        ):
+            raise HTTPException(403, "Not authorized to view this session's questionnaires")
+        comparative = pdb.compares_two_sessions(con, session)
+    return {"instruments": questionnaires.list_instruments(comparative=comparative)}
 
 
 @app.post("/api/study/session/{session_id}/survey")
@@ -4642,6 +4656,13 @@ def submit_survey(
     errors = questionnaires.validate_responses(req.instrument, req.responses)
     if errors:
         raise HTTPException(status_code=400, detail={"errors": errors})
+    if req.instrument == questionnaires.COMPARATIVE and not pdb.compares_two_sessions(
+        con, session
+    ):
+        raise HTTPException(
+            status_code=400,
+            detail={"errors": ["The comparative questions belong to a participant's session 2"]},
+        )
 
     with reg.platform_lock:
         rid = pdb.record_survey_response(
@@ -5522,10 +5543,28 @@ def _study_session_payload(session: dict) -> dict:
         # The task was ended by the clock (the hard stop), so every screen
         # after it can say so — read from the record, not remembered.
         "timed_out": bool(text and text.get("submitted_by") == "timeout"),
+        # Their second session, after a first with a text: five questions
+        # comparing the two follow the questionnaires, and the last screen
+        # keeps the answers in view for the interview that starts from them.
+        "compares_two_sessions": pdb.compares_two_sessions(con, session),
+        "comparison": _comparison_given(con, session),
     }
     # The token is the participant's credential; the page doesn't need it back.
     payload.pop("study_token", None)
     return payload
+
+
+def _comparison_given(con, session: dict) -> list[dict] | None:
+    """The participant's own answers to the comparative questions, once
+    the session is complete. None before that, and where there are none."""
+    from . import questionnaires
+
+    if session.get("state") != "complete":
+        return None
+    for row in pdb.list_survey_responses_for_session(con, session["id"]):  # newest first
+        if row["instrument"] == questionnaires.COMPARATIVE:
+            return questionnaires.comparison_answers(row["responses"])
+    return None
 
 
 def _positum_status(session: dict) -> dict:

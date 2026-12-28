@@ -198,7 +198,7 @@ class TestTheProtocolLog:
                 )
             )
         assert entry["kind"] == "data_request" and entry["logged_by"].startswith("R-")
-        assert "logged_by_name" not in entry and manifest["versions"]["export_format"] == "11"
+        assert "logged_by_name" not in entry and manifest["versions"]["export_format"] == "12"
         root = pathlib.Path(elenchus.__file__).parent
         for path in root.rglob("*.py"):
             text = path.read_text()
@@ -271,4 +271,4 @@ class TestTheMoveLog:
         assert moves[0] == {"move": 1, "text": material_review.REMOVED_MARK}
         assert len(moves) == len(kinds[moves_key]["units"])
         assert manifest["deposit_ready"] is False and "De-identify" in manifest["before_deposit"]
-        assert manifest["versions"]["release_format"] == "3"
+        assert manifest["versions"]["release_format"] == "4"

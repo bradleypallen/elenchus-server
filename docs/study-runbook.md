@@ -267,7 +267,8 @@ Useful to know when they write to you. One session, roughly 90 minutes:
      their latest changes. Finishing anyway is fine.
 4. **Questionnaires (~10–15 min)** — four short ones, in this order:
    NASA-TLX, the Epistemic Experience Questionnaire, Trust in Automated
-   Systems, the System Usability Scale.
+   Systems, the System Usability Scale. After session 2, five quick
+   questions follow that compare the two sessions.
 5. **Thank you.**
 
 In one of their two sessions the AI is an ordinary chat assistant. In the
@@ -549,7 +550,9 @@ takes about half an hour, and nothing in it needs anyone else's help.
     can't be more than has passed on the clock, so `1` is refused too if
     you are quicker than that.) Now end the task yourself: press **Finish session** with a very
     short text, read the warning about its length, and confirm. Then the
-    questionnaires again. Last, press **Session log** on session 2, read
+    questionnaires again: this time there are five, the last one comparing
+    the two sessions, and *All done* shows the answers you gave to it.
+    Last, press **Session log** on session 2, read
     what the application recorded — your pause and the minute given back
     are there — answer the consent question, and save it.
 11. Enroll "Drop Out", open their link, start session 1 and stop at the
@@ -732,7 +735,13 @@ Keep it somewhere the data archive is not.
 
 Each participant is interviewed once, straight after the questionnaires
 of their second session. **The recording never goes on the server** —
-only the transcript does, and you put it there:
+only the transcript does, and you put it there.
+
+The participant's last page shows their five answers comparing the two
+sessions. Ask them to keep it open and read the answers out: the interview
+starts from them. If the page has been closed, ask the interview's
+questions without them.
+
 
 1. Record the interview **on your own device** (the call's local
    recording — not its cloud recording, transcription or AI features).

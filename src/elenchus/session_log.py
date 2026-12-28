@@ -229,7 +229,8 @@ def sheet(con, session_id: int, *, model_configured: str, task_minutes: int) -> 
         sequence = study_enrolment.sequence_letter(cell)
     text = pdb.find_study_text_for_session(con, session_id)
     answered = {r["instrument"] for r in pdb.list_survey_responses_for_session(con, session_id)}
-    done = [name for name in questionnaires.ORDER if name in answered]
+    battery = questionnaires.battery(comparative=pdb.compares_two_sessions(con, session))
+    done = [name for name in battery if name in answered]
     clock = session_clock.totals(con, session_id)
     all_entries = entries(con, session_id)
     return {
@@ -272,9 +273,9 @@ def sheet(con, session_id: int, *, model_configured: str, task_minutes: int) -> 
             "word_count": text["word_count"] if text else None,
         },
         "questionnaires": {
-            "order": list(questionnaires.ORDER),
+            "order": list(battery),
             "completed": done,
-            "complete": len(done) == len(questionnaires.ORDER),
+            "complete": len(done) == len(battery),
         },
         "form": {
             "version": FORM_VERSION,

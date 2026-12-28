@@ -16,6 +16,10 @@ Experience Questionnaire, Trust in Automated Systems, then SUS.
     1–7 Likert, probing ownership, articulation, and challenge —
     the constructs the AI-as-collaborator manipulation targets.
 
+After the **second** session only, the five comparative questions follow
+(`COMPARATIVE`, `eeq_c`): one per construct of the EEQ specification, each
+answered session 1, session 2 or no difference.
+
 Definitions live in code (not the DB) so they're versioned with the
 release; `INSTRUMENT_VERSION` is stamped onto every stored response
 so the per-study export can reproduce exactly what each participant
@@ -32,13 +36,30 @@ from __future__ import annotations
 # Bump when any item text or scale changes, or the order the instruments
 # are given in. Stamped on stored rows. "2" (0.18.0): the battery runs in
 # the session protocol's order; under "1" it ran NASA-TLX, SUS, Trust, EEQ.
-INSTRUMENT_VERSION = "2"
+# "3": the five comparative questions follow session 2's battery; the other
+# four are as in "2".
+INSTRUMENT_VERSION = "3"
 
 # The order the battery is given in — the session protocol's ("open the
 # questionnaires at once ... in this order"). The page walks
 # `list_instruments()`, which follows it; `tests/test_questionnaires.py`
 # pins it, so a change here is a change to the protocol.
 ORDER = ("nasa_tlx", "eeq", "tias", "sus")
+
+# What follows them after session 2 ("after session 2 only, the five
+# comparative items follow"): `pdb.compares_two_sessions` says for which
+# session. The questions stand in the order of the interview guide's
+# questions 2 to 6, which the interviewer opens from these answers.
+COMPARATIVE = "eeq_c"
+
+# What an answer to a comparative question is stored as: the number of the
+# session chosen, 0 for neither.
+COMPARATIVE_ANSWERS = {1: "Session 1", 2: "Session 2", 0: "No difference"}
+
+
+def battery(*, comparative: bool = False) -> tuple[str, ...]:
+    """The instruments a session is given, in order."""
+    return (*ORDER, COMPARATIVE) if comparative else ORDER
 
 
 def _items(scale_min: int, scale_max: int, *texts: str) -> list[dict]:
@@ -160,12 +181,63 @@ INSTRUMENTS: dict[str, dict] = {
             "I understand my own views on this domain better than I did before the session.",
         ),
     },
+    COMPARATIVE: {
+        "title": "Comparing your two sessions",
+        "description": (
+            "Think back over both of your sessions. For each question, choose the session "
+            "it fits better, or \u201cNo difference\u201d."
+        ),
+        "scale_labels": {},
+        "items": [
+            {
+                "id": item_id,
+                "text": text,
+                "scale_min": 0,
+                "scale_max": 2,
+                "options": [
+                    {"value": 1, "label": "Session 1"},
+                    {"value": 2, "label": "Session 2 (today)"},
+                    {"value": 0, "label": "No difference"},
+                ],
+            }
+            for item_id, text in (
+                (
+                    "agency",
+                    "In which session did you, rather than the AI, decide more of what the "
+                    "text says?",
+                ),
+                (
+                    "novelty",
+                    "In which session did your own thinking about the topic develop more?",
+                ),
+                (
+                    "traceability",
+                    "For which session could you more easily explain how each statement came "
+                    "to be in the text?",
+                ),
+                (
+                    "completeness",
+                    "In which session did your text cover more of what matters about its topic?",
+                ),
+                ("flow", "In which session were you more absorbed in the work?"),
+            )
+        ],
+    },
 }
 
 
-def list_instruments() -> list[dict]:
+def comparison_answers(responses: dict) -> list[dict]:
+    """The comparative questions with the answers given, in words — what
+    the participant's last page shows, for the interview that follows."""
+    return [
+        {"question": item["text"], "answer": COMPARATIVE_ANSWERS.get(responses.get(item["id"]))}
+        for item in INSTRUMENTS[COMPARATIVE]["items"]
+    ]
+
+
+def list_instruments(*, comparative: bool = False) -> list[dict]:
     """Public shape for `GET /api/study/instruments` — definitions
-    with version, in the order they are given (`ORDER`), so the frontend
+    with version, in the order they are given (`battery`), so the frontend
     renders them dynamically and the export records what was shown."""
     return [
         {
@@ -176,7 +248,7 @@ def list_instruments() -> list[dict]:
             "scale_labels": spec["scale_labels"],
             "items": spec["items"],
         }
-        for name, spec in ((n, INSTRUMENTS[n]) for n in ORDER)
+        for name, spec in ((n, INSTRUMENTS[n]) for n in battery(comparative=comparative))
     ]
 
 

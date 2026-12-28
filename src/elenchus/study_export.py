@@ -103,7 +103,10 @@ logger = logging.getLogger(__name__)
 # not, under which form version and when, and the choices that govern
 # release; `consent_forms.json` has the forms as uploaded. The consent
 # records themselves (the typed name, the link) are in no export.
-EXPORT_FORMAT_VERSION = "11"
+# "12": after session 2, `surveys.json` may hold the comparative questions
+# (instrument `eeq_c`); the manifest's `versions.questionnaires` says what
+# their answers mean.
+EXPORT_FORMAT_VERSION = "12"
 
 
 def _versions(con) -> dict:
@@ -143,6 +146,10 @@ def _versions(con) -> dict:
         "questionnaires": {
             "version": questionnaires.INSTRUMENT_VERSION,
             "order": list(questionnaires.ORDER),
+            "after_session_2": {
+                "instrument": questionnaires.COMPARATIVE,
+                "answers": questionnaires.COMPARATIVE_ANSWERS,
+            },
         },
         "session_log_form": session_log.FORM_VERSION,
         # The prompts in force when the export was taken: label + hash per
