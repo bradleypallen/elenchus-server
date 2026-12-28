@@ -382,11 +382,13 @@ class TestInviteWithoutEmail:
         assert anon.get(f"/api/auth/invites/{bare}").json() == {
             "role": "judge",
             "needs_email": True,
+            "email": None,
         }
         named = self._issue(intended_email="judge@example.org")
         assert anon.get(f"/api/auth/invites/{named}").json() == {
             "role": "judge",
             "needs_email": False,
+            "email": "judge@example.org",  # shown: it is what they sign in with
         }
 
     def test_an_invite_without_an_email_can_be_used(self):

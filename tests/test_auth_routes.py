@@ -108,6 +108,46 @@ class TestLogin:
         )
         assert r.status_code == 401
 
+    @pytest.mark.parametrize(
+        "typed", ["Admin@Example.com", " admin@example.com ", "ADMIN@EXAMPLE.COM"]
+    )
+    def test_capitals_and_spaces_in_the_address_do_not_matter(self, typed):
+        _make_admin()
+        client.cookies.clear()
+        r = client.post("/api/auth/login", json={"email": typed, "password": "admin-pw"})
+        assert r.status_code == 200
+        r = client.post("/api/auth/login", json={"email": typed, "password": "ADMIN-PW"})
+        assert r.status_code == 401  # in the password they do
+
+    def test_two_accounts_that_differ_in_capitals_only(self):
+        """Possible in data from before this rule. Each is found as it is
+        stored; a third way of writing it finds neither."""
+        con = get_registry().platform_con()
+        ids = {
+            email: pdb.create_actor(
+                con, kind="user", email=email, display_name=email, password_hash=None
+            )
+            for email in ("jo@example.org", "Jo@example.org")
+        }
+        for email, actor_id in ids.items():
+            assert pdb.find_actor_by_email(con, email)["id"] == actor_id
+        assert pdb.find_actor_by_email(con, "JO@example.org") is None
+        assert pdb.find_actor_by_email(con, "  ") is None
+
+    def test_mail_goes_to_the_address_on_the_account(self, monkeypatch):
+        """What was typed only finds the account: the mail is sent to the
+        address stored on it."""
+        from elenchus import email_service
+
+        _make_admin()
+        sent = []
+        monkeypatch.setattr(
+            email_service, "deliver", lambda to, subject, body: sent.append((to, subject))
+        )
+        client.post("/api/auth/forgot-password", json={"email": " ADMIN@example.com"})
+        client.post("/api/auth/magic-link", json={"email": "Admin@Example.com "})
+        assert [to for to, _ in sent] == ["admin@example.com"] * 2
+
 
 class TestLogout:
     def test_logout_revokes_session(self):
@@ -185,6 +225,15 @@ class TestSignup:
         r = client.get("/api/auth/me")
         assert r.status_code == 200
         assert r.json()["email"] == "new@example.com"
+
+    def test_an_address_that_has_an_account_is_refused_however_it_is_written(self):
+        _make_admin()
+        r = client.post(
+            "/api/admin/invites", json={"role": "judge", "intended_email": "Admin@Example.com"}
+        )
+        body = {"token": r.json()["token"], "display_name": "Twice", "password": "a-long-password"}
+        r = client.post("/api/auth/signup", json={**body, "accept_terms": True})
+        assert r.status_code == 409
 
     def test_signup_with_invalid_token_400(self):
         client.cookies.clear()

@@ -27,10 +27,12 @@ usable.
 
 ## Getting in
 
-1. You will receive an **invitation link** from the study team. Open it,
-   choose a display name and a password. The link works once.
+1. You will receive an **invitation link** from the study team. If you
+   are expecting it by email and don't see it, look in your junk folder.
+   Open it, choose a display name and a password. The link works once.
 2. After that, go to the site's address and **sign in** with your email
-   and password.
+   address (the one shown on the page where you chose your password, not
+   your display name) and your password.
 3. If you forget your password, **ask the study team** for a reset link.
    (The "forgot password?" option on the sign-in page only works on sites
    that send email; if this one doesn't, the page will say so.)

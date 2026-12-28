@@ -36,14 +36,26 @@ def find_actor_by_id(con, actor_id: int) -> dict | None:
 
 
 def find_actor_by_email(con, email: str) -> dict | None:
-    row = con.execute(
+    """The account with this address. Spaces around it and capital
+    letters don't count: people type their address as they like, and a
+    phone may capitalise it. An account stored exactly as typed comes
+    first; if only others match and there are several, none is chosen.
+    Mail always goes to the address on the account, never to what was
+    typed."""
+    email = (email or "").strip()
+    if not email:
+        return None
+    rows = con.execute(
         "SELECT id, kind, email, display_name, password_hash, "
         "credentials, created_at, deactivated_at, must_change_password, "
         "terms_version, terms_accepted_at, research_use, research_use_set_at "
-        "FROM actors WHERE email = ?",
+        "FROM actors WHERE lower(email) = lower(?)",
         [email],
-    ).fetchone()
-    return _row_to_actor(row)
+    ).fetchall()
+    exact = [r for r in rows if r[2] == email]
+    if exact or len(rows) == 1:
+        return _row_to_actor((exact or rows)[0])
+    return None
 
 
 def create_actor(

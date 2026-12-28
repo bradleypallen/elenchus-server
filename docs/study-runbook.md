@@ -16,7 +16,9 @@ form, which participants complete here.
 **You need:** the site address and an account — `researcher` or `admin`.
 You get one from an **invitation link**: open it, choose a display name
 and a password (the link works once), and from then on sign in at the
-site's address with your email and password.
+site's address with your email address (not the display name) and password.
+If the browser is signed in to another account when you open the link, the
+page says so and offers to sign out of it first.
 
 | Your account | The button, top right | What you see |
 |---|---|---|
@@ -699,7 +701,8 @@ emailed*, or — in red — **the email could not be sent**. Unless it says
 *also emailed*, **copy the link and send it yourself**, with the
 [Guide for Judges](judge-guide.md). Even when it was emailed, keep the
 link until the person confirms they're in: a mail server accepting a
-message is not the same as it arriving. The link works once and lasts 30
+message is not the same as it arriving, and university mail often puts a
+first message from a new sender in the junk folder. The link works once and lasts 30
 days.
 
 The same goes for a second researcher or another admin: choose that role

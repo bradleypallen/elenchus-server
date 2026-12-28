@@ -5,6 +5,24 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Fixed
+
+- **An invitation opened where someone is already signed in** went to that
+  account and said nothing. The page now names the account and offers to
+  sign out of it and go on, or to stay. A link already used still opens the
+  account.
+- **The sign-up page never said that the email address is what you sign in
+  with**, and a password manager saved the display name, so the next sign-in
+  failed. The page shows the address, marked as the user name, right above
+  the password (`GET /api/auth/invites/{token}` returns it as `email`), and
+  the sign-in page says so when what was typed is not an address.
+- **Capitals and spaces in the address no longer matter** when signing in or
+  asking for a reset or login link. Mail still goes to the address on the
+  account, and a second account whose address differs only in capitals is
+  refused.
+- **An error at every sign-in about a dialectic of another account** used in
+  the same browser before. The page now forgets one it may not open.
+
 ## [0.32.0] — 2026-12-27
 
 ### Added

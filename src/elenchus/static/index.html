@@ -317,7 +317,9 @@ async function api(path, opts = {}) {
     // can swap to the login view; throw so callers don't see undefined.
     window.dispatchEvent(new CustomEvent('elenchus:unauthorized'));
     const err = await res.json().catch(() => ({ detail: 'Not authenticated' }));
-    throw new Error(err.detail || 'Not authenticated');
+    const refused = new Error(err.detail || 'Not authenticated');
+    refused.status = 401;
+    throw refused;
   }
   if (!res.ok) {
     const err = await res.json().catch(() => ({ detail: res.statusText }));
@@ -702,7 +704,11 @@ function Login({ note, onAuthed, onSwitchSignup, onSwitchMagic, onSwitchForgot }
         method: 'POST', body: JSON.stringify({ email, password }),
       });
       onAuthed();
-    } catch (e) { setError(e.message); }
+    } catch (e) {
+      setError(e.status === 401 && !email.includes('@')
+        ? 'Sign in with your email address, not your display name.'
+        : e.message);
+    }
     setBusy(false);
   };
 
@@ -722,12 +728,12 @@ function Login({ note, onAuthed, onSwitchSignup, onSwitchMagic, onSwitchForgot }
     >
       <input
         type="email" value={email} onChange={e => setEmail(e.target.value)}
-        placeholder="email" autoFocus style={authInputStyle}
+        placeholder="email address" autoComplete="username" autoFocus style={authInputStyle}
       />
       <input
         type="password" value={password} onChange={e => setPassword(e.target.value)}
         onKeyDown={e => { if (e.key === 'Enter') submit(); }}
-        placeholder="password" style={authInputStyle}
+        placeholder="password" autoComplete="current-password" style={authInputStyle}
       />
       <button onClick={submit} disabled={!email || !password || busy} style={authButtonStyle(!!(email && password) && !busy)}>
         {busy ? '…' : 'SIGN IN'}
@@ -742,6 +748,7 @@ function Signup({ initialToken, onAuthed, onSwitchLogin }) {
   const [password, setPassword] = useState('');
   const [email, setEmail] = useState('');
   const [needsEmail, setNeedsEmail] = useState(false);
+  const [invitedEmail, setInvitedEmail] = useState('');   // the address the invitation was made for
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(null);
   // The notice (notice.py): no account without it; the research-use
@@ -754,13 +761,18 @@ function Signup({ initialToken, onAuthed, onSwitchLogin }) {
   }, []);
 
   // An invitation issued without an email can only be used if this form
-  // asks for one. Ask the server what this token needs.
+  // asks for one; one that has an email shows it, because it is what the
+  // person signs in with. Ask the server what this token needs.
   useEffect(() => {
-    if (!token) { setNeedsEmail(false); return; }
+    if (!token) { setNeedsEmail(false); setInvitedEmail(''); return; }
     let cancelled = false;
     fetch(API + '/api/auth/invites/~', withCode(token))
       .then(r => r.ok ? r.json() : null)
-      .then(info => { if (!cancelled) setNeedsEmail(!!(info && info.needs_email)); })
+      .then(info => {
+        if (cancelled) return;
+        setNeedsEmail(!!(info && info.needs_email));
+        setInvitedEmail((info && info.email) || '');
+      })
       .catch(() => {});
     return () => { cancelled = true; };
   }, [token]);
@@ -810,20 +822,33 @@ function Signup({ initialToken, onAuthed, onSwitchLogin }) {
           placeholder="invite token" style={authInputStyle}
         />
       )}
+      <input
+        value={displayName} onChange={e => setDisplayName(e.target.value)}
+        placeholder="display name (how others here see you)" autoComplete="name"
+        autoFocus={invited} style={authInputStyle}
+      />
+      {/* The address stands directly above the password, and is marked as
+          the user name, so a password manager saves it and not the
+          display name. */}
+      {invitedEmail && (
+        <label style={{ display: 'block', fontSize: afs(11), color: 'var(--text-muted)', fontFamily: 'var(--sans)' }}>
+          You'll sign in with this address:
+          <input
+            type="email" name="email" value={invitedEmail} readOnly autoComplete="username"
+            style={{ ...authInputStyle, marginTop: 4, color: 'var(--text-dim)' }}
+          />
+        </label>
+      )}
       {needsEmail && (
         <input
-          type="email" value={email} onChange={e => setEmail(e.target.value)}
-          placeholder="your email — you'll sign in with it" style={authInputStyle}
+          type="email" name="email" value={email} onChange={e => setEmail(e.target.value)}
+          placeholder="your email — you'll sign in with it" autoComplete="username" style={authInputStyle}
         />
       )}
       <input
-        value={displayName} onChange={e => setDisplayName(e.target.value)}
-        placeholder="display name" autoFocus={invited} style={authInputStyle}
-      />
-      <input
         type="password" value={password} onChange={e => setPassword(e.target.value)}
         onKeyDown={e => { if (e.key === 'Enter') submit(); }}
-        placeholder="choose a password" style={authInputStyle}
+        placeholder="choose a password" autoComplete="new-password" style={authInputStyle}
       />
       <NoticeBlock notice={noticeDoc} accepted={accepted} onAccepted={setAccepted}
         researchUse={researchUse} onResearchUse={setResearchUse} />
@@ -1615,6 +1640,7 @@ function ParticipantPage({ token }) {
 function AuthGate() {
   // Resolution states: 'pending' (initial check in flight), 'login',
   // 'signup', 'magic', 'forgot', 'reset', 'authed', 'study-error',
+  // 'invited-signed-in' (an invitation opened where someone is signed in),
   // 'unreachable' (the server did not answer; a link's code stays in the
   // address, so TRY AGAIN uses it again).
   const [phase, setPhase] = useState('pending');
@@ -1753,6 +1779,20 @@ function AuthGate() {
       }
       try {
         const me = await api('/api/auth/me', { timeoutMs: START_TIMEOUT_MS });
+        if (token) {
+          // An invitation, in a browser where someone is signed in. Still
+          // open: ask, rather than drop them into the other account. Used
+          // or expired: most likely their own old link, so go on.
+          try {
+            await api('/api/auth/invites/~', withCode(token, { timeoutMs: START_TIMEOUT_MS }));
+            setInitialToken(token);
+            setActor(me); setPhase('invited-signed-in');
+            return;
+          } catch (e) {
+            if (e.unreachable) { setPhase('unreachable'); return; }
+            window.history.replaceState({}, '', window.location.pathname);
+          }
+        }
         setActor(me); setPhase('authed');
       } catch (e) {
         if (e.unreachable) {
@@ -1825,6 +1865,34 @@ function AuthGate() {
       onSwitchMagic={() => setPhase('magic')}
       onSwitchForgot={() => setPhase('forgot')}
     />;
+  }
+  if (phase === 'invited-signed-in') {
+    const who = actor.email ? `${actor.display_name} (${actor.email})` : actor.display_name;
+    return (
+      <AuthShell
+        title="You have an invitation"
+        footer={
+          <button style={authLinkStyle} onClick={() => {
+            // The invitation stays good; the link in the email still works.
+            window.history.replaceState({}, '', window.location.pathname);
+            setInitialToken(null); setPhase('authed');
+          }}>not now: stay signed in</button>
+        }
+      >
+        <div style={{ textAlign: 'center', fontSize: afs(13), color: 'var(--text-dim)',
+                      fontFamily: 'var(--sans)', lineHeight: 1.7, padding: '8px 4px', marginBottom: 16 }}>
+          This link creates a new account, but this browser is signed in
+          as <span style={{ color: 'var(--text)' }}>{who}</span>. To use the
+          invitation, sign out of that account first.
+        </div>
+        <button onClick={async () => {
+          try { await api('/api/auth/logout', { method: 'POST' }); } catch (e) {
+            if (e.unreachable) { setPhase('unreachable'); return; }
+          }
+          setActor(null); setPhase('signup');
+        }} style={authButtonStyle(true)}>SIGN OUT AND CONTINUE</button>
+      </AuthShell>
+    );
   }
   if (phase === 'signup') {
     return <Signup
@@ -2075,10 +2143,7 @@ function App() {
     if (actor.kind === 'admin') loadSettings();
     // Restore last-open dialectic on refresh
     const saved = localStorage.getItem('elenchus-current');
-    if (saved) openDialectic(saved).catch(() => {
-      localStorage.removeItem('elenchus-current');
-      setCurrent(null); setCurrentSessionId(null); setState(null); setView('home'); setError(null);
-    });
+    if (saved) openDialectic(saved, null, true);
   }, []);
 
   // ── Study flow actions ──
@@ -2300,7 +2365,10 @@ function App() {
   // `sessionId` is supplied from the home list (session-keyed); the
   // study-participant flow and localStorage restore call without it, so
   // those resolve through the /api/dialectics/{name} alias.
-  const openDialectic = async (name, sessionId = null) => {
+  // `restoring`: the name comes from this browser, not from a list the
+  // person was shown. Someone else may have signed in here since, or it
+  // was deleted: not theirs to see is a 404, and is forgotten in silence.
+  const openDialectic = async (name, sessionId = null, restoring = false) => {
     try {
       const s = sessionId != null
         ? await api(`/api/sessions/${sessionId}`)
@@ -2328,7 +2396,10 @@ function App() {
         ...history,
       ]);
       setView('dialogue');
-    } catch (e) { setError(e.message); }
+    } catch (e) {
+      if (restoring && e.status === 404) { setCurrent(null); return; }
+      setError(e.message);
+    }
   };
 
   const deleteDialectic = async (name, sessionId = null) => {
