@@ -5,6 +5,14 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Changed
+
+- **A topic of one's own no longer asks for an introduction.** The note
+  above the text, and the words in the empty editor and message box, ask
+  what you think, which may be an argument or an open question, and say
+  what the AI does with it. A study session's wording, and what the AI is
+  told, are unchanged.
+
 ### Fixed
 
 - **The RECORDS button named the file with underscores** for a topic named

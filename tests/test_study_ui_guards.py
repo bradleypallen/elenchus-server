@@ -369,10 +369,11 @@ def test_a_topic_of_ones_own_is_worked_on_in_the_same_pane():
     own = src[at : src.index("  const showWritingPane", at)]
     fields = "{ id: current, state: 'own', topic_title: state?.name || current, ...ownText }"
     assert fields in own
-    # It is not rated, so its brief must not say that it is.
-    assert "{own ? WRITE_AN_INTRODUCTION : STUDY_TASK_INSTRUCTION}" in pane
-    at = src.index("const WRITE_AN_INTRODUCTION =")
-    assert "rated" not in src[at : src.index(";", at)]
+    # It is not rated, and need not be an introduction: a brief of its own.
+    assert "{own ? OWN_TOPIC_BRIEF : STUDY_TASK_INSTRUCTION}" in pane
+    at = src.index("const OWN_TOPIC_BRIEF =")
+    brief = src[at : src.index(";", at)]
+    assert "rated" not in brief and "introduction" not in brief and "study" not in brief
     # The pane knows no route of its own: it is told where the text is.
     assert "/api/" not in pane and "dxPath" not in pane
 
