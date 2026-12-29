@@ -2462,7 +2462,7 @@ function App() {
       const opp = res.response
         ? res.response
         : (res.new_tensions?.length
-            ? '(Raised a new challenge. Press CHALLENGES to see it.)'
+            ? '(Raised a new tension. Press TENSIONS to see it.)'
             : (res.speech_acts?.length ? '(Updated your claims.)' : ''));
       if (opp) {
         setMessages(prev => [...prev, {
@@ -2514,7 +2514,7 @@ function App() {
       setStudySession(res.session);
       setTextRead(res.text_read);
       const opening = res.response
-        || (res.new_tensions?.length ? '(Raised a new challenge. Press CHALLENGES to see it.)'
+        || (res.new_tensions?.length ? '(Raised a new tension. Press TENSIONS to see it.)'
             : (res.speech_acts?.length ? '(Read your draft and noted your claims.)' : ''));
       setMessages(prev => [
         ...prev,
@@ -2786,8 +2786,8 @@ function App() {
           {[
             { key: 'commit', label: 'Claims you make' },
             { key: 'deny', label: 'Claims you reject' },
-            { key: 'tension', label: 'Challenges' },
-            { key: 'imp', label: 'Conclusions' },
+            { key: 'tension', label: 'Tensions' },
+            { key: 'imp', label: 'What you agree follows' },
             { key: 'opp', label: 'The AI' },
           ].map(({ key, label }) => (
             <div key={key} style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 8 }}>
@@ -2851,7 +2851,7 @@ function App() {
               well-informed colleague would want to read before working in
               the area — while working with an AI.{studySession.condition === 'baseline'
                 ? ' The AI is an ordinary assistant: ask it what you need.'
-                : ' The AI will read what you say as claims and point out where two of them may not both hold; you say whether that follows, or change your text.'} Two or three paragraphs,
+                : ' The AI will read what you say as claims and point out tensions, places where two things you have said may not both hold; you say whether that follows, or change your text.'} Two or three paragraphs,
               in your own words. There is nothing to prepare and no reference
               material: what we want on the page is what you actually believe
               about how the concepts fit together. The AI is a working
@@ -3096,7 +3096,7 @@ function App() {
                   <div>
                     <div style={{ fontSize: fs(13), fontFamily: 'var(--sans)', marginBottom: 2 }}>{d.topic}</div>
                     <div style={{ fontSize: fs(10), color: 'var(--text-muted)' }}>
-                      {countOf(d.commitments, 'claim')} · {d.denials} rejected · {countOf(d.tensions, 'open challenge')} · {countOf(d.implications, 'conclusion')} accepted
+                      {countOf(d.commitments, 'claim')} · {d.denials} rejected · {countOf(d.tensions, 'open tension')} · {d.implications} accepted
                       {d.looked_at && <span style={{ color: 'var(--tension)' }}> · looked at by an administrator {d.looked_at.count}×</span>}
                     </div>
                   </div>
@@ -3257,7 +3257,7 @@ function App() {
           {!isBaseline && (
           <button
             onClick={() => setRightVisible(v => !v)}
-            title={rightVisible ? 'Hide challenges' : 'Show challenges'}
+            title={rightVisible ? 'Hide tensions' : 'Show tensions'}
             style={{
               background: rightVisible ? 'var(--surface)' : 'none',
               border: '1px solid var(--border)', borderRadius: 4,
@@ -3265,7 +3265,7 @@ function App() {
               fontSize: fs(10), padding: '2px 8px', lineHeight: 1.4,
               letterSpacing: 1, fontFamily: 'var(--mono)', outline: 'none',
             }}
-          >CHALLENGES {openTensionCount}</button>
+          >TENSIONS {openTensionCount}</button>
           )}
           {!isParticipant && (
           <button
@@ -3450,14 +3450,18 @@ function App() {
       {/* Right: Implications — the focal tension (the rest are queued) and the accepted implications */}
       {showRight && (
         <div style={{ padding: 14, overflowY: 'auto' }}>
-          <div style={{ fontSize: fs(9), letterSpacing: 2, color: 'var(--text-muted)', marginBottom: 8, textTransform: 'uppercase' }}>
-            Challenges
+          <div style={{ fontSize: fs(9), letterSpacing: 2, color: 'var(--text-muted)', marginBottom: 4, textTransform: 'uppercase' }}>
+            Tensions
           </div>
+          {/* The information letter's own words for what a tension is. */}
+          <p style={{ margin: '0 0 8px', fontSize: fs(11), lineHeight: 1.5, fontFamily: 'var(--sans)', color: 'var(--text-dim)' }}>
+            Places where two things you have said may not both hold.
+          </p>
           {s.tensions.length === 0 && s.implications.length === 0 && (
             <div style={{ color: 'var(--text-muted)', fontSize: fs(11), fontStyle: 'italic' }}>None yet</div>
           )}
           {s.tensions.map(t => (
-            <ImplicationCard key={'t'+t.id} item={t} type="tension" onAccept={() => acceptTension(t)} onContest={() => contestTension(t)} loading={loading} fs={fs} atomIds={s.atom_ids} />
+            <ImplicationCard key={'t'+t.id} item={t} type="tension" onAccept={() => acceptTension(t)} onContest={() => contestTension(t)} hasText={showWritingPane} loading={loading} fs={fs} atomIds={s.atom_ids} />
           ))}
           {queuedTensions.length > 0 && (
             <div style={{
@@ -3466,12 +3470,13 @@ function App() {
               fontSize: fs(10), color: 'var(--text-muted)', fontFamily: 'var(--sans)',
               fontStyle: 'italic',
             }}>
-              {countOf(queuedTensions.length, 'more challenge')} waiting. You will see {queuedTensions.length === 1 ? 'it' : 'the next'} once you have answered this one.
+              {countOf(queuedTensions.length, 'more tension')} waiting. You will see {queuedTensions.length === 1 ? 'it' : 'the next'} once you have answered this one.
             </div>
           )}
+          {/* Agreed to follow, not agreed to be true: the person may well have rejected the last claim. */}
           {s.implications.length > 0 && (
             <div style={{ fontSize: fs(9), letterSpacing: 2, color: 'var(--text-muted)', margin: '14px 0 8px', textTransform: 'uppercase' }}>
-              Conclusions you accept
+              What you agree follows
             </div>
           )}
           {s.implications.map((imp, i) => (
@@ -3574,7 +3579,7 @@ function PositionList({ title, color, bgColor, items, onRetract, loading, fs, at
   );
 }
 
-function ImplicationCard({ item, type, onAccept, onContest, loading, fs, atomIds }) {
+function ImplicationCard({ item, type, onAccept, onContest, hasText, loading, fs, atomIds }) {
   const isTension = type === 'tension';
   const color = isTension ? 'var(--tension)' : 'var(--imp)';
   const bg = isTension ? 'var(--tension-bg)' : 'var(--imp-bg)';
@@ -3593,7 +3598,7 @@ function ImplicationCard({ item, type, onAccept, onContest, loading, fs, atomIds
         borderBottom: `1px solid ${border}`,
       }}>
         <span style={{ fontSize: fs(8), fontFamily: 'var(--mono)', color: 'var(--text-muted)' }}>
-          {isTension ? `Challenge T${item.id}` : `Conclusion I${item.id}`}
+          {isTension ? `Tension T${item.id}` : `I${item.id}`}
         </span>
       </div>
       <div style={{ padding: 8 }}>
@@ -3636,14 +3641,19 @@ function ImplicationCard({ item, type, onAccept, onContest, loading, fs, atomIds
         )}
         {isTension && (
           <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginTop: 8 }}>
-            {[['Yes, that follows', onAccept], ["No, it doesn't follow", onContest]].map(([label, act]) => (
-              <button key={label} onClick={act} disabled={loading} style={{
+            {[['Yes, that follows', 'Accept this tension', onAccept], ["No, it doesn't follow", 'Contest this tension', onContest]].map(([label, what, act]) => (
+              <button key={label} title={what} onClick={act} disabled={loading} style={{
                 flex: '1 1 auto', minHeight: 28, padding: '5px 10px', borderRadius: 4,
                 background: 'var(--surface)', border: '1px solid var(--text-muted)', color: 'var(--text)',
                 fontSize: fs(11), fontFamily: 'var(--sans)', lineHeight: 1.3,
                 cursor: loading ? 'default' : 'pointer', opacity: loading ? 0.4 : 1,
               }}>{label}</button>
             ))}
+            {/* The third way to answer. It closes nothing: a tension stays
+                open, with the next one behind it, until one of the two above. */}
+            <p style={{ flexBasis: '100%', margin: 0, fontSize: fs(11), lineHeight: 1.5, fontFamily: 'var(--sans)', color: 'var(--text-dim)' }}>
+              {hasText ? 'Or change your text.' : 'Or withdraw or reword one of your claims.'} This stays here until you answer it.
+            </p>
           </div>
         )}
       </div>
@@ -3688,15 +3698,9 @@ function countOf(n, noun) {
   return `${n} ${noun}${n === 1 ? '' : 's'}`;
 }
 
-// A button's message is sent, stored and exported in the protocol's own
-// words, which the opponent's prompt relies on; the page shows it in plain ones.
-function plainAct(text) {
-  return String(text || '')
-    .replace(/^I accept tension (T\d+)\.$/, 'Yes, that follows. (Challenge $1)')
-    .replace(/^I contest tension (T\d+)\.$/, "No, that doesn't follow. (Challenge $1)")
-    .replace(/^I retract: (".*"\.)$/s, 'I withdraw this claim: $1');
-}
-
+// A respondent's message is shown exactly as it is stored, a button's
+// ("I accept tension T1.") included: the participant reviews this record
+// before release, and an administrator reads it as the conversation.
 function Message({ msg, fs, baseline }) {
   if (msg.role === 'system' || msg.role === 'error') {
     return (
@@ -3733,7 +3737,7 @@ function Message({ msg, fs, baseline }) {
           <div style={{
             fontSize: fs(13), lineHeight: 1.7, whiteSpace: 'pre-wrap',
             color: 'var(--respondent-text)',
-          }}>{plainAct(msg.content)}</div>
+          }}>{msg.content}</div>
         )}
         {isOpp && !baseline && msg.fromText && (
           <div style={{

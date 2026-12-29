@@ -273,9 +273,11 @@ Useful to know when they write to you. One session, roughly 90 minutes:
 
 In one of their two sessions the AI is an ordinary chat assistant. In the
 other it works differently: it keeps track of what they've committed to
-and points out where two things they've said seem to pull against each
-other, which they can accept or contest. **Don't tell participants which
-is which, which is "the new one", or what the study expects to find.**
+and points out *tensions*, places where two things they've said may not
+both hold. They answer each one with *Yes, that follows* or *No, it
+doesn't follow*, and can change their text because of it. **Don't tell
+participants which is which, which is "the new one", or what the study
+expects to find.**
 
 ## 6. Watching progress
 

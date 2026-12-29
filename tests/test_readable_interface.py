@@ -6,6 +6,8 @@ light background, and Accept / Contest as two unlabelled 8-pixel symbols."""
 import re
 from pathlib import Path
 
+from elenchus.dialectical_state import DialecticalState
+
 INDEX = Path(__file__).parent.parent / "src" / "elenchus" / "static" / "index.html"
 
 
@@ -65,13 +67,15 @@ def test_a_tension_shows_its_reason_and_its_answers_are_words():
 
 
 def test_the_working_screen_uses_everyday_words():
-    """The formal vocabulary belongs to the record, not to the page."""
+    """The formal vocabulary belongs to the record, not to the page — but
+    for *tension*, which the information letter, the consent form, the
+    review page and the AI's own replies all use."""
     src = _source()
     screen = src[src.index("// ── Positum ──") : src.index("function PositumMessage(")]
     shown = re.findall(r">([^<>{}=]+)<|(?:title|placeholder|aria-label)=\"([^\"]+)\"", screen)
     text = " ".join(a or b for a, b in shown).lower()
     for word in (
-        "tension",
+        "challenge",
         "commitment",
         "denial",
         "implication",
@@ -81,6 +85,50 @@ def test_the_working_screen_uses_everyday_words():
     ):
         assert word not in text, word
     assert "Resumed dialectic" not in src
+
+
+def test_the_page_says_what_a_tension_is_in_the_letters_words():
+    src = _source()
+    assert "Places where two things you have said may not both hold." in src
+    assert "tensions, places where two things you have said may not both hold;" in src
+
+
+def test_an_accepted_tension_is_not_called_an_accepted_conclusion():
+    """The opponent prefers conclusions the person has rejected, so one
+    claim can stand under *Claims you reject* and under this heading."""
+    src = _source()
+    assert "What you agree follows" in src
+    assert "conclusion" not in src.lower()
+
+
+def test_the_card_offers_the_third_answer_and_says_it_closes_nothing():
+    """The letter: "You accept, refine or contest each one". A tension
+    whose claims are changed or withdrawn is still open."""
+    src = _source()
+    card = src[src.index("function ImplicationCard(") : src.index("function PositumMessage(")]
+    line = card[card.index("{hasText ?") :]
+    line = line[: line.index("</p>")]
+    assert "'Or change your text.'" in line
+    assert "'Or withdraw or reword one of your claims.'" in line
+    assert "This stays here until you answer it." in line
+    # Only a participant has a text beside the conversation.
+    assert "hasText={showWritingPane}" in src
+
+    state = DialecticalState.in_memory("cards")
+    state.commit("A is B")
+    tid = state.add_tension(["A is B"], ["A is C"])
+    state.retract_prop("A is B")
+    assert state.focal_tension["id"] == tid
+
+
+def test_a_respondents_message_is_shown_as_it_is_stored():
+    """The participant reviews the stored transcript before release, and an
+    administrator reads it through the same component."""
+    src = _source()
+    at = src.index("function Message(")
+    message = src[at : src.index("function AdminInvitesTab(", at)]
+    assert "}}>{msg.content}</div>" in message
+    assert ".replace(" not in message
 
 
 def test_a_button_still_sends_the_protocols_own_words():

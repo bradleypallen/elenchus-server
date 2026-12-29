@@ -42,7 +42,7 @@ def test_baseline_never_shows_the_formal_panes():
 def test_baseline_has_no_pane_badges():
     src = _source()
     # The two header badges are each inside a `!isBaseline` guard.
-    for title in ("Show your claims", "Show challenges"):
+    for title in ("Show your claims", "Show tensions"):
         at = src.index(title)
         assert "{!isBaseline && (" in src[at - 400 : at], title
 

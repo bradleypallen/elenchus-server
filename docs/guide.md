@@ -32,18 +32,20 @@ Elenchus implements a formal dialectical protocol. You don't need to know the fo
 
 ### What the page calls things
 
-The page uses everyday words. This guide, the reports and the exported
-records use the protocol's own terms:
+The page uses everyday words, and *tension*, which it explains. This
+guide, the reports and the exported records use the protocol's own terms:
 
 | On the page | In this guide and the records |
 |---|---|
 | Your claims: *claims you make*, *claims you reject* | Position: commitments (C), denials (D) |
 | Withdraw (**×**) | Retract |
-| Challenge | Tension (T) |
 | *Yes, that follows* | Accept a tension |
 | *No, it doesn't follow* | Contest a tension |
-| Conclusions you accept | Material implications (I) |
+| What you agree follows | Material implications (I) |
 | The AI | The opponent |
+
+A button's message stands in the conversation in the protocol's own words
+(*"I accept tension T1."*): the page shows what is stored.
 
 ### Bilateral Position [C : D]
 
@@ -111,7 +113,7 @@ This means your knowledge base behaves nonmonotonically — new information can 
 
 ### Home Screen
 
-When you open Elenchus, you see a list of your existing dialectics (if any) and a form to create a new one. Each dialectic shows its name and counts of commitments, denials, tensions, and implications.
+When you open Elenchus, you see a list of your existing dialectics (if any) and a form to create a new one. Each dialectic shows its name and how many claims you make and reject, how many tensions are open, and how many you have accepted.
 
 - **Create** — enter a name and press Enter or click Create
 - **Resume** — click any existing dialectic to continue where you left off
@@ -126,11 +128,11 @@ The main interface has three columns:
 
 Displays your current bilateral position:
 
-- **Commitments** — listed in green with P-prefixed IDs (P1, P2, ...)
-- **Denials** — listed in pink/red with P-prefixed IDs
-- **Retracted** — greyed-out propositions you've withdrawn
+- **Claims you make** (commitments) — listed in green with P-prefixed IDs (P1, P2, ...)
+- **Claims you reject** (denials) — listed in pink/red with P-prefixed IDs
+- **Withdrawn** (retracted) — greyed-out propositions you've withdrawn
 
-Each proposition has an **×** button to retract it directly.
+The **YOUR CLAIMS** button in the top bar shows or hides this pane. Each proposition has an **×** button to withdraw it directly.
 
 #### Center Column — Chat
 
@@ -138,20 +140,23 @@ The conversation with the opponent. Your messages appear on the right, the oppon
 
 Type naturally in the input box at the bottom. Press Enter to send (Shift+Enter for newlines).
 
-#### Right Column — Implications
+#### Right Column — Tensions
 
-The **CHALLENGES** button in the top bar (with the number still open) shows or hides this pane.
+The **TENSIONS** button in the top bar (with the number still open) shows or hides this pane.
 
-- **Open Tensions (T)** — displayed as implication cards with Accept/Contest buttons. Each shows the premises (from your commitments) above a turnstile line, and the conclusions below. A tension is an implication the opponent proposes; accepting it makes it part of your position.
-- **Material Implications (I)** — accepted tensions, displayed in the same card format.
-- **Contested** — tensions you've rejected, shown in grey.
+- **Tension T1, T2, ...** — one at a time, the next once you have answered. The card shows the premises (from your commitments), *so it follows that*, the conclusion, the opponent's reason, and two buttons.
+- **What you agree follows (I1, I2, ...)** — accepted tensions, now material implications, on the same kind of card. You have agreed that the conclusion *follows*, not that it is true: a claim you reject can stand here too.
+
+A contested tension leaves the pane. It is kept in the records.
 
 ### Tension Resolution
 
-When the opponent proposes a tension, it appears in the right column with two buttons:
+When the opponent proposes a tension, its card has two buttons:
 
-- **Accept** — the tension becomes a material implication immediately. The opponent then discusses what this new implication means for your position.
-- **Contest** — the tension is rejected. The opponent will probe your reasoning.
+- **Yes, that follows** (accept) — the tension becomes a material implication immediately. The opponent then discusses what this new implication means for your position.
+- **No, it doesn't follow** (contest) — the tension is rejected. The opponent will probe your reasoning.
+
+You can also change what the tension rests on: withdraw or reword one of your claims (in a study session, by changing your text). The tension itself stays open, with the next one behind it, until you answer it.
 
 You can also accept or contest tensions through natural language in the chat ("I accept that tension" or "I don't think that follows").
 
@@ -204,7 +209,7 @@ Also in the settings area:
 - **Theme** — light, dark, or high contrast (white on black, no greyed
   text, bright borders)
 - **Font size** — S, M, L, XL
-- **Colors** — customizable colors for commitments, denials, tensions, implications, and opponent messages
+- **Colors** — customizable colors for the claims you make, the claims you reject, tensions, what you agree follows, and the AI's messages
 
 The theme and font size are also on the **sign-in page** and on every
 study screen, under the form, so they can be set before signing in and

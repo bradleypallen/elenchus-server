@@ -7,13 +7,19 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Changed
 
-- **Everyday words on the page in place of the protocol's.** A tension is
-  a *challenge*, commitments and denials are *claims you make* and
-  *claims you reject*, material implications are *conclusions you accept*,
-  the opponent is *the AI*; accepting and contesting are *Yes, that
-  follows* and *No, it doesn't follow*. The Elenchus condition's welcome
-  page says so too. What is sent to the model, stored, exported and
-  reported keeps the formal terms (docs/guide.md has the table).
+- **Everyday words on the page in place of the protocol's.** Commitments
+  and denials are *claims you make* and *claims you reject*, material
+  implications are *what you agree follows*, the opponent is *the AI*;
+  accepting and contesting are *Yes, that follows* and *No, it doesn't
+  follow*. *Tension* stays, because the information letter, the consent
+  form, the review page and the AI use it, and the page now says what it
+  is: places where two things you have said may not both hold. What is
+  sent to the model, stored, exported and reported keeps the formal terms
+  (docs/guide.md has the table), and a button's message is shown in the
+  conversation as it is stored.
+- **A tension's card names the third way to answer it**: change your text
+  (outside a study, withdraw or reword a claim). It also says that the
+  tension stays until it is answered, as it always has.
 - **A new session no longer opens with "Resumed dialectic"**, which the
   baseline condition showed as well. A session that is resumed says
   *Picking up where you left off*.
