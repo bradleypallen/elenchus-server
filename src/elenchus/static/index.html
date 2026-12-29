@@ -1204,7 +1204,7 @@ function AccessNotes({ fs, notes, onClose }) {
   return (
     <div style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.55)', zIndex: 50,
                   display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 20 }}>
-      <div role="dialog" aria-label="Who has looked at this dialectic" style={{ width: '100%', maxWidth: 520, maxHeight: '80vh', overflowY: 'auto',
+      <div role="dialog" aria-label="Who has looked at this topic" style={{ width: '100%', maxWidth: 520, maxHeight: '80vh', overflowY: 'auto',
                     padding: 20, borderRadius: 8, background: 'var(--surface)', border: '1px solid var(--border)' }}>
         <div style={{ display: 'flex', alignItems: 'baseline', justifyContent: 'space-between', marginBottom: 10 }}>
           <div style={{ fontSize: fs(10), letterSpacing: 2, color: 'var(--text-muted)' }}>WHO HAS LOOKED AT “{notes.name}”</div>
@@ -2410,7 +2410,8 @@ function App() {
                  ...(m.from_text ? { fromText: m.from_text } : {}) };
       });
       setMessages([
-        { role: 'system', content: `Resumed dialectic: ${s.name}` },
+        // Only when there is something to resume: a new session opens clean.
+        ...(history.length ? [{ role: 'system', content: 'Picking up where you left off' }] : []),
         ...history,
       ]);
       setView('dialogue');
@@ -2461,8 +2462,8 @@ function App() {
       const opp = res.response
         ? res.response
         : (res.new_tensions?.length
-            ? '(Proposed a new tension — see the Tensions pane.)'
-            : (res.speech_acts?.length ? '(Updated the position.)' : ''));
+            ? '(Raised a new challenge. Press CHALLENGES to see it.)'
+            : (res.speech_acts?.length ? '(Updated your claims.)' : ''));
       if (opp) {
         setMessages(prev => [...prev, {
           role: 'opponent', content: opp, fromText: res.from_text,
@@ -2513,8 +2514,8 @@ function App() {
       setStudySession(res.session);
       setTextRead(res.text_read);
       const opening = res.response
-        || (res.new_tensions?.length ? '(Proposed a new tension — see the Tensions pane.)'
-            : (res.speech_acts?.length ? '(Read your draft and updated the position.)' : ''));
+        || (res.new_tensions?.length ? '(Raised a new challenge. Press CHALLENGES to see it.)'
+            : (res.speech_acts?.length ? '(Read your draft and noted your claims.)' : ''));
       setMessages(prev => [
         ...prev,
         { role: 'respondent', content: studyText, positum: true },
@@ -2783,11 +2784,11 @@ function App() {
             COLORS
           </label>
           {[
-            { key: 'commit', label: 'Commitments' },
-            { key: 'deny', label: 'Denials' },
-            { key: 'tension', label: 'Tensions' },
-            { key: 'imp', label: 'Implications' },
-            { key: 'opp', label: 'Opponent' },
+            { key: 'commit', label: 'Claims you make' },
+            { key: 'deny', label: 'Claims you reject' },
+            { key: 'tension', label: 'Challenges' },
+            { key: 'imp', label: 'Conclusions' },
+            { key: 'opp', label: 'The AI' },
           ].map(({ key, label }) => (
             <div key={key} style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 8 }}>
               <input type="color" value={displayPrefs.colors[key]}
@@ -2850,7 +2851,7 @@ function App() {
               well-informed colleague would want to read before working in
               the area — while working with an AI.{studySession.condition === 'baseline'
                 ? ' The AI is an ordinary assistant: ask it what you need.'
-                : ' The AI will read what you say as claims and point out where two of them may not both hold; you accept, refine or contest.'} Two or three paragraphs,
+                : ' The AI will read what you say as claims and point out where two of them may not both hold; you say whether that follows, or change your text.'} Two or three paragraphs,
               in your own words. There is nothing to prepare and no reference
               material: what we want on the page is what you actually believe
               about how the concepts fit together. The AI is a working
@@ -3036,7 +3037,7 @@ function App() {
               Elenchus
             </h1>
             <p style={{ color: 'var(--text-dim)', fontSize: fs(13), fontFamily: 'var(--sans)', lineHeight: 1.8 }}>
-              Develop bilateral positions through prover-skeptic dialogue.
+              Think a subject through by having what you say about it questioned.
             </p>
           </div>
 
@@ -3049,14 +3050,14 @@ function App() {
           {/* New dialectic */}
           <div style={{ marginBottom: 32 }}>
             <label style={{ fontSize: fs(10), letterSpacing: 2, color: 'var(--text-muted)', display: 'block', marginBottom: 8 }}>
-              NEW DIALECTIC
+              NEW TOPIC
             </label>
             <div style={{ display: 'flex', gap: 8 }}>
               <input
                 value={newName}
                 onChange={e => setNewName(e.target.value)}
                 onKeyDown={e => { if (e.key === 'Enter') createDialectic(); }}
-                placeholder="Topic of inquiry..."
+                placeholder="What do you want to think through?"
                 style={{
                   flex: 1, padding: '12px 14px', background: 'var(--surface)',
                   border: '1px solid var(--border)', borderRadius: 6,
@@ -3095,7 +3096,7 @@ function App() {
                   <div>
                     <div style={{ fontSize: fs(13), fontFamily: 'var(--sans)', marginBottom: 2 }}>{d.topic}</div>
                     <div style={{ fontSize: fs(10), color: 'var(--text-muted)' }}>
-                      C:{d.commitments} · D:{d.denials} · T:{d.tensions} · I:{d.implications}
+                      {countOf(d.commitments, 'claim')} · {d.denials} rejected · {countOf(d.tensions, 'open challenge')} · {countOf(d.implications, 'conclusion')} accepted
                       {d.looked_at && <span style={{ color: 'var(--tension)' }}> · looked at by an administrator {d.looked_at.count}×</span>}
                     </div>
                   </div>
@@ -3127,21 +3128,21 @@ function App() {
       <div style={{ height: '100%', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
         <div style={{ maxWidth: 620, width: '100%', padding: 48 }}>
           <div style={{ fontSize: fs(10), letterSpacing: 2, color: 'var(--text-muted)', marginBottom: 8 }}>
-            POSITUM · {current}
+            YOUR STARTING POINT · {current}
           </div>
           <p style={{
             color: 'var(--text-dim)', fontSize: fs(14), fontFamily: 'var(--sans)',
             lineHeight: 1.8, marginBottom: 24,
           }}>
-            State your initial position in your own words. The opponent will extract
-            commitments and begin the dialectic.
+            Say what you think about this, in your own words. The AI will pick out the
+            claims you make and begin to question them.
           </p>
           <textarea
             ref={inputRef}
             value={input}
             onChange={e => setInput(e.target.value)}
             onKeyDown={e => { if (e.key === 'Enter' && e.metaKey) submitPositum(); }}
-            placeholder="State your position..."
+            placeholder="What do you think, and why?"
             rows={8}
             style={{
               width: '100%', padding: 16, background: 'var(--surface)',
@@ -3162,7 +3163,7 @@ function App() {
                 fontSize: fs(12), cursor: input.trim() ? 'pointer' : 'default',
                 letterSpacing: 1, opacity: input.trim() && !loading ? 1 : 0.3,
               }}
-            >{loading ? 'THINKING...' : 'SUBMIT POSITUM'}</button>
+            >{loading ? 'THINKING...' : 'BEGIN'}</button>
           </div>
           {settingsModal}
         </div>
@@ -3243,7 +3244,7 @@ function App() {
           {!isBaseline && (
           <button
             onClick={() => setLeftVisible(v => !v)}
-            title={leftVisible ? 'Hide position pane' : 'Show position pane'}
+            title={leftVisible ? 'Hide your claims' : 'Show your claims'}
             style={{
               background: leftVisible ? 'var(--surface)' : 'none',
               border: '1px solid var(--border)', borderRadius: 4,
@@ -3251,12 +3252,12 @@ function App() {
               fontSize: fs(10), padding: '2px 8px', lineHeight: 1.4,
               letterSpacing: 1, fontFamily: 'var(--mono)', outline: 'none',
             }}
-          >POSITION C:{s.commitments.length} D:{s.denials.length}</button>
+          >YOUR CLAIMS {leftCount}</button>
           )}
           {!isBaseline && (
           <button
             onClick={() => setRightVisible(v => !v)}
-            title={rightVisible ? 'Hide implications pane' : 'Show implications pane'}
+            title={rightVisible ? 'Hide challenges' : 'Show challenges'}
             style={{
               background: rightVisible ? 'var(--surface)' : 'none',
               border: '1px solid var(--border)', borderRadius: 4,
@@ -3264,7 +3265,7 @@ function App() {
               fontSize: fs(10), padding: '2px 8px', lineHeight: 1.4,
               letterSpacing: 1, fontFamily: 'var(--mono)', outline: 'none',
             }}
-          >IMPLICATIONS T:{openTensionCount} I:{s.implications.length}</button>
+          >CHALLENGES {openTensionCount}</button>
           )}
           {!isParticipant && (
           <button
@@ -3317,7 +3318,7 @@ function App() {
                 setMessages(prev => [...prev, { role: 'error', content: `Records download failed: ${e.message}` }]);
               }
             }}
-            title="Download this dialectic's raw records: state, transcript, turn log, state events"
+            title="Download everything recorded for this topic"
             style={{
               background: 'none', border: '1px solid var(--border)', borderRadius: 4,
               color: 'var(--text-muted)', cursor: 'pointer', fontSize: fs(10),
@@ -3332,7 +3333,7 @@ function App() {
               try { setAccessNotes(await api(dxPath('/access'))); }
               catch (e) { setMessages(prev => [...prev, { role: 'error', content: `Could not load the access notes: ${e.message}` }]); }
             }}
-            title="Who has looked at this dialectic besides you"
+            title="Who has looked at this topic besides you"
             style={{
               background: 'none', border: '1px solid var(--border)', borderRadius: 4,
               color: 'var(--text-muted)', cursor: 'pointer', fontSize: fs(10),
@@ -3392,12 +3393,12 @@ function App() {
       {/* Left: Position */}
       {showLeft && (
         <div style={{ padding: 14, overflowY: 'auto' }}>
-          <PositionList title="Commitments" color="var(--commit)" bgColor="var(--commit-bg)" items={s.commitments} onRetract={retractProp} loading={loading} fs={fs} atomIds={s.atom_ids} />
-          <PositionList title="Denials" color="var(--deny)" bgColor="var(--deny-bg)" items={s.denials} onRetract={retractProp} loading={loading} fs={fs} atomIds={s.atom_ids} />
+          <PositionList title="Claims you make" color="var(--commit)" bgColor="var(--commit-bg)" items={s.commitments} onRetract={retractProp} loading={loading} fs={fs} atomIds={s.atom_ids} />
+          <PositionList title="Claims you reject" color="var(--deny)" bgColor="var(--deny-bg)" items={s.denials} onRetract={retractProp} loading={loading} fs={fs} atomIds={s.atom_ids} />
           {s.retracted?.length > 0 && (
             <div style={{ marginBottom: 16 }}>
               <div style={{ fontSize: fs(9), letterSpacing: 2, color: 'var(--text-muted)', marginBottom: 6, textTransform: 'uppercase' }}>
-                Retracted
+                Withdrawn
               </div>
               {s.retracted.map((p, i) => {
                 const aid = s.atom_ids && s.atom_ids[p];
@@ -3431,7 +3432,7 @@ function App() {
         {messages.map((msg, i) => <Message key={i} msg={msg} fs={fs} baseline={isBaseline} />)}
         {loading && (
           <div style={{ color: 'var(--text-muted)', fontSize: fs(12), fontStyle: 'italic', padding: '8px 0' }}>
-            {isBaseline ? 'The assistant is thinking…' : 'Opponent is considering...'}
+            {isBaseline ? 'The assistant is thinking…' : 'The AI is thinking…'}
           </div>
         )}
         <div ref={msgEnd} />
@@ -3450,10 +3451,10 @@ function App() {
       {showRight && (
         <div style={{ padding: 14, overflowY: 'auto' }}>
           <div style={{ fontSize: fs(9), letterSpacing: 2, color: 'var(--text-muted)', marginBottom: 8, textTransform: 'uppercase' }}>
-            Implications
+            Challenges
           </div>
           {s.tensions.length === 0 && s.implications.length === 0 && (
-            <div style={{ color: 'var(--text-muted)', fontSize: fs(11), fontStyle: 'italic' }}>No implications yet</div>
+            <div style={{ color: 'var(--text-muted)', fontSize: fs(11), fontStyle: 'italic' }}>None yet</div>
           )}
           {s.tensions.map(t => (
             <ImplicationCard key={'t'+t.id} item={t} type="tension" onAccept={() => acceptTension(t)} onContest={() => contestTension(t)} loading={loading} fs={fs} atomIds={s.atom_ids} />
@@ -3465,7 +3466,12 @@ function App() {
               fontSize: fs(10), color: 'var(--text-muted)', fontFamily: 'var(--sans)',
               fontStyle: 'italic',
             }}>
-              {queuedTensions.length} more tension{queuedTensions.length === 1 ? '' : 's'} queued — surface after this one resolves
+              {countOf(queuedTensions.length, 'more challenge')} waiting. You will see {queuedTensions.length === 1 ? 'it' : 'the next'} once you have answered this one.
+            </div>
+          )}
+          {s.implications.length > 0 && (
+            <div style={{ fontSize: fs(9), letterSpacing: 2, color: 'var(--text-muted)', margin: '14px 0 8px', textTransform: 'uppercase' }}>
+              Conclusions you accept
             </div>
           )}
           {s.implications.map((imp, i) => (
@@ -3501,7 +3507,7 @@ function App() {
             ? 'Write a first draft of your introduction in the editor — the conversation starts from it.'
             : isBaseline
               ? 'Message the assistant…'
-              : 'Speak naturally — commit, deny, respond to tensions, refine your position...'}
+              : 'Reply in your own words: agree, disagree, or explain…'}
           rows={2}
           style={{
             flex: 1, padding: '10px 14px', background: 'var(--surface)',
@@ -3540,7 +3546,7 @@ function PositionList({ title, color, bgColor, items, onRetract, loading, fs, at
         {title}
       </div>
       {items.length === 0 && (
-        <div style={{ color: 'var(--text-muted)', fontSize: fs(11), fontStyle: 'italic' }}>∅</div>
+        <div style={{ color: 'var(--text-muted)', fontSize: fs(11), fontStyle: 'italic' }}>None yet</div>
       )}
       {items.map((p, i) => {
         const aid = atomIds && atomIds[p];
@@ -3560,7 +3566,7 @@ function PositionList({ title, color, bgColor, items, onRetract, loading, fs, at
               background: 'none', border: 'none', color: 'var(--text-muted)',
               cursor: loading ? 'default' : 'pointer', fontSize: fs(14), minWidth: 24, minHeight: 24, padding: 0, flexShrink: 0, lineHeight: 1,
               opacity: loading ? 0.3 : 1,
-            }} title="Retract" aria-label={`Retract: ${p}`}>×</button>
+            }} title="Withdraw this claim" aria-label={`Withdraw: ${p}`}>×</button>
           </div>
         );
       })}
@@ -3587,7 +3593,7 @@ function ImplicationCard({ item, type, onAccept, onContest, loading, fs, atomIds
         borderBottom: `1px solid ${border}`,
       }}>
         <span style={{ fontSize: fs(8), fontFamily: 'var(--mono)', color: 'var(--text-muted)' }}>
-          {isTension ? `T${item.id}` : `I${item.id}`}
+          {isTension ? `Challenge T${item.id}` : `Conclusion I${item.id}`}
         </span>
       </div>
       <div style={{ padding: 8 }}>
@@ -3630,7 +3636,7 @@ function ImplicationCard({ item, type, onAccept, onContest, loading, fs, atomIds
         )}
         {isTension && (
           <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginTop: 8 }}>
-            {[['Accept', onAccept], ['Contest', onContest]].map(([label, act]) => (
+            {[['Yes, that follows', onAccept], ["No, it doesn't follow", onContest]].map(([label, act]) => (
               <button key={label} onClick={act} disabled={loading} style={{
                 flex: '1 1 auto', minHeight: 28, padding: '5px 10px', borderRadius: 4,
                 background: 'var(--surface)', border: '1px solid var(--text-muted)', color: 'var(--text)',
@@ -3677,6 +3683,20 @@ function describeReading(r) {
   return `${source}: ${parts.join(', ')}.`;
 }
 
+// "1 claim", "3 claims".
+function countOf(n, noun) {
+  return `${n} ${noun}${n === 1 ? '' : 's'}`;
+}
+
+// A button's message is sent, stored and exported in the protocol's own
+// words, which the opponent's prompt relies on; the page shows it in plain ones.
+function plainAct(text) {
+  return String(text || '')
+    .replace(/^I accept tension (T\d+)\.$/, 'Yes, that follows. (Challenge $1)')
+    .replace(/^I contest tension (T\d+)\.$/, "No, that doesn't follow. (Challenge $1)")
+    .replace(/^I retract: (".*"\.)$/s, 'I withdraw this claim: $1');
+}
+
 function Message({ msg, fs, baseline }) {
   if (msg.role === 'system' || msg.role === 'error') {
     return (
@@ -3689,7 +3709,7 @@ function Message({ msg, fs, baseline }) {
 
   const isOpp = msg.role === 'opponent';
   // The baseline condition is an ordinary assistant: no protocol vocabulary.
-  const who = baseline ? (isOpp ? 'Assistant' : 'You') : (isOpp ? 'Opponent' : 'Respondent');
+  const who = baseline ? (isOpp ? 'Assistant' : 'You') : (isOpp ? 'AI' : 'You');
   if (msg.positum) return <PositumMessage msg={msg} fs={fs} who={who} />;
   return (
     <div style={{ display: 'flex', justifyContent: isOpp ? 'flex-start' : 'flex-end' }}>
@@ -3713,7 +3733,7 @@ function Message({ msg, fs, baseline }) {
           <div style={{
             fontSize: fs(13), lineHeight: 1.7, whiteSpace: 'pre-wrap',
             color: 'var(--respondent-text)',
-          }}>{msg.content}</div>
+          }}>{plainAct(msg.content)}</div>
         )}
         {isOpp && !baseline && msg.fromText && (
           <div style={{
@@ -8417,7 +8437,7 @@ function WritingPane({ fs, studySession, text, setText, textRead, setTextRead, u
           <span style={{ color: saveState === 'error' ? 'var(--deny)' : 'var(--text-muted)' }}>{saveLabel}</span>
           {positumPending && (
             <button onClick={onBeginDialogue} disabled={!positumReady || busy || !loaded || timeUp || paused}
-              title={positumReady ? 'Send this draft as your opening position and start the conversation' : 'Write a little more first'}
+              title={positumReady ? 'Send this draft and start the conversation' : 'Write a little more first'}
               style={{
                 padding: '6px 12px', border: 'none', borderRadius: 4, letterSpacing: 1, fontWeight: 500,
                 fontSize: fs(10), fontFamily: 'var(--mono)',

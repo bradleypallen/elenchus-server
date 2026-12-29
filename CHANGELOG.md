@@ -7,8 +7,17 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Changed
 
-- **The answers to a tension are buttons with words**, *Accept* and
-  *Contest*, under the claims they answer. They were an empty box and a
+- **Everyday words on the page in place of the protocol's.** A tension is
+  a *challenge*, commitments and denials are *claims you make* and
+  *claims you reject*, material implications are *conclusions you accept*,
+  the opponent is *the AI*; accepting and contesting are *Yes, that
+  follows* and *No, it doesn't follow*. The Elenchus condition's welcome
+  page says so too. What is sent to the model, stored, exported and
+  reported keeps the formal terms (docs/guide.md has the table).
+- **A new session no longer opens with "Resumed dialectic"**, which the
+  baseline condition showed as well. A session that is resumed says
+  *Picking up where you left off*.
+- **The answers to a tension are buttons with words**, under the claims they answer. They were an empty box and a
   cross, 8 pixels wide, named only on hover, and the cross was also the
   sign for retracting a claim.
 - **A tension shows the opponent's reason for it**, which was stored but

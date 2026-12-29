@@ -30,6 +30,21 @@ That's it. You're now in a Socratic dialogue with an LLM opponent. Read on to un
 
 Elenchus implements a formal dialectical protocol. You don't need to know the formalism to use it, but understanding the core concepts will help you get more out of the system.
 
+### What the page calls things
+
+The page uses everyday words. This guide, the reports and the exported
+records use the protocol's own terms:
+
+| On the page | In this guide and the records |
+|---|---|
+| Your claims: *claims you make*, *claims you reject* | Position: commitments (C), denials (D) |
+| Withdraw (**×**) | Retract |
+| Challenge | Tension (T) |
+| *Yes, that follows* | Accept a tension |
+| *No, it doesn't follow* | Contest a tension |
+| Conclusions you accept | Material implications (I) |
+| The AI | The opponent |
+
 ### Bilateral Position [C : D]
 
 Your position has two sides:
@@ -125,7 +140,7 @@ Type naturally in the input box at the bottom. Press Enter to send (Shift+Enter 
 
 #### Right Column — Implications
 
-The **IMPLICATIONS** button in the top bar (with counts of open tensions, T, and accepted implications, I) shows or hides this pane.
+The **CHALLENGES** button in the top bar (with the number still open) shows or hides this pane.
 
 - **Open Tensions (T)** — displayed as implication cards with Accept/Contest buttons. Each shows the premises (from your commitments) above a turnstile line, and the conclusions below. A tension is an implication the opponent proposes; accepting it makes it part of your position.
 - **Material Implications (I)** — accepted tensions, displayed in the same card format.

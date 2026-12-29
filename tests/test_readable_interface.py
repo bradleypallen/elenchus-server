@@ -62,3 +62,30 @@ def test_a_tension_shows_its_reason_and_its_answers_are_words():
     assert "{item.reason}" in card
     assert "&#9744;" not in card and "&times;" not in card
     assert "onAccept]" in card and "onContest]" in card
+
+
+def test_the_working_screen_uses_everyday_words():
+    """The formal vocabulary belongs to the record, not to the page."""
+    src = _source()
+    screen = src[src.index("// ── Positum ──") : src.index("function PositumMessage(")]
+    shown = re.findall(r">([^<>{}=]+)<|(?:title|placeholder|aria-label)=\"([^\"]+)\"", screen)
+    text = " ".join(a or b for a, b in shown).lower()
+    for word in (
+        "tension",
+        "commitment",
+        "denial",
+        "implication",
+        "opponent",
+        "positum",
+        "retract",
+    ):
+        assert word not in text, word
+    assert "Resumed dialectic" not in src
+
+
+def test_a_button_still_sends_the_protocols_own_words():
+    """The opponent's prompt and the exports rely on these exact messages."""
+    src = _source()
+    for message in ("`I accept tension T${t.id}.`", "`I contest tension T${t.id}.`"):
+        assert message in src, message
+    assert '`I retract: "${prop}".`' in src
