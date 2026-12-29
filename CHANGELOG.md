@@ -5,6 +5,8 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.34.0] — 2026-12-29
+
 ### Added
 
 - **Every dialectic has a text, as a study session does.** A new topic
