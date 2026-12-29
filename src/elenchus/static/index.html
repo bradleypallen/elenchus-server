@@ -3301,8 +3301,7 @@ function App() {
                   const err = await res.json().catch(() => ({ detail: res.statusText }));
                   throw new Error((err.detail && err.detail.user_message) || err.detail || res.statusText);
                 }
-                const m = (res.headers.get('Content-Disposition') || '').match(/filename="([^"]+)"/);
-                saveBlob(await res.blob(), m ? m[1] : `${current}.tar.gz`);
+                saveBlob(await res.blob(), downloadName(res.headers.get('Content-Disposition')) || `${current}.tar.gz`);
               } catch (e) {
                 setMessages(prev => [...prev, { role: 'error', content: `Records download failed: ${e.message}` }]);
               }

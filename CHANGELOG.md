@@ -5,6 +5,11 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Fixed
+
+- **The RECORDS button named the file with underscores** for a topic named
+  outside the Latin alphabet. The download itself worked from 0.34.1.
+
 ## [0.34.1] — 2026-12-29
 
 ### Fixed

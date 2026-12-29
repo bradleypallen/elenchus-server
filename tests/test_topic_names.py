@@ -142,3 +142,6 @@ def test_the_browser_remembers_a_topic_by_its_number():
 def test_every_download_is_named_through_the_one_helper():
     source = Path(srv.__file__).read_text(encoding="utf-8")
     assert source.count('"Content-Disposition"') == 1
+    # The page too: whatever reads the header reads the encoded form first.
+    read = INDEX.count("headers.get('Content-Disposition')")
+    assert read == INDEX.count("downloadName(res.headers.get('Content-Disposition'))") == 2
