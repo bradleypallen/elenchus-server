@@ -400,8 +400,36 @@ async function postForBlob(path, body) {
     e.detail = d; e.status = res.status;
     throw e;
   }
-  const m = (res.headers.get('Content-Disposition') || '').match(/filename="([^"]+)"/);
-  return { blob: await res.blob(), filename: m ? m[1] : null };
+  return { blob: await res.blob(), filename: downloadName(res.headers.get('Content-Disposition')) };
+}
+
+// The name a download was given: the encoded form where there is one,
+// which a name outside the Latin alphabet needs (server: _attachment).
+function downloadName(header) {
+  const encoded = (header || '').match(/filename\*=UTF-8''([^;]+)/i);
+  if (encoded) { try { return decodeURIComponent(encoded[1]); } catch (e) {} }
+  const plain = (header || '').match(/filename="([^"]+)"/);
+  return plain ? plain[1] : null;
+}
+
+// The topic that was open, for the next time the page is loaded. Its
+// session number goes with its name, because only the number is always an
+// address: a name may hold a "/". The two are kept as a pair, so that a
+// number is never used with another topic's name.
+function rememberTopic(name, sessionId) {
+  if (!name) {
+    localStorage.removeItem('elenchus-current');
+    localStorage.removeItem('elenchus-current-session');
+    return;
+  }
+  localStorage.setItem('elenchus-current', name);
+  if (sessionId != null) localStorage.setItem('elenchus-current-session', JSON.stringify({ name, id: sessionId }));
+}
+function rememberedSession(name) {
+  try {
+    const pair = JSON.parse(localStorage.getItem('elenchus-current-session'));
+    return pair && pair.name === name ? pair.id : null;
+  } catch (e) { return null; }
 }
 
 function saveBlob(blob, filename) {
@@ -2130,10 +2158,7 @@ function App() {
   // A pane opening, or the writing pane appearing, changes what fits.
   useEffect(() => { applyFit(leftWidth, rightWidth); }, [showLeft, showRight, showWritingPane]);
 
-  useEffect(() => {
-    if (current) localStorage.setItem('elenchus-current', current);
-    else localStorage.removeItem('elenchus-current');
-  }, [current]);
+  useEffect(() => { rememberTopic(current, currentSessionId); }, [current, currentSessionId]);
   useEffect(() => { localStorage.setItem('elenchus-left-w', leftWidth); }, [leftWidth]);
   useEffect(() => { localStorage.setItem('elenchus-right-w', rightWidth); }, [rightWidth]);
   useEffect(() => { localStorage.setItem('elenchus-left-visible', leftVisible ? '1' : '0'); }, [leftVisible]);
@@ -2166,7 +2191,7 @@ function App() {
     if (actor.kind === 'admin') loadSettings();
     // Restore last-open dialectic on refresh
     const saved = localStorage.getItem('elenchus-current');
-    if (saved) openDialectic(saved, null, true);
+    if (saved) openDialectic(saved, rememberedSession(saved), true);
   }, []);
 
   // The list shows how many claims and tensions each topic has, so it is
@@ -2328,7 +2353,7 @@ function App() {
 
   // Build a dialectic-verb URL. Session-keyed when we hold a session id
   // (normal flow), else name-keyed via the retained alias (participant
-  // flow + localStorage restore).
+  // flow).
   const dxPath = (suffix = '') => currentSessionId != null
     ? `/api/sessions/${currentSessionId}${suffix}`
     : `/api/dialectics/${encodeURIComponent(current)}${suffix}`;
@@ -2387,9 +2412,9 @@ function App() {
     } catch (e) { setError(e.message); }
   };
 
-  // `sessionId` is supplied from the home list (session-keyed); the
-  // study-participant flow and localStorage restore call without it, so
-  // those resolve through the /api/dialectics/{name} alias.
+  // `sessionId` is supplied from the home list, and from what this
+  // browser remembers after a reload; the study-participant flow calls
+  // without it and resolves through the /api/dialectics/{name} alias.
   // `restoring`: the name comes from this browser, not from a list the
   // person was shown. Someone else may have signed in here since, or it
   // was deleted: not theirs to see is a 404, and is forgotten in silence.

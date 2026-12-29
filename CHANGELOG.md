@@ -5,6 +5,19 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Fixed
+
+- **A topic with a "/" in its name was not reopened when the page was
+  reloaded**; one landed on the home page. The browser now remembers the
+  topic's number with its name.
+- **A topic named outside the Latin alphabet could not be downloaded**, as
+  a PDF or as records: the name was put in a header that holds Latin
+  letters only.
+- **A name too long to be a file name** gave a bare error and left a file
+  behind, so that the name could not be tried again. It is refused with a
+  sentence before anything is made: about 200 characters in English,
+  fewer in an alphabet whose letters take more room.
+
 ## [0.34.0] — 2026-12-29
 
 ### Added

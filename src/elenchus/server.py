@@ -20,6 +20,7 @@ import time
 from collections.abc import AsyncGenerator
 from contextlib import asynccontextmanager
 from datetime import UTC, datetime, timedelta
+from urllib.parse import quote
 
 from fastapi import BackgroundTasks, Depends, FastAPI, HTTPException, Request, Response
 from fastapi.responses import FileResponse, HTMLResponse
@@ -70,7 +71,7 @@ from . import integrity as integrity_mod
 from . import provider_report as provider_report_mod
 from .db import get_registry, init_registry
 from .db import platform as pdb
-from .db.registry import SWEEP_INTERVAL_SECONDS
+from .db.registry import SWEEP_INTERVAL_SECONDS, sanitize_base_name
 from .dialectical_state import DialecticalState
 from .llm_client import ChatCategory, configured_limits
 from .material_base import QuerySyntaxError
@@ -4567,10 +4568,7 @@ def admin_download_transcript(
     return Response(
         content=text.encode("utf-8"),
         media_type="text/plain; charset=utf-8",
-        headers={
-            "Content-Disposition": f'attachment; filename="{name}"',
-            "Cache-Control": "no-store",
-        },
+        headers={**_attachment(name), "Cache-Control": "no-store"},
     )
 
 
@@ -6265,6 +6263,29 @@ def update_settings(req: SettingsUpdate, actor: dict = Depends(auth.require_admi
     return _settings_payload()
 
 
+# The name of a dialectic is the name of its file, and of the folder in its
+# records download, which adds a prefix and the time. A file name is at most
+# 255 bytes (a letter is one byte in English, two in Greek, three in Chinese);
+# past that the file was half made and the name could not be used again.
+_NAME_MAX_BYTES = 200
+_NAME_TOO_LONG = {
+    "name_too_long": True,
+    "user_message": "That name is too long. Give the topic a shorter one: what you want "
+    "to say about it goes in your text.",
+}
+
+
+def _attachment(filename: str) -> dict:
+    """The header that names a download. A header carries Latin letters
+    only, so a name with any others is sent in the encoded form beside a
+    plain one (RFC 6266), and a browser takes the encoded one."""
+    plain = "".join(c if " " <= c <= "~" and c not in '"\\' else "_" for c in filename)
+    value = f'attachment; filename="{plain}"'
+    if plain != filename:
+        value += f"; filename*=UTF-8''{quote(filename, safe='')}"
+    return {"Content-Disposition": value}
+
+
 @app.post("/api/dialectics")
 def create_dialectic(req: CreateRequest, actor: dict = Depends(auth.current_actor)):
     """Create a new dialectic owned by the current actor.
@@ -6280,6 +6301,9 @@ def create_dialectic(req: CreateRequest, actor: dict = Depends(auth.current_acto
     reg = get_registry()
     # Resolve the actor-scoped path explicitly; we know the owner here
     # so we don't need the platform-DB roundtrip the no-arg form does.
+    if len(sanitize_base_name(name).encode()) > _NAME_MAX_BYTES:
+        logger.info("Dialectic not created: a name of %d characters is too long", len(name))
+        raise HTTPException(422, _NAME_TOO_LONG)
     path = reg.db_path(name, actor_id=actor["id"])
     if os.path.exists(path):
         raise HTTPException(409, f"Dialectic '{name}' already exists")
@@ -6758,9 +6782,7 @@ def download_report_pdf(name: str, actor: dict = Depends(auth.current_actor)):
     return Response(
         content=pdf_bytes,
         media_type="application/pdf",
-        headers={
-            "Content-Disposition": f'attachment; filename="{safe_name} - Elenchus Report.pdf"'
-        },
+        headers=_attachment(f"{safe_name} - Elenchus Report.pdf"),
     )
 
 
@@ -6796,7 +6818,7 @@ def _records_response(filename: str, data: bytes) -> Response:
     return Response(
         content=data,
         media_type="application/gzip",
-        headers={"Content-Disposition": f'attachment; filename="{filename}"'},
+        headers=_attachment(filename),
     )
 
 
@@ -7055,9 +7077,7 @@ def admin_dialectic_pdf(req: ContentAccessRequest, actor: dict = Depends(auth.re
     return Response(
         content=pdf_bytes,
         media_type="application/pdf",
-        headers={
-            "Content-Disposition": f'attachment; filename="{safe_name} - Elenchus Report.pdf"'
-        },
+        headers=_attachment(f"{safe_name} - Elenchus Report.pdf"),
     )
 
 
