@@ -5,6 +5,23 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Changed
+
+- **The answers to a tension are buttons with words**, *Accept* and
+  *Contest*, under the claims they answer. They were an empty box and a
+  cross, 8 pixels wide, named only on hover, and the cross was also the
+  sign for retracting a claim.
+- **A tension shows the opponent's reason for it**, which was stored but
+  not shown, and says that its last claim is meant to follow from the
+  others.
+
+### Fixed
+
+- **Labels that could hardly be read in the light theme**, which is the
+  default: accents chosen for the dark background fell to between 1.3:1
+  and 2.4:1. The light theme has darker ones, at least 4.5:1. A colour a
+  person chose in Settings is kept.
+
 ## [0.33.0] — 2026-12-27
 
 ### Added

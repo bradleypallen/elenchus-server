@@ -294,7 +294,7 @@ def _participant(demo: Demo, base_url: str, token: str, condition: str):
         with contextlib.suppress(Exception):
             from playwright.sync_api import expect
 
-            accept = page.get_by_title("Accept").first
+            accept = page.get_by_role("button", name="Accept").first
             expect(accept).to_be_visible(timeout=8000)
             accept.click()
             page.wait_for_timeout(2500)
