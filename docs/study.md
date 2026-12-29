@@ -42,6 +42,9 @@ once in each **condition**, on a **different topic** each time:
 | `baseline` | An ordinary chat assistant. The participant asks, directs, and keeps what is useful. |
 | `elenchus` | A Socratic *opponent*. As the participant states a position, the system reads it as explicit commitments and denials and proposes **tensions** — places where two things they have said may not both hold — which they accept, refine, or contest. |
 
+(Outside a study, a dialectic is worked on in the Elenchus condition's
+screen too, without the tutorial, the timer and the end.)
+
 The writing pane, the task wording and the timer are identical in both,
 and so is the shape of the task: **the participant's first draft is the
 positum.** The task opens on the editor with the conversation locked;

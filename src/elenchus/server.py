@@ -5821,7 +5821,10 @@ async def study_text_get(actor: dict = Depends(auth.current_actor)):
     draft the model last read (None before the dialogue): the page
     compares the two to say when a change has not been read."""
     session = _live_study_session(actor)
-    handle = get_registry().get_handle(_study_working_base(session))
+    return await _read_text(get_registry().get_handle(_study_working_base(session)))
+
+
+async def _read_text(handle) -> dict:
     async with handle.lock:
         latest = study_text.latest_snapshot(handle.state.base.con)
         read = study_text.last_read(handle.state.base.con)
@@ -5841,8 +5844,7 @@ async def study_text_save(req: StudyTextRequest, actor: dict = Depends(auth.curr
     Async + the per-base lock so a save can never land inside an
     opponent turn's transaction on the same DuckDB connection — a
     rolled-back turn would otherwise take the snapshot with it."""
-    if req.trigger not in ("autosave", "blur", "paste"):
-        raise HTTPException(400, "trigger must be 'autosave', 'blur' or 'paste'")
+    _check_autosave_trigger(req)
     session = _live_study_session(actor)
     if _time_is_up(session):
         raise HTTPException(409, _TASK_ENDED)
@@ -5850,15 +5852,22 @@ async def study_text_save(req: StudyTextRequest, actor: dict = Depends(auth.curr
     # the editor as soon as it learns of the pause, and what was typed
     # before that must not be lost. Each snapshot carries its time, so
     # writing during a pause would show in the record.
-    handle = get_registry().get_handle(_study_working_base(session))
+    return await _save_text(get_registry().get_handle(_study_working_base(session)), req, actor)
+
+
+def _check_autosave_trigger(req: StudyTextRequest) -> None:
+    if req.trigger not in ("autosave", "blur", "paste"):
+        raise HTTPException(400, "trigger must be 'autosave', 'blur' or 'paste'")
+
+
+async def _save_text(handle, req: StudyTextRequest, actor: dict) -> dict:
     try:
         async with handle.lock:
-            snapshot = study_text.save_snapshot(
+            return study_text.save_snapshot(
                 handle.state.base.con, req.content, trigger=req.trigger, actor_id=actor["id"]
             )
     except ValueError as e:
         raise HTTPException(413, {"user_message": str(e)}) from None
-    return snapshot
 
 
 # Working bases whose first draft is with the model right now.
@@ -5888,8 +5897,22 @@ async def study_positum(actor: dict = Depends(auth.current_actor)):
     if _is_paused(session):
         raise HTTPException(409, _TASK_PAUSED)
     name = _study_working_base(session)
-    tutorial = session["state"] == "tutorial"
-    is_baseline = _is_baseline_for_actor_and_base(actor["id"], name)
+    result = await _open_dialogue(
+        name,
+        actor,
+        tutorial=session["state"] == "tutorial",
+        is_baseline=_is_baseline_for_actor_and_base(actor["id"], name),
+        session_id=session["id"],
+    )
+    return {**result, "session": _study_session_payload(session)}
+
+
+async def _open_dialogue(
+    name: str, actor: dict, *, tutorial: bool, is_baseline: bool, session_id: int | None
+) -> dict:
+    """Send the draft as saved as the opening turn: what *Begin dialogue*
+    does, in a study session and in a dialectic of one's own alike. The
+    caller has checked that this person may, now."""
     with get_registry().hold(name) as handle:
         async with handle.lock:
             con = handle.state.base.con
@@ -5930,13 +5953,13 @@ async def study_positum(actor: dict = Depends(auth.current_actor)):
             _opening_dialogue.add(name)
         logger.info(
             "Positum: session=%s base=%r words=%d condition=%s",
-            session["id"],
+            session_id if session_id is not None else "-",
             name,
             snapshot["word_count"],
             "baseline" if is_baseline else "elenchus",
         )
         try:
-            result = await _send_message_held(
+            return await _send_message_held(
                 handle,
                 name,
                 MessageRequest(message=content),
@@ -5949,7 +5972,6 @@ async def study_positum(actor: dict = Depends(auth.current_actor)):
             )
         finally:
             _opening_dialogue.discard(name)
-    return {**result, "session": _study_session_payload(session)}
 
 
 @app.post("/api/study/session/text/events")
@@ -5959,7 +5981,12 @@ async def study_text_events(req: EditorEventsRequest, actor: dict = Depends(auth
     session = _live_study_session(actor)
     if _time_is_up(session):
         raise HTTPException(409, _TASK_ENDED)
-    handle = get_registry().get_handle(_study_working_base(session))
+    return await _record_editor_events(
+        get_registry().get_handle(_study_working_base(session)), req, actor
+    )
+
+
+async def _record_editor_events(handle, req: EditorEventsRequest, actor: dict) -> dict:
     async with handle.lock:
         stored = study_text.record_editor_events(
             handle.state.base.con, req.events, actor_id=actor["id"]
@@ -6305,7 +6332,7 @@ def list_dialectics(actor: dict = Depends(auth.current_actor)):
                     "topic": d["name"],
                     "commitments": len(d["commitments"]),
                     "denials": len(d["denials"]),
-                    "tensions": len(d["tensions"]),
+                    "tensions": len(d["tensions"]) + len(d["queued_tensions"]),
                     "implications": len(d["implications"]),
                     "looked_at": _owner_looked_at(looked_at.get(basename)),
                 }
@@ -6356,13 +6383,97 @@ def get_dialectic(name: str, actor: dict = Depends(auth.current_actor)):
     state = _authorize_and_get_state(name, actor)
     result = state.to_dict()
     result["conversation"] = _conversation_with_readings(state)
+    result["text"] = _own_text_status(name, state)
     return result
 
 
+# ── The text of a dialectic of one's own ─────────────────────────────
+#
+# A dialectic outside a study is worked on as one in the study's Elenchus
+# condition is (design-notes/text-as-positum.md): it opens from a first
+# draft, which stays beside the conversation and is read at every turn.
+# These are the study's text routes, on the dialectic instead of on a
+# session, and so without what belongs to a session: its clock, its pause
+# and its end.
+
+_TEXT_IS_THE_SESSIONS = {
+    "study_record": True,
+    "user_message": "This text belongs to a study session. It is changed there and nowhere else.",
+}
+_NO_TEXT = {
+    "conversation_only": True,
+    "user_message": "This topic began as a conversation and has no text beside it.",
+}
+
+
+def _own_text_status(name: str, state) -> dict | None:
+    """`positum_done` and `positum_min`, as a study session's payload
+    has them, or None where there is no text to show: a study record
+    (its session says), and a dialectic that began as a conversation —
+    before there was a text, or through the API."""
+    if _study_session_for_base(get_registry().platform_con(), name) is not None:
+        return None
+    if study_text.conversation_only(state.base.con):
+        return None
+    return {
+        "positum_done": study_text.positum_snapshot(state.base.con) is not None,
+        "positum_min": study_text.positum_minimum(tutorial=False),
+    }
+
+
+def _check_own_text(name: str, actor: dict) -> None:
+    """The caller's own dialectic, not a study record, and one with a text."""
+    _authorize_base_access(name, actor)
+    state = _get_state(name)  # 404 / 422 for a missing or corrupt file
+    if _study_session_for_base(get_registry().platform_con(), name) is not None:
+        raise HTTPException(409, _TEXT_IS_THE_SESSIONS)
+    if study_text.conversation_only(state.base.con):
+        raise HTTPException(409, _NO_TEXT)
+
+
+@app.get("/api/dialectics/{name}/text")
+async def dialectic_text_get(name: str, actor: dict = Depends(auth.current_actor)):
+    """The latest saved draft, and the draft the model last read (None
+    before the dialogue)."""
+    _check_own_text(name, actor)
+    with get_registry().hold(name) as handle:
+        return await _read_text(handle)
+
+
+@app.put("/api/dialectics/{name}/text")
+async def dialectic_text_save(
+    name: str, req: StudyTextRequest, actor: dict = Depends(auth.current_actor)
+):
+    """Autosave: appends to the draft history, as in a study session."""
+    _check_autosave_trigger(req)
+    _check_own_text(name, actor)
+    with get_registry().hold(name) as handle:
+        return await _save_text(handle, req, actor)
+
+
+@app.post("/api/dialectics/{name}/text/events")
+async def dialectic_text_events(
+    name: str, req: EditorEventsRequest, actor: dict = Depends(auth.current_actor)
+):
+    """Editor events (a paste, by its length only)."""
+    _check_own_text(name, actor)
+    with get_registry().hold(name) as handle:
+        return await _record_editor_events(handle, req, actor)
+
+
+@app.post("/api/dialectics/{name}/positum")
+async def dialectic_positum(name: str, actor: dict = Depends(auth.current_actor)):
+    """Begin the dialogue from the draft as saved, under the study's rule
+    for how much a first draft needs."""
+    _check_own_text(name, actor)
+    result = await _open_dialogue(name, actor, tutorial=False, is_baseline=False, session_id=None)
+    return {**result, "text": _own_text_status(name, _get_state(name))}
+
+
 def _conversation_with_readings(state) -> list[dict]:
-    """The conversation as the page shows it — and, in a study session,
-    under each reply what was read off the participant's text on that
-    turn, so a reload shows what the turn itself showed."""
+    """The conversation as the page shows it — and under each reply what
+    was read off the respondent's text on that turn, so a reload shows
+    what the turn itself showed."""
     conversation = state.get_conversation(with_ids=True)
     found = {r.pop("conversation_id"): r for r in study_text.readings(state.base.con)}
     for message in conversation:
@@ -6412,18 +6523,18 @@ async def send_message(
 
 
 def _draft_for_turn(handle, name: str, actor: dict) -> dict:
-    """What a study participant's turn carries of their written text
+    """What a turn carries of the respondent's written text
     (design-notes/text-as-positum.md): the draft as last saved and the
     draft the model last read — at its last *answered* turn, so that an
     edit sent with a call that failed is still a change at the next one.
-    An ordinary dialectic carries nothing. Refuses a study turn before
-    the dialogue has begun."""
-    con = get_registry().platform_con()
-    session = _study_session_for_base(con, name)
-    if session is None:
-        return {}
+    Refuses a study turn before the dialogue has begun. A dialectic
+    outside a study that did not begin from a draft — an older one, or
+    one opened through the API — is a conversation alone and carries
+    nothing."""
     bcon = handle.state.base.con
     if study_text.positum_snapshot(bcon) is None:
+        if _study_session_for_base(get_registry().platform_con(), name) is None:
+            return {}
         raise HTTPException(409, _POSITUM_REQUIRED)
     latest = study_text.latest_snapshot(bcon)
     previous = study_text.last_read(bcon)
@@ -6530,9 +6641,9 @@ async def _send_message_held(
             "condition": "baseline" if is_baseline else "elenchus",
         }
         if draft is not None:
-            # A study turn: the draft the model has now read (the page
-            # compares it with the editor) and, for the opponent, the
-            # changes to the position it recorded from it.
+            # The draft the model has now read (the page compares it with
+            # the editor) and, for the opponent, the changes to the
+            # position it recorded from it.
             reply["text_read"] = draft
             reply["from_text"] = _reading_of_turn(handle, name, result.get("_turn"))
         return reply
@@ -6916,6 +7027,7 @@ def admin_view_dialectic(req: ContentAccessRequest, actor: dict = Depends(auth.r
     state = _get_state(base["id"])
     dialectic = state.to_dict()
     dialectic["conversation"] = state.get_conversation()
+    dialectic["text"] = study_text.current_text(state.base.con)
     owner = pdb.find_actor_by_id(get_registry().platform_con(), base["owner_id"]) or {}
     return {
         "base_id": base["id"],
@@ -7211,7 +7323,7 @@ def list_sessions_route(actor: dict = Depends(auth.current_actor)):
                 "topic": d["name"],
                 "commitments": len(d["commitments"]),
                 "denials": len(d["denials"]),
-                "tensions": len(d["tensions"]),
+                "tensions": len(d["tensions"]) + len(d["queued_tensions"]),
                 "implications": len(d["implications"]),
             }
         except Exception:
@@ -7244,6 +7356,30 @@ async def session_message_route(
     session_id: int, req: MessageRequest, actor: dict = Depends(auth.current_actor)
 ):
     return await send_message(_resolve_session_base(session_id, actor), req, actor)
+
+
+@app.get("/api/sessions/{session_id}/text")
+async def session_text_get_route(session_id: int, actor: dict = Depends(auth.current_actor)):
+    return await dialectic_text_get(_resolve_session_base(session_id, actor), actor)
+
+
+@app.put("/api/sessions/{session_id}/text")
+async def session_text_save_route(
+    session_id: int, req: StudyTextRequest, actor: dict = Depends(auth.current_actor)
+):
+    return await dialectic_text_save(_resolve_session_base(session_id, actor), req, actor)
+
+
+@app.post("/api/sessions/{session_id}/text/events")
+async def session_text_events_route(
+    session_id: int, req: EditorEventsRequest, actor: dict = Depends(auth.current_actor)
+):
+    return await dialectic_text_events(_resolve_session_base(session_id, actor), req, actor)
+
+
+@app.post("/api/sessions/{session_id}/positum")
+async def session_positum_route(session_id: int, actor: dict = Depends(auth.current_actor)):
+    return await dialectic_positum(_resolve_session_base(session_id, actor), actor)
 
 
 @app.post("/api/sessions/{session_id}/tensions/{tid}")

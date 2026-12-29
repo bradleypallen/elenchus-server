@@ -1,9 +1,10 @@
 """
-study_text.py — the participant's written text and how it came to be.
+study_text.py — the respondent's written text and how it came to be.
 
-In the pilot each participant writes a short prose introduction to a
+In the study each participant writes a short prose introduction to a
 topic while working with the LLM; that text is what the expert panel
-rates. This module owns the per-base side of it: the append-only draft
+rates. A dialectic outside a study is worked on in the same way. This
+module owns the per-base side of it: the append-only draft
 history (`text_snapshots`) and the editor events a snapshot can't show
 (`editor_events`) — migration base/0004. The submitted text's
 platform-level row (`study_texts`) is written by `db/platform.py`.
@@ -152,6 +153,22 @@ def positum_snapshot(con) -> dict | None:
         "char_count": row[4],
         "word_count": row[5],
     }
+
+
+def conversation_only(con) -> bool:
+    """Whether this dialectic began without a first draft — before a
+    dialectic of one's own had a text, or through the API — and so has
+    none. One in which nothing has been said yet can still begin from one."""
+    return (
+        positum_snapshot(con) is None
+        and con.execute("SELECT COUNT(*) FROM conversation").fetchone()[0] > 0
+    )
+
+
+def current_text(con) -> str | None:
+    """The text as it stands, or None where there is none to show."""
+    latest = latest_snapshot(con)
+    return latest["content"] if latest and latest["content"].strip() else None
 
 
 def save_snapshot(con, content: str, *, trigger: str, actor_id: int | None = None) -> dict:

@@ -1,8 +1,8 @@
 """
 pdf_report.py — PDF report generation for Elenchus dialectics
 
-Generates a structured PDF matching the UI display: summary,
-position (commitments/denials with atom IDs), implications (open
+Generates a structured PDF matching the UI display: summary, the
+respondent's text (where the dialectic has one), position (commitments/denials with atom IDs), implications (open
 tensions and accepted implications as cards with numbered atoms), and
 conversation transcript.
 """
@@ -14,6 +14,7 @@ from datetime import datetime
 
 from fpdf import FPDF
 
+from . import study_text
 from .dialectical_state import DialecticalState
 
 logger = logging.getLogger(__name__)
@@ -258,6 +259,15 @@ def generate_pdf_report(state: DialecticalState, summary: str) -> bytes:
     set_body(10)
     pdf.write_html(_md_to_html(summary))
     pdf.ln(4)
+
+    # ── The respondent's text, where the dialectic has one ──
+
+    text = study_text.current_text(state.base.con)
+    if text:
+        section_title("TEXT")
+        set_body(10)
+        pdf.multi_cell(w=pdf.w - pdf.get_x() - 20, text=text)
+        pdf.ln(4)
 
     # ── Position ──
 

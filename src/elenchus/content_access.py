@@ -355,6 +355,8 @@ def build_records_archive(reg, con, *, base: dict, exported_by: str) -> tuple[st
                     "turn_log.json": "one row per exchange with the model: what was sent, "
                     "what came back verbatim, the model, latency, tokens",
                     "state_events.json": "every change to the position, with its source",
+                    "text_snapshots.json": "every saved draft of the text beside the conversation",
+                    "editor_events.json": "pastes into the text, by length only",
                     "integrity.json": "usage and content metrics",
                     "base/": "a dump of the per-dialectic database (schema.sql, load.sql, CSVs)",
                 },

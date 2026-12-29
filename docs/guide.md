@@ -120,11 +120,27 @@ When you open Elenchus, you see a list of your existing dialectics (if any) and 
 - **Delete** — click the × next to a dialectic to remove it permanently
 - **Privacy** (top bar) — the notice you accepted when your account opened: what is recorded, who can see it, and your research-use choice, which you can turn on or off there at any time. A dialectic that an administrator has looked at says so in the list.
 
+### Starting a Topic
+
+A new topic opens on the working screen, with an empty text on the right and the conversation locked. Write a first draft: what you think about the topic, in your own words. Once it has fifty words or three sentences, press **BEGIN DIALOGUE**. The opponent reads the draft as your opening position, records the claims it makes, and the conversation starts from there.
+
+This is the same screen, with the same rules, that participants in the study's Elenchus condition work in. What a study session adds (a tutorial, a clock, an end, questionnaires) is not there.
+
 ### Dialogue View
 
-The main interface has three columns:
+The conversation is on the left and your text on the right. Two more panes, your claims and the tensions, open from the top bar.
 
-#### Left Column — Position [C : D]
+#### Your Text
+
+The text is the statement of your position, and it stays open. Edit it at any time; it saves by itself. The opponent reads it as it stands **each time you send something**, and takes what changed as your moves: a claim you add is one you now make, a claim you cut is one you withdraw, a claim you reword replaces the old one.
+
+- **SEND MY CHANGES** appears when the text differs from what the opponent last read. It sends the edit by itself, without a message.
+- **The line under a reply** says what was recorded from the text: *From your text: 2 claims added, 1 withdrawn*.
+- The opponent never writes any of the text for you.
+
+A topic from before this was so, or one opened through the API with a message, is a conversation alone. It stays that way and shows no text.
+
+#### Your Claims — Position [C : D]
 
 Displays your current bilateral position:
 
@@ -134,13 +150,13 @@ Displays your current bilateral position:
 
 The **YOUR CLAIMS** button in the top bar shows or hides this pane. Each proposition has an **×** button to withdraw it directly.
 
-#### Center Column — Chat
+#### Conversation
 
 The conversation with the opponent. Your messages appear on the right, the opponent's responses on the left. The opponent uses Markdown formatting and references your propositions by ID (P1, P3, etc.).
 
 Type naturally in the input box at the bottom. Press Enter to send (Shift+Enter for newlines).
 
-#### Right Column — Tensions
+#### Tensions
 
 The **TENSIONS** button in the top bar (with the number still open) shows or hides this pane.
 
@@ -156,7 +172,7 @@ When the opponent proposes a tension, its card has two buttons:
 - **Yes, that follows** (accept) — the tension becomes a material implication immediately. The opponent then discusses what this new implication means for your position.
 - **No, it doesn't follow** (contest) — the tension is rejected. The opponent will probe your reasoning.
 
-You can also change what the tension rests on: withdraw or reword one of your claims (in a study session, by changing your text). The tension itself stays open, with the next one behind it, until you answer it.
+You can also change what the tension rests on: change your text, or withdraw or reword one of your claims. The tension itself stays open, with the next one behind it, until you answer it.
 
 You can also accept or contest tensions through natural language in the chat ("I accept that tension" or "I don't think that follows").
 
@@ -174,7 +190,7 @@ Each premise or conclusion is normally one of your propositions, written exactly
 
 ### Your Records
 
-Click **RECORDS** (top bar) to download everything the platform holds about the current dialectic as one archive: your position, the conversation, each exchange with the AI exactly as it was sent and received, every change to your position with its time and source, and a dump of the dialectic's database. It is yours to keep, check or analyse. ([Who Can See What](data-access.md) says who else can see it, and when.)
+Click **RECORDS** (top bar) to download everything the platform holds about the current dialectic as one archive: your position, every saved draft of your text, the conversation, each exchange with the AI exactly as it was sent and received, every change to your position with its time and source, and a dump of the dialectic's database. It is yours to keep, check or analyse. ([Who Can See What](data-access.md) says who else can see it, and when.)
 
 ### Who Has Looked
 
@@ -185,6 +201,7 @@ Click **ACCESS** (top bar) to see whether anyone but you has looked at the curre
 Click the **PDF** button (top bar) to generate and download a report of the current dialectic. The report includes:
 
 - An LLM-generated analytical summary
+- Your text as it stands
 - Your bilateral position (commitments, denials, retracted)
 - All tensions and material implications
 - The full conversation transcript

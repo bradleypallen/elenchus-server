@@ -71,7 +71,7 @@ def test_the_working_screen_uses_everyday_words():
     for *tension*, which the information letter, the consent form, the
     review page and the AI's own replies all use."""
     src = _source()
-    screen = src[src.index("// ── Positum ──") : src.index("function PositumMessage(")]
+    screen = src[src.index("  // ── Dialogue ──") : src.index("function PositumMessage(")]
     shown = re.findall(r">([^<>{}=]+)<|(?:title|placeholder|aria-label)=\"([^\"]+)\"", screen)
     text = " ".join(a or b for a, b in shown).lower()
     for word in (

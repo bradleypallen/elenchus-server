@@ -107,7 +107,8 @@ so the text is the authoritative statement of the position and the
 dialogue the place it is tested. Lists the decisions it forces (where the
 position lives; whether the baseline may draft prose; the minimum
 positum; the ordinary interface), what building it involves, and what it
-means for the registration. Proposed, not built.
+means for the registration. Built for the study in 0.14.0, and for every
+dialectic in 0.34.0.
 
 ### [Architecture vision](architecture-vision.md)
 

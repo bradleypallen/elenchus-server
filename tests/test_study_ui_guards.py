@@ -356,6 +356,40 @@ def test_the_editor_reads_as_editable_all_session():
     assert "setBriefOpen(positumPending)" in pane and "'SHOW TASK'" in pane
 
 
+def test_a_topic_of_ones_own_is_worked_on_in_the_same_pane():
+    """Outside a study the working screen is the study's (Elenchus
+    condition): it opens from a first draft in the same pane, which stays.
+    Only what belongs to a session is missing."""
+    src = _source()
+    pane = _writing_pane(src)
+    assert src.count("<WritingPane ") == 1
+    assert "setView('positum')" not in src and "submitPositum" not in src
+    # Its own object: no clock, pause, warnings or end can reach it.
+    at = src.index("  const writing = isParticipant")
+    own = src[at : src.index("  const showWritingPane", at)]
+    fields = "{ id: current, state: 'own', topic_title: state?.name || current, ...ownText }"
+    assert fields in own
+    # It is not rated, so its brief must not say that it is.
+    assert "{own ? WRITE_AN_INTRODUCTION : STUDY_TASK_INSTRUCTION}" in pane
+    at = src.index("const WRITE_AN_INTRODUCTION =")
+    assert "rated" not in src[at : src.index(";", at)]
+    # The pane knows no route of its own: it is told where the text is.
+    assert "/api/" not in pane and "dxPath" not in pane
+
+
+def test_leaving_a_topic_saves_the_text_first():
+    """The pane saves a moment after typing stops; a participant cannot
+    leave the screen in that moment, the owner of a topic can."""
+    src = _source()
+    at = src.index("  const leaveDialectic = async (to) =>")
+    leave = src[at : src.index("  };", at)]
+    assert leave.index("await textIsSaved()") < leave.index("setCurrent(null)")
+    # The editor is emptied only once the pane that saves it is gone.
+    assert leave.index("setCurrent(null)") < leave.index("setStudyText('')")
+    assert "leaveDialectic('home')" in src and "leaveDialectic('admin')" in src
+    assert "if (await textIsSaved()) logout();" in src
+
+
 def test_an_edit_can_be_sent_by_itself_in_both_conditions():
     """The writing pane is the same in both conditions (see its header), so
     nothing in it may depend on the condition — this button included."""
