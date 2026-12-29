@@ -164,7 +164,7 @@ class TestTheLastDialectic:
 
 
 def test_the_restore_says_that_it_is_one():
-    assert "if (saved) openDialectic(saved, null, true);" in INDEX
+    assert "if (saved) openDialectic(saved, rememberedSession(saved), true);" in INDEX
 
 
 # ── What one signs in with ───────────────────────────────────────────────
