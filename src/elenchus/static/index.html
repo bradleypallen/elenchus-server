@@ -3301,8 +3301,7 @@ function App() {
                   const err = await res.json().catch(() => ({ detail: res.statusText }));
                   throw new Error((err.detail && err.detail.user_message) || err.detail || res.statusText);
                 }
-                const m = (res.headers.get('Content-Disposition') || '').match(/filename="([^"]+)"/);
-                saveBlob(await res.blob(), m ? m[1] : `${current}.tar.gz`);
+                saveBlob(await res.blob(), downloadName(res.headers.get('Content-Disposition')) || `${current}.tar.gz`);
               } catch (e) {
                 setMessages(prev => [...prev, { role: 'error', content: `Records download failed: ${e.message}` }]);
               }
@@ -3498,7 +3497,9 @@ function App() {
           onKeyDown={handleKey}
           disabled={loading || positumPending || studyPaused}
           placeholder={positumPending
-            ? 'Write a first draft of your introduction in the editor — the conversation starts from it.'
+            ? (isParticipant
+                ? 'Write a first draft of your introduction in the editor — the conversation starts from it.'
+                : 'Write a first draft in the editor — the conversation starts from it.')
             : isBaseline
               ? 'Message the assistant…'
               : 'Reply in your own words: agree, disagree, or explain…'}
@@ -8095,6 +8096,16 @@ const WRITE_AN_INTRODUCTION =
   'think usage is unsettled.';
 const STUDY_TASK_INSTRUCTION = WRITE_AN_INTRODUCTION + ' ' + STUDY_RATED_ON;
 
+// What the same place says in a topic of one's own, which may be a question
+// or an argument as well as a subject to introduce. There is no tutorial
+// there, so it also says what the AI does with the text.
+const OWN_TOPIC_BRIEF =
+  'Write what you think about this, in your own words: an answer, an argument, a ' +
+  'definition, or a question and where you stand on it. Say what you hold, what you ' +
+  'reject, and why. The AI reads what you write as claims and points out tensions: ' +
+  'places where two of them may not both hold. Start with a paragraph or so, and ' +
+  'change it as your view changes.';
+
 // The one line about editing that stays above the editor for the whole
 // session, and the words a turn carries when the edit is all there is.
 const STUDY_EDIT_ANY_TIME =
@@ -8361,13 +8372,13 @@ function WritingPane({ fs, session, textUrl, text, setText, textRead, setTextRea
         }}>
           <span>{title || 'Your topic'}</span>
           <span style={{ color: 'var(--text-muted)', fontWeight: 400, fontSize: fs(10), fontFamily: 'var(--mono)' }}>
-            {briefOpen ? 'HIDE TASK' : 'SHOW TASK'}
+            {briefOpen ? (own ? 'HIDE HELP' : 'HIDE TASK') : (own ? 'SHOW HELP' : 'SHOW TASK')}
           </span>
         </div>
         {briefOpen && (
           <div style={{ marginTop: 6, fontFamily: 'var(--sans)', fontSize: fs(12), lineHeight: 1.6, color: 'var(--text-dim)' }}>
             {brief && <p style={{ marginBottom: 6 }}>{brief}</p>}
-            {!isTutorial && <p>{own ? WRITE_AN_INTRODUCTION : STUDY_TASK_INSTRUCTION}</p>}
+            {!isTutorial && <p>{own ? OWN_TOPIC_BRIEF : STUDY_TASK_INSTRUCTION}</p>}
           </div>
         )}
       </div>
@@ -8415,7 +8426,9 @@ function WritingPane({ fs, session, textUrl, text, setText, textRead, setTextRea
         onPaste={onPaste}
         onBlur={() => save('blur')}
         disabled={!loaded || timeUp || paused}
-        placeholder={loaded ? 'Write your introduction here. It saves automatically.' : 'Loading your text…'}
+        placeholder={!loaded ? 'Loading your text…'
+          : own ? 'Write what you think here. It saves automatically.'
+            : 'Write your introduction here. It saves automatically.'}
         spellCheck={true}
         style={{
           flex: 1, minHeight: 0, margin: 14, padding: '12px 14px', resize: 'none',

@@ -122,7 +122,7 @@ When you open Elenchus, you see a list of your existing dialectics (if any) and 
 
 ### Starting a Topic
 
-A new topic opens on the working screen, with an empty text on the right and the conversation locked. Write a first draft: what you think about the topic, in your own words. Once it has fifty words or three sentences, press **BEGIN DIALOGUE**. The opponent reads the draft as your opening position, records the claims it makes, and the conversation starts from there.
+A new topic opens on the working screen, with an empty text on the right and the conversation locked. Write a first draft: what you think about the topic, in your own words. It can be an answer, an argument, a definition, or a question and where you stand on it; *SHOW HELP* above the text says so again. Once it has fifty words or three sentences, press **BEGIN DIALOGUE**. The opponent reads the draft as your opening position, records the claims it makes, and the conversation starts from there.
 
 This is the same screen, with the same rules, that participants in the study's Elenchus condition work in. What a study session adds (a tutorial, a clock, an end, questionnaires) is not there.
 
