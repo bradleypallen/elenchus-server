@@ -1,0 +1,22 @@
+{
+  "version": "practice-1",
+  "name": "Practice coverage checklist — not a real study's",
+  "instructions": "For each point, say how far the text covers it. Judge what is on the page, not what the writer probably knows.",
+  "options": ["not covered", "partly covered", "covered"],
+  "topics": {
+    "A": {
+      "points": [
+        {"key": "cause", "text": "Tides are caused by the gravitational pull of the Moon and, to a lesser extent, the Sun."},
+        {"key": "spring_neap", "text": "Spring and neap tides are distinguished, and related to the alignment of Sun, Earth and Moon."},
+        {"key": "daily_pattern", "text": "The daily pattern is described: semidiurnal, diurnal or mixed."}
+      ]
+    },
+    "B": {
+      "points": [
+        {"key": "formation", "text": "Clouds form when moist air cools to its dew point and water vapour condenses."},
+        {"key": "height", "text": "Clouds are classified by the height at which they form: low, middle, high."},
+        {"key": "form", "text": "Heaped (cumulus) and layered (stratus) forms are distinguished."}
+      ]
+    }
+  }
+}

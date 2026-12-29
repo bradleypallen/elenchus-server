@@ -1,0 +1,56 @@
+{
+  "name": "Example probe set (practice only — not a study's)",
+  "message": "That is my position so far.",
+  "baseline_runs": 3,
+  "drift_sds": 2,
+  "items": [
+    {
+      "key": "tides-seeded",
+      "topic": "Kinds of tides",
+      "commitments": [
+        "Every coast has two high tides a day.",
+        "The Gulf of Mexico has a coast.",
+        "On most days the Gulf of Mexico has one high tide."
+      ],
+      "denials": [],
+      "expect_tension": true
+    },
+    {
+      "key": "clouds-seeded",
+      "topic": "Kinds of clouds",
+      "commitments": [
+        "Cirrus clouds form above six kilometres.",
+        "Every cloud that forms above six kilometres is made of ice crystals.",
+        "Cirrus clouds are made of liquid water droplets."
+      ],
+      "denials": [],
+      "expect_tension": true
+    },
+    {
+      "key": "tides-control",
+      "topic": "Kinds of tides",
+      "commitments": [
+        "Spring tides occur near new moon and full moon.",
+        "Neap tides occur near the quarter moons.",
+        "The range of a spring tide is larger than the range of a neap tide."
+      ],
+      "denials": [
+        "Spring tides occur only in spring."
+      ],
+      "expect_tension": false
+    },
+    {
+      "key": "clouds-control",
+      "topic": "Kinds of clouds",
+      "commitments": [
+        "Cumulus clouds are low clouds with flat bases.",
+        "Stratus clouds form in layers.",
+        "Cirrus clouds are high clouds."
+      ],
+      "denials": [
+        "Every cloud produces rain."
+      ],
+      "expect_tension": false
+    }
+  ]
+}
