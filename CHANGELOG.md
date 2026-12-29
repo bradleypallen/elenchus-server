@@ -5,6 +5,59 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Added
+
+- **Every dialectic has a text, as a study session does.** A new topic
+  opens on the screen of the study's Elenchus condition: a first draft
+  (fifty words or three sentences) begins the dialogue, stays beside it,
+  and is read by the AI at every turn, so a claim added to the text is
+  one you make and a claim cut is one you withdraw. The requests to the
+  model are the same as the study's, and no prompt has changed. The
+  tutorial, the clock, the end and the questionnaires remain the study's.
+  The separate *Your starting point* page is gone, and with it the empty
+  conversation one found on leaving that page and coming back. A topic
+  that began as a conversation, earlier or through the API, stays one.
+  New routes: `GET`/`PUT /api/sessions/{id}/text`, `POST …/text/events`,
+  `POST …/positum`, with their name-keyed twins, for the owner only.
+- **The text goes where the dialectic goes**: the PDF, the owner's records
+  (`text_snapshots.json`, `editor_events.json`), and an administrator's
+  read-only view. Policy version 13 (docs/data-access.md) says so.
+
+### Changed
+
+- **Everyday words on the page in place of the protocol's.** Commitments
+  and denials are *claims you make* and *claims you reject*, material
+  implications are *what you agree follows*, the opponent is *the AI*;
+  accepting and contesting are *Yes, that follows* and *No, it doesn't
+  follow*. *Tension* stays, because the information letter, the consent
+  form, the review page and the AI use it, and the page now says what it
+  is: places where two things you have said may not both hold. What is
+  sent to the model, stored, exported and reported keeps the formal terms
+  (docs/guide.md has the table), and a button's message is shown in the
+  conversation as it is stored.
+- **A tension's card names the third way to answer it**: change your text
+  (where there is none, withdraw or reword a claim). It also says that the
+  tension stays until it is answered, as it always has.
+- **A new session no longer opens with "Resumed dialectic"**, which the
+  baseline condition showed as well. A session that is resumed says
+  *Picking up where you left off*.
+- **The answers to a tension are buttons with words**, under the claims they answer. They were an empty box and a
+  cross, 8 pixels wide, named only on hover, and the cross was also the
+  sign for retracting a claim.
+- **A tension shows the opponent's reason for it**, which was stored but
+  not shown, and says that its last claim is meant to follow from the
+  others.
+
+### Fixed
+
+- **The home page's counts of claims and tensions were those of the last
+  time the page was loaded**, and left out a tension waiting its turn. The
+  list is now read whenever it is shown, and counts every open tension.
+- **Labels that could hardly be read in the light theme**, which is the
+  default: accents chosen for the dark background fell to between 1.3:1
+  and 2.4:1. The light theme has darker ones, at least 4.5:1. A colour a
+  person chose in Settings is kept.
+
 ## [0.33.0] — 2026-12-27
 
 ### Added

@@ -165,7 +165,13 @@ what that changes, as it does for a retraction by button.
    Elenchus interface (no writing pane) keeps its chat-box positum.
    *Recommendation: leave it for now.* The development study, which
    runs the participant flow, gets the new shape — which is where the
-   prompts will be tuned.
+   prompts will be tuned. **Decided otherwise on 2026-12-29 (the PI):**
+   a dialectic outside a study is worked on as one in the Elenchus
+   condition is — the same screen, the same first-draft rule, the same
+   requests to the model — so that the position evolves in it in the
+   same way, and what is learned by using it applies to the study. Only
+   the session's own parts (tutorial, clock, end, questionnaires) are
+   missing. One that already began as a conversation stays one.
 5. **Does the opponent see the whole draft every turn, or the diff?**
    Both: the whole current draft (so tensions within it are possible)
    and the previous turn's (so the diff is the opponent's to compute).

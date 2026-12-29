@@ -46,7 +46,7 @@
         s.setProperty('--border-focus', '#b4b4c4');
         s.setProperty('--text', '#1a1a2e');
         s.setProperty('--text-dim', '#4a4a68');
-        s.setProperty('--text-muted', '#8888a0');
+        s.setProperty('--text-muted', '#65657d');
         s.setProperty('--respondent-text', '#4a5568');
       }
       // The font scale is a preference too; apply it before React so the
@@ -133,6 +133,18 @@ const DEFAULT_DISPLAY = {
   }
 };
 
+// The default accents were chosen on the dark background; on the light one
+// they fall to between 1.2:1 and 2.5:1. The light theme uses these darker
+// ones (at least 4.5:1 on the page and on their own tints) wherever the
+// person has not picked a colour of their own.
+const LIGHT_COLORS = {
+  commit: '#0b6b62',
+  deny: '#b0185a',
+  tension: '#854d0e',
+  imp: '#1d4ed8',
+  opp: '#6d28d9',
+};
+
 const THEMES = {
   dark: {
     '--bg': '#0a0a12', '--surface': '#12121e', '--surface2': '#1a1a28',
@@ -144,7 +156,7 @@ const THEMES = {
   light: {
     '--bg': '#f5f5f7', '--surface': '#ffffff', '--surface2': '#eeeef2',
     '--border': '#d4d4dc', '--border-focus': '#b4b4c4',
-    '--text': '#1a1a2e', '--text-dim': '#4a4a68', '--text-muted': '#8888a0',
+    '--text': '#1a1a2e', '--text-dim': '#4a4a68', '--text-muted': '#65657d',
     '--contested': '#64748b', '--accent': '#818cf8',
     '--respondent-text': '#4a5568',
   },
@@ -183,12 +195,18 @@ function applyDisplayPrefs(prefs) {
   Object.entries(theme).forEach(([k, v]) => root.style.setProperty(k, v));
 
   // Set semantic color vars + derived alpha variants
-  const colors = prefs.colors || DEFAULT_DISPLAY.colors;
+  const colors = { ...(prefs.colors || DEFAULT_DISPLAY.colors) };
+  const tints = { ...colors }; // backgrounds keep the paler default accents
+  if (theme === THEMES.light) {
+    Object.keys(LIGHT_COLORS).forEach((key) => {
+      if (!colors[key] || colors[key] === DEFAULT_DISPLAY.colors[key]) colors[key] = LIGHT_COLORS[key];
+    });
+  }
   const alphas = { bg: 0.12, 'bg-strong': 0.30, border: 0.20 };
   Object.entries(colors).forEach(([key, hex]) => {
     root.style.setProperty(`--${key}`, hex);
     Object.entries(alphas).forEach(([suffix, a]) => {
-      root.style.setProperty(`--${key}-${suffix}`, hexToRgba(hex, a));
+      root.style.setProperty(`--${key}-${suffix}`, hexToRgba(tints[key] || hex, a));
     });
   });
 
@@ -1186,7 +1204,7 @@ function AccessNotes({ fs, notes, onClose }) {
   return (
     <div style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.55)', zIndex: 50,
                   display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 20 }}>
-      <div role="dialog" aria-label="Who has looked at this dialectic" style={{ width: '100%', maxWidth: 520, maxHeight: '80vh', overflowY: 'auto',
+      <div role="dialog" aria-label="Who has looked at this topic" style={{ width: '100%', maxWidth: 520, maxHeight: '80vh', overflowY: 'auto',
                     padding: 20, borderRadius: 8, background: 'var(--surface)', border: '1px solid var(--border)' }}>
         <div style={{ display: 'flex', alignItems: 'baseline', justifyContent: 'space-between', marginBottom: 10 }}>
           <div style={{ fontSize: fs(10), letterSpacing: 2, color: 'var(--text-muted)' }}>WHO HAS LOOKED AT “{notes.name}”</div>
@@ -1952,7 +1970,7 @@ function App() {
   const authCtx = React.useContext(AuthContext) || { actor: null, logout: () => {} };
   const { actor, logout } = authCtx;
 
-  const [view, setView] = useState('home'); // home | positum | dialogue
+  const [view, setView] = useState('home'); // home | dialogue | admin
   const [dialectics, setDialectics] = useState([]);
   const [current, setCurrent] = useState(() => localStorage.getItem('elenchus-current') || null);
   // Session-keyed API: when set, dialectic verbs address /api/sessions/{id}.
@@ -1979,9 +1997,13 @@ function App() {
   // surveyed → complete routing.
   const [studySession, setStudySession] = useState(null);
   const [studyBusy, setStudyBusy] = useState(false);
-  // The participant's text (the writing pane's content). Held here
-  // because FINISH SESSION, in the header, is what submits it.
+  // The text beside the conversation (the writing pane's content). Held
+  // here because FINISH SESSION, in the header, is what submits it.
   const [studyText, setStudyText] = useState('');
+  // Outside a study: whether the open dialectic's conversation has begun
+  // from its text, and what a first draft needs. Null for one that began
+  // as a conversation alone, which has no text (server: _own_text_status).
+  const [ownText, setOwnText] = useState(null);
   // The draft the AI last read (null before the dialogue). It reads the
   // text when something is sent, and only then; the difference between
   // this and `studyText` is what it has not seen.
@@ -1991,11 +2013,17 @@ function App() {
   // last saved — design-notes/text-as-positum.md).
   const flushDraft = useRef(null);
   const isParticipant = actor?.kind === 'participant';
+  // What is being written beside the conversation, in the tutorial (to
+  // practise), in the main task, and in a dialectic of one's own — the
+  // same pane and the same rules. One's own has no clock, no end and no
+  // brief but the general one, so it carries none of a session's fields.
+  const writing = isParticipant
+    ? (studySession?.state === 'tutorial' || studySession?.state === 'active' ? studySession : null)
+    : (current && ownText ? { id: current, state: 'own', topic_title: state?.name || current, ...ownText } : null);
+  const showWritingPane = !!writing;
   // The dialogue is locked until the first draft has opened it.
-  const positumPending = isParticipant
-    && (studySession?.state === 'tutorial' || studySession?.state === 'active')
-    && studySession?.positum_done === false;
-  const textUnread = isParticipant && !positumPending && textRead != null
+  const positumPending = writing?.positum_done === false;
+  const textUnread = showWritingPane && !positumPending && textRead != null
     && !sameText(studyText, textRead);
   const isBaseline = studySession?.condition === 'baseline';
   const [displayPrefs, setDisplayPrefs] = useState(loadDisplayPrefs);
@@ -2043,10 +2071,6 @@ function App() {
   // browser that may have been wider.
   const PANE_MIN = 160;
   const PANE_MIN_CENTER = 320;
-  // Participants write their text beside the dialogue, in the tutorial
-  // (to practise) and in the main task.
-  const showWritingPane = isParticipant &&
-    (studySession?.state === 'tutorial' || studySession?.state === 'active');
   // The latest layout, readable from the window listeners below (which
   // are registered once and would otherwise close over stale state).
   const layoutRef = useRef({});
@@ -2139,12 +2163,15 @@ function App() {
       refreshStudySession();
       return;
     }
-    loadDialectics();
     if (actor.kind === 'admin') loadSettings();
     // Restore last-open dialectic on refresh
     const saved = localStorage.getItem('elenchus-current');
     if (saved) openDialectic(saved, null, true);
   }, []);
+
+  // The list shows how many claims and tensions each topic has, so it is
+  // read afresh whenever the home page is shown.
+  useEffect(() => { if (view === 'home' && !isParticipant) loadDialectics(); }, [view]);
 
   // ── Study flow actions ──
 
@@ -2306,6 +2333,9 @@ function App() {
     ? `/api/sessions/${currentSessionId}${suffix}`
     : `/api/dialectics/${encodeURIComponent(current)}${suffix}`;
 
+  // Where the text beside the conversation is read, saved and logged.
+  const textUrl = isParticipant ? '/api/study/session/text' : dxPath('/text');
+
   const loadDialectics = async () => {
     try { setDialectics(await api('/api/sessions')); }
     catch (e) { /* server may not be running yet */ }
@@ -2352,13 +2382,8 @@ function App() {
       const res = await api('/api/sessions', {
         method: 'POST', body: JSON.stringify({ name, topic: name })
       });
-      setCurrent(name);
-      setCurrentSessionId(res.session_id ?? null);
-      setState(res.state);
-      setMessages([]);
-      setView('positum');
       setNewName('');
-      loadDialectics();
+      await openDialectic(name, res.session_id ?? null);
     } catch (e) { setError(e.message); }
   };
 
@@ -2376,6 +2401,7 @@ function App() {
       setCurrent(name);
       setCurrentSessionId(sessionId);
       setState(s);
+      setOwnText(s.text || null);
       // Restore conversation history from DB. Assistant messages are
       // stored as the raw LLM payload; extractResponseText pulls out
       // just the `response` field, tolerating prose preambles and
@@ -2384,15 +2410,16 @@ function App() {
       let firstUser = true;
       const history = (s.conversation || []).map(m => {
         const content = m.role === 'assistant' ? extractResponseText(m.content) : m.content;
-        // In the study flow the first user message *is* the first draft
-        // (the positum); it is shown folded, not as a chat bubble.
-        const positum = isParticipant && m.role === 'user' && firstUser;
+        // Where there is a text, the first user message *is* its first
+        // draft (the positum); it is shown folded, not as a chat bubble.
+        const positum = (isParticipant || !!s.text) && m.role === 'user' && firstUser;
         if (m.role === 'user') firstUser = false;
         return { role: roleMap[m.role] || m.role, content, ...(positum ? { positum: true } : {}),
                  ...(m.from_text ? { fromText: m.from_text } : {}) };
       });
       setMessages([
-        { role: 'system', content: `Resumed dialectic: ${s.name}` },
+        // Only when there is something to resume: a new session opens clean.
+        ...(history.length ? [{ role: 'system', content: 'Picking up where you left off' }] : []),
         ...history,
       ]);
       setView('dialogue');
@@ -2400,6 +2427,18 @@ function App() {
       if (restoring && e.status === 404) { setCurrent(null); return; }
       setError(e.message);
     }
+  };
+
+  // Leaving a dialectic of one's own, for another page or by signing
+  // out. The writing pane saves a moment after typing stops, so what was
+  // typed last is saved first; if it cannot be, the person decides.
+  const textIsSaved = async () => !flushDraft.current || (await flushDraft.current())
+    || confirm('Your latest changes to the text could not be saved. Leave anyway?');
+  const leaveDialectic = async (to) => {
+    if (!(await textIsSaved())) return;
+    setView(to);
+    setCurrent(null); setCurrentSessionId(null); setState(null); setOwnText(null);
+    setStudyText(''); setTextRead(null);
   };
 
   const deleteDialectic = async (name, sessionId = null) => {
@@ -2412,11 +2451,11 @@ function App() {
     } catch (e) { setError(e.message); }
   };
 
-  // Every turn goes through here. A participant's text is saved first, so
+  // Every turn goes through here. The text, where there is one, is saved first, so
   // the draft the AI reads is the one on screen, and the answer says which
   // draft that was.
   const postTurn = async (body) => {
-    const saved = isParticipant && flushDraft.current ? await flushDraft.current() : true;
+    const saved = flushDraft.current ? await flushDraft.current() : true;
     if (!saved && body.context?.action === 'revise') {
       throw new Error('Your changes could not be saved just now, so they were not sent. Please try again in a moment.');
     }
@@ -2443,8 +2482,8 @@ function App() {
       const opp = res.response
         ? res.response
         : (res.new_tensions?.length
-            ? '(Proposed a new tension — see the Tensions pane.)'
-            : (res.speech_acts?.length ? '(Updated the position.)' : ''));
+            ? '(Raised a new tension. Press TENSIONS to see it.)'
+            : (res.speech_acts?.length ? '(Updated your claims.)' : ''));
       if (opp) {
         setMessages(prev => [...prev, {
           role: 'opponent', content: opp, fromText: res.from_text,
@@ -2473,30 +2512,23 @@ function App() {
     sendMessage(STUDY_REVISED_MESSAGE, { action: 'revise' });
   };
 
-  const submitPositum = async () => {
-    const msg = input.trim();
-    if (!msg || loading) return;
-    setInput('');
-    setView('dialogue');
-    await sendMessage(msg);
-  };
-
   // The first draft opens the dialogue (design-notes/text-as-positum.md):
   // save it, send it as the positum, show the model's opening reply.
-  const studyBeginDialogue = async () => {
+  const beginDialogue = async () => {
     if (loading) return;
     setLoading(true); setError(null);
     try {
       if (flushDraft.current && !(await flushDraft.current())) {
         throw new Error('Your draft could not be saved just now. Please try again in a moment.');
       }
-      const res = await api('/api/study/session/positum', { method: 'POST' });
+      const res = await api(isParticipant ? '/api/study/session/positum' : dxPath('/positum'), { method: 'POST' });
       setState(res.state);
-      setStudySession(res.session);
+      if (isParticipant) setStudySession(res.session);
+      else setOwnText(res.text);
       setTextRead(res.text_read);
       const opening = res.response
-        || (res.new_tensions?.length ? '(Proposed a new tension — see the Tensions pane.)'
-            : (res.speech_acts?.length ? '(Read your draft and updated the position.)' : ''));
+        || (res.new_tensions?.length ? '(Raised a new tension. Press TENSIONS to see it.)'
+            : (res.speech_acts?.length ? '(Read your draft and noted your claims.)' : ''));
       setMessages(prev => [
         ...prev,
         { role: 'respondent', content: studyText, positum: true },
@@ -2506,8 +2538,9 @@ function App() {
       if (e.detail?.already_begun) {
         // An earlier press was answered after this page had given up on
         // it (or in another tab): show the conversation it opened.
-        await refreshStudySession();
-        const r = await api('/api/study/session/text').catch(() => null);
+        if (isParticipant) await refreshStudySession();
+        else await openDialectic(current, currentSessionId);
+        const r = await api(textUrl).catch(() => null);
         if (r) setTextRead(r.read_content);
       } else if (!e.taskPaused) {
         // A failed call opened nothing: the button is still there.
@@ -2615,8 +2648,7 @@ function App() {
   const handleKey = (e) => {
     if (e.key === 'Enter' && !e.shiftKey) {
       e.preventDefault();
-      if (view === 'positum') submitPositum();
-      else sendMessage(input);
+      sendMessage(input);
     }
   };
 
@@ -2765,11 +2797,11 @@ function App() {
             COLORS
           </label>
           {[
-            { key: 'commit', label: 'Commitments' },
-            { key: 'deny', label: 'Denials' },
+            { key: 'commit', label: 'Claims you make' },
+            { key: 'deny', label: 'Claims you reject' },
             { key: 'tension', label: 'Tensions' },
-            { key: 'imp', label: 'Implications' },
-            { key: 'opp', label: 'Opponent' },
+            { key: 'imp', label: 'What you agree follows' },
+            { key: 'opp', label: 'The AI' },
           ].map(({ key, label }) => (
             <div key={key} style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 8 }}>
               <input type="color" value={displayPrefs.colors[key]}
@@ -2832,7 +2864,7 @@ function App() {
               well-informed colleague would want to read before working in
               the area — while working with an AI.{studySession.condition === 'baseline'
                 ? ' The AI is an ordinary assistant: ask it what you need.'
-                : ' The AI will read what you say as claims and point out where two of them may not both hold; you accept, refine or contest.'} Two or three paragraphs,
+                : ' The AI will read what you say as claims and point out tensions, places where two things you have said may not both hold; you say whether that follows, or change your text.'} Two or three paragraphs,
               in your own words. There is nothing to prepare and no reference
               material: what we want on the page is what you actually believe
               about how the concepts fit together. The AI is a working
@@ -3018,7 +3050,7 @@ function App() {
               Elenchus
             </h1>
             <p style={{ color: 'var(--text-dim)', fontSize: fs(13), fontFamily: 'var(--sans)', lineHeight: 1.8 }}>
-              Develop bilateral positions through prover-skeptic dialogue.
+              Think a subject through by having what you say about it questioned.
             </p>
           </div>
 
@@ -3031,14 +3063,14 @@ function App() {
           {/* New dialectic */}
           <div style={{ marginBottom: 32 }}>
             <label style={{ fontSize: fs(10), letterSpacing: 2, color: 'var(--text-muted)', display: 'block', marginBottom: 8 }}>
-              NEW DIALECTIC
+              NEW TOPIC
             </label>
             <div style={{ display: 'flex', gap: 8 }}>
               <input
                 value={newName}
                 onChange={e => setNewName(e.target.value)}
                 onKeyDown={e => { if (e.key === 'Enter') createDialectic(); }}
-                placeholder="Topic of inquiry..."
+                placeholder="What do you want to think through?"
                 style={{
                   flex: 1, padding: '12px 14px', background: 'var(--surface)',
                   border: '1px solid var(--border)', borderRadius: 6,
@@ -3077,7 +3109,7 @@ function App() {
                   <div>
                     <div style={{ fontSize: fs(13), fontFamily: 'var(--sans)', marginBottom: 2 }}>{d.topic}</div>
                     <div style={{ fontSize: fs(10), color: 'var(--text-muted)' }}>
-                      C:{d.commitments} · D:{d.denials} · T:{d.tensions} · I:{d.implications}
+                      {countOf(d.commitments, 'claim')} · {d.denials} rejected · {countOf(d.tensions, 'open tension')} · {d.implications} accepted
                       {d.looked_at && <span style={{ color: 'var(--tension)' }}> · looked at by an administrator {d.looked_at.count}×</span>}
                     </div>
                   </div>
@@ -3098,55 +3130,6 @@ function App() {
           )}
           <PartnerStrip style={{ marginTop: 56 }} />
         </div>
-        </div>
-      </div>
-    );
-  }
-
-  // ── Positum ──
-  if (view === 'positum') {
-    return (
-      <div style={{ height: '100%', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-        <div style={{ maxWidth: 620, width: '100%', padding: 48 }}>
-          <div style={{ fontSize: fs(10), letterSpacing: 2, color: 'var(--text-muted)', marginBottom: 8 }}>
-            POSITUM · {current}
-          </div>
-          <p style={{
-            color: 'var(--text-dim)', fontSize: fs(14), fontFamily: 'var(--sans)',
-            lineHeight: 1.8, marginBottom: 24,
-          }}>
-            State your initial position in your own words. The opponent will extract
-            commitments and begin the dialectic.
-          </p>
-          <textarea
-            ref={inputRef}
-            value={input}
-            onChange={e => setInput(e.target.value)}
-            onKeyDown={e => { if (e.key === 'Enter' && e.metaKey) submitPositum(); }}
-            placeholder="State your position..."
-            rows={8}
-            style={{
-              width: '100%', padding: 16, background: 'var(--surface)',
-              border: '1px solid var(--border)', borderRadius: 6,
-              color: 'var(--text)', fontSize: fs(14), outline: 'none', resize: 'vertical',
-              fontFamily: 'var(--sans)', lineHeight: 1.7,
-            }}
-          />
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: 12 }}>
-            <span style={{ color: 'var(--text-muted)', fontSize: fs(11) }}>⌘+Enter to submit</span>
-            <button
-              onClick={submitPositum}
-              disabled={!input.trim() || loading}
-              style={{
-                padding: '10px 24px',
-                background: input.trim() && !loading ? 'var(--accent)' : 'var(--surface)',
-                border: 'none', borderRadius: 6, color: '#111',
-                fontSize: fs(12), cursor: input.trim() ? 'pointer' : 'default',
-                letterSpacing: 1, opacity: input.trim() && !loading ? 1 : 0.3,
-              }}
-            >{loading ? 'THINKING...' : 'SUBMIT POSITUM'}</button>
-          </div>
-          {settingsModal}
         </div>
       </div>
     );
@@ -3185,7 +3168,7 @@ function App() {
                          cursor: isParticipant ? 'default' : 'pointer' }}
                 onClick={() => {
                   if (isParticipant) return; // participants stay in the flow
-                  setCurrent(null); setCurrentSessionId(null); setState(null); setView('home');
+                  leaveDialectic('home');
                 }}>Elenchus</span>
           <span style={{ color: 'var(--text-dim)', fontSize: fs(11), fontFamily: 'var(--sans)' }}>{s.name || current}</span>
           {isParticipant && studySession?.state === 'tutorial' && (
@@ -3216,7 +3199,7 @@ function App() {
           {isParticipant && studySession?.state === 'active' && (
             <button onClick={studyFinish} disabled={studyBusy || studyPaused} style={{
               background: 'none', border: '1px solid var(--accent)', borderRadius: 4,
-              color: 'var(--accent)', cursor: studyBusy || studyPaused ? 'default' : 'pointer',
+              color: 'var(--text)', cursor: studyBusy || studyPaused ? 'default' : 'pointer',
               fontSize: fs(10), padding: '3px 10px', lineHeight: 1.4,
               letterSpacing: 1, fontFamily: 'var(--mono)',
               opacity: studyBusy || studyPaused ? 0.5 : 1,
@@ -3225,7 +3208,7 @@ function App() {
           {!isBaseline && (
           <button
             onClick={() => setLeftVisible(v => !v)}
-            title={leftVisible ? 'Hide position pane' : 'Show position pane'}
+            title={leftVisible ? 'Hide your claims' : 'Show your claims'}
             style={{
               background: leftVisible ? 'var(--surface)' : 'none',
               border: '1px solid var(--border)', borderRadius: 4,
@@ -3233,12 +3216,12 @@ function App() {
               fontSize: fs(10), padding: '2px 8px', lineHeight: 1.4,
               letterSpacing: 1, fontFamily: 'var(--mono)', outline: 'none',
             }}
-          >POSITION C:{s.commitments.length} D:{s.denials.length}</button>
+          >YOUR CLAIMS {leftCount}</button>
           )}
           {!isBaseline && (
           <button
             onClick={() => setRightVisible(v => !v)}
-            title={rightVisible ? 'Hide implications pane' : 'Show implications pane'}
+            title={rightVisible ? 'Hide tensions' : 'Show tensions'}
             style={{
               background: rightVisible ? 'var(--surface)' : 'none',
               border: '1px solid var(--border)', borderRadius: 4,
@@ -3246,7 +3229,7 @@ function App() {
               fontSize: fs(10), padding: '2px 8px', lineHeight: 1.4,
               letterSpacing: 1, fontFamily: 'var(--mono)', outline: 'none',
             }}
-          >IMPLICATIONS T:{openTensionCount} I:{s.implications.length}</button>
+          >TENSIONS {openTensionCount}</button>
           )}
           {!isParticipant && (
           <button
@@ -3299,7 +3282,7 @@ function App() {
                 setMessages(prev => [...prev, { role: 'error', content: `Records download failed: ${e.message}` }]);
               }
             }}
-            title="Download this dialectic's raw records: state, transcript, turn log, state events"
+            title="Download everything recorded for this topic"
             style={{
               background: 'none', border: '1px solid var(--border)', borderRadius: 4,
               color: 'var(--text-muted)', cursor: 'pointer', fontSize: fs(10),
@@ -3314,7 +3297,7 @@ function App() {
               try { setAccessNotes(await api(dxPath('/access'))); }
               catch (e) { setMessages(prev => [...prev, { role: 'error', content: `Could not load the access notes: ${e.message}` }]); }
             }}
-            title="Who has looked at this dialectic besides you"
+            title="Who has looked at this topic besides you"
             style={{
               background: 'none', border: '1px solid var(--border)', borderRadius: 4,
               color: 'var(--text-muted)', cursor: 'pointer', fontSize: fs(10),
@@ -3325,7 +3308,7 @@ function App() {
           )}
           {actor && (actor.kind === 'admin' || actor.kind === 'researcher') && (
             <button
-              onClick={() => { setCurrent(null); setCurrentSessionId(null); setState(null); setView('admin'); }}
+              onClick={() => leaveDialectic('admin')}
               title={actor.kind === 'admin' ? 'Admin dashboard' : 'Study dashboard'}
               style={{
                 background: 'none', border: '1px solid var(--accent)', borderRadius: 4,
@@ -3348,7 +3331,7 @@ function App() {
           )}
           {actor && !isParticipant && (
             <button
-              onClick={logout}
+              onClick={async () => { if (await textIsSaved()) logout(); }}
               title="Sign out"
               style={{
                 background: 'none', border: '1px solid var(--border)', borderRadius: 4,
@@ -3374,12 +3357,12 @@ function App() {
       {/* Left: Position */}
       {showLeft && (
         <div style={{ padding: 14, overflowY: 'auto' }}>
-          <PositionList title="Commitments" color="var(--commit)" bgColor="var(--commit-bg)" items={s.commitments} onRetract={retractProp} loading={loading} fs={fs} atomIds={s.atom_ids} />
-          <PositionList title="Denials" color="var(--deny)" bgColor="var(--deny-bg)" items={s.denials} onRetract={retractProp} loading={loading} fs={fs} atomIds={s.atom_ids} />
+          <PositionList title="Claims you make" color="var(--commit)" bgColor="var(--commit-bg)" items={s.commitments} onRetract={retractProp} loading={loading} fs={fs} atomIds={s.atom_ids} />
+          <PositionList title="Claims you reject" color="var(--deny)" bgColor="var(--deny-bg)" items={s.denials} onRetract={retractProp} loading={loading} fs={fs} atomIds={s.atom_ids} />
           {s.retracted?.length > 0 && (
             <div style={{ marginBottom: 16 }}>
               <div style={{ fontSize: fs(9), letterSpacing: 2, color: 'var(--text-muted)', marginBottom: 6, textTransform: 'uppercase' }}>
-                Retracted
+                Withdrawn
               </div>
               {s.retracted.map((p, i) => {
                 const aid = s.atom_ids && s.atom_ids[p];
@@ -3413,7 +3396,7 @@ function App() {
         {messages.map((msg, i) => <Message key={i} msg={msg} fs={fs} baseline={isBaseline} />)}
         {loading && (
           <div style={{ color: 'var(--text-muted)', fontSize: fs(12), fontStyle: 'italic', padding: '8px 0' }}>
-            {isBaseline ? 'The assistant is thinking…' : 'Opponent is considering...'}
+            {isBaseline ? 'The assistant is thinking…' : 'The AI is thinking…'}
           </div>
         )}
         <div ref={msgEnd} />
@@ -3431,14 +3414,18 @@ function App() {
       {/* Right: Implications — the focal tension (the rest are queued) and the accepted implications */}
       {showRight && (
         <div style={{ padding: 14, overflowY: 'auto' }}>
-          <div style={{ fontSize: fs(9), letterSpacing: 2, color: 'var(--text-muted)', marginBottom: 8, textTransform: 'uppercase' }}>
-            Implications
+          <div style={{ fontSize: fs(9), letterSpacing: 2, color: 'var(--text-muted)', marginBottom: 4, textTransform: 'uppercase' }}>
+            Tensions
           </div>
+          {/* The information letter's own words for what a tension is. */}
+          <p style={{ margin: '0 0 8px', fontSize: fs(11), lineHeight: 1.5, fontFamily: 'var(--sans)', color: 'var(--text-dim)' }}>
+            Places where two things you have said may not both hold.
+          </p>
           {s.tensions.length === 0 && s.implications.length === 0 && (
-            <div style={{ color: 'var(--text-muted)', fontSize: fs(11), fontStyle: 'italic' }}>No implications yet</div>
+            <div style={{ color: 'var(--text-muted)', fontSize: fs(11), fontStyle: 'italic' }}>None yet</div>
           )}
           {s.tensions.map(t => (
-            <ImplicationCard key={'t'+t.id} item={t} type="tension" onAccept={() => acceptTension(t)} onContest={() => contestTension(t)} loading={loading} fs={fs} atomIds={s.atom_ids} />
+            <ImplicationCard key={'t'+t.id} item={t} type="tension" onAccept={() => acceptTension(t)} onContest={() => contestTension(t)} hasText={showWritingPane} loading={loading} fs={fs} atomIds={s.atom_ids} />
           ))}
           {queuedTensions.length > 0 && (
             <div style={{
@@ -3447,7 +3434,13 @@ function App() {
               fontSize: fs(10), color: 'var(--text-muted)', fontFamily: 'var(--sans)',
               fontStyle: 'italic',
             }}>
-              {queuedTensions.length} more tension{queuedTensions.length === 1 ? '' : 's'} queued — surface after this one resolves
+              {countOf(queuedTensions.length, 'more tension')} waiting. You will see {queuedTensions.length === 1 ? 'it' : 'the next'} once you have answered this one.
+            </div>
+          )}
+          {/* Agreed to follow, not agreed to be true: the person may well have rejected the last claim. */}
+          {s.implications.length > 0 && (
+            <div style={{ fontSize: fs(9), letterSpacing: 2, color: 'var(--text-muted)', margin: '14px 0 8px', textTransform: 'uppercase' }}>
+              What you agree follows
             </div>
           )}
           {s.implications.map((imp, i) => (
@@ -3456,14 +3449,14 @@ function App() {
         </div>
       )}
 
-      {/* Writing pane (participants): its own column, full height */}
+      {/* Writing pane: its own column, full height */}
       {showWritingPane && (
         <div style={{ gridColumn: '-3 / -2', gridRow: '2 / 4', background: 'var(--border)' }} />
       )}
       {showWritingPane && (
-        <WritingPane fs={fs} studySession={studySession} text={studyText} setText={setStudyText}
+        <WritingPane fs={fs} session={writing} textUrl={textUrl} text={studyText} setText={setStudyText}
           textRead={textRead} setTextRead={setTextRead} unread={textUnread}
-          flushRef={flushDraft} onBeginDialogue={studyBeginDialogue}
+          flushRef={flushDraft} onBeginDialogue={beginDialogue}
           onSendChanges={studySendChanges} busy={loading} />
       )}
 
@@ -3483,7 +3476,7 @@ function App() {
             ? 'Write a first draft of your introduction in the editor — the conversation starts from it.'
             : isBaseline
               ? 'Message the assistant…'
-              : 'Speak naturally — commit, deny, respond to tensions, refine your position...'}
+              : 'Reply in your own words: agree, disagree, or explain…'}
           rows={2}
           style={{
             flex: 1, padding: '10px 14px', background: 'var(--surface)',
@@ -3522,7 +3515,7 @@ function PositionList({ title, color, bgColor, items, onRetract, loading, fs, at
         {title}
       </div>
       {items.length === 0 && (
-        <div style={{ color: 'var(--text-muted)', fontSize: fs(11), fontStyle: 'italic' }}>∅</div>
+        <div style={{ color: 'var(--text-muted)', fontSize: fs(11), fontStyle: 'italic' }}>None yet</div>
       )}
       {items.map((p, i) => {
         const aid = atomIds && atomIds[p];
@@ -3532,7 +3525,7 @@ function PositionList({ title, color, bgColor, items, onRetract, loading, fs, at
             background: bgColor,
             borderLeft: `2px solid ${color}`,
             display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start',
-            fontSize: fs(10), lineHeight: 1.5, gap: 4, fontFamily: 'var(--sans)',
+            fontSize: fs(11), lineHeight: 1.5, gap: 4, fontFamily: 'var(--sans)',
           }}>
             <span style={{ wordBreak: 'break-word' }}>
               {aid && <span style={{ color: 'var(--text-muted)', fontSize: fs(8), marginRight: 4, fontFamily: 'var(--mono)' }}>P{aid}</span>}
@@ -3540,9 +3533,9 @@ function PositionList({ title, color, bgColor, items, onRetract, loading, fs, at
             </span>
             <button onClick={() => onRetract(p)} disabled={loading} style={{
               background: 'none', border: 'none', color: 'var(--text-muted)',
-              cursor: loading ? 'default' : 'pointer', fontSize: fs(9), padding: '0 2px', flexShrink: 0, lineHeight: 1,
+              cursor: loading ? 'default' : 'pointer', fontSize: fs(14), minWidth: 24, minHeight: 24, padding: 0, flexShrink: 0, lineHeight: 1,
               opacity: loading ? 0.3 : 1,
-            }} title="Retract">×</button>
+            }} title="Withdraw this claim" aria-label={`Withdraw: ${p}`}>×</button>
           </div>
         );
       })}
@@ -3550,7 +3543,7 @@ function PositionList({ title, color, bgColor, items, onRetract, loading, fs, at
   );
 }
 
-function ImplicationCard({ item, type, onAccept, onContest, loading, fs, atomIds }) {
+function ImplicationCard({ item, type, onAccept, onContest, hasText, loading, fs, atomIds }) {
   const isTension = type === 'tension';
   const color = isTension ? 'var(--tension)' : 'var(--imp)';
   const bg = isTension ? 'var(--tension-bg)' : 'var(--imp-bg)';
@@ -3569,26 +3562,8 @@ function ImplicationCard({ item, type, onAccept, onContest, loading, fs, atomIds
         borderBottom: `1px solid ${border}`,
       }}>
         <span style={{ fontSize: fs(8), fontFamily: 'var(--mono)', color: 'var(--text-muted)' }}>
-          {isTension ? `T${item.id}` : `I${item.id}`}
+          {isTension ? `Tension T${item.id}` : `I${item.id}`}
         </span>
-        {isTension && (
-          <div style={{ display: 'flex', gap: 6 }}>
-            <button onClick={onAccept} disabled={loading} title="Accept"
-              style={{
-                background: 'none', border: 'none', color: 'var(--commit)',
-                cursor: loading ? 'default' : 'pointer', fontSize: fs(13), padding: 0, lineHeight: 1,
-                opacity: loading ? 0.3 : 0.8,
-              }}
-            >&#9744;</button>
-            <button onClick={onContest} disabled={loading} title="Contest"
-              style={{
-                background: 'none', border: 'none', color: 'var(--text-muted)',
-                cursor: loading ? 'default' : 'pointer', fontSize: fs(12), padding: 0, lineHeight: 1,
-                opacity: loading ? 0.3 : 0.8,
-              }}
-            >&times;</button>
-          </div>
-        )}
       </div>
       <div style={{ padding: 8 }}>
         {item.gamma.map((g, i) => {
@@ -3596,8 +3571,8 @@ function ImplicationCard({ item, type, onAccept, onContest, loading, fs, atomIds
           return (
             <div key={'g'+i} style={{
               padding: '2px 6px', marginBottom: 3, borderRadius: 3,
-              background: atomBg, fontSize: fs(9.5), lineHeight: 1.5,
-              fontFamily: 'var(--sans)', color: 'var(--text-dim)',
+              background: atomBg, fontSize: fs(11), lineHeight: 1.5,
+              fontFamily: 'var(--sans)', color: 'var(--text)',
               display: 'flex', alignItems: 'baseline', gap: 4,
             }}>
               {aid && <span style={{ fontSize: fs(7.5), fontFamily: 'var(--mono)', color: 'var(--text-muted)', flexShrink: 0 }}>P{aid}</span>}
@@ -3606,16 +3581,16 @@ function ImplicationCard({ item, type, onAccept, onContest, loading, fs, atomIds
           );
         })}
         <div style={{
-          height: 2, background: color,
-          margin: '6px 0', borderRadius: 1,
-        }} />
+          borderTop: `2px solid ${color}`, margin: '6px 0 4px', paddingTop: 3,
+          fontSize: fs(10), fontFamily: 'var(--sans)', color: 'var(--text-dim)',
+        }}>so it follows that</div>
         {item.delta.map((d, i) => {
           const aid = atomIds && atomIds[d];
           return (
             <div key={'d'+i} style={{
               padding: '2px 6px', marginBottom: 3, borderRadius: 3,
-              background: atomBg, fontSize: fs(9.5), lineHeight: 1.5,
-              fontFamily: 'var(--sans)', color: 'var(--text-dim)',
+              background: atomBg, fontSize: fs(11), lineHeight: 1.5,
+              fontFamily: 'var(--sans)', color: 'var(--text)',
               display: 'flex', alignItems: 'baseline', gap: 4,
             }}>
               {aid && <span style={{ fontSize: fs(7.5), fontFamily: 'var(--mono)', color: 'var(--text-muted)', flexShrink: 0 }}>P{aid}</span>}
@@ -3623,6 +3598,28 @@ function ImplicationCard({ item, type, onAccept, onContest, loading, fs, atomIds
             </div>
           );
         })}
+        {isTension && item.reason && (
+          <p style={{ margin: '6px 2px 0', fontSize: fs(11), lineHeight: 1.5, fontFamily: 'var(--sans)', color: 'var(--text-dim)' }}>
+            {item.reason}
+          </p>
+        )}
+        {isTension && (
+          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginTop: 8 }}>
+            {[['Yes, that follows', 'Accept this tension', onAccept], ["No, it doesn't follow", 'Contest this tension', onContest]].map(([label, what, act]) => (
+              <button key={label} title={what} onClick={act} disabled={loading} style={{
+                flex: '1 1 auto', minHeight: 28, padding: '5px 10px', borderRadius: 4,
+                background: 'var(--surface)', border: '1px solid var(--text-muted)', color: 'var(--text)',
+                fontSize: fs(11), fontFamily: 'var(--sans)', lineHeight: 1.3,
+                cursor: loading ? 'default' : 'pointer', opacity: loading ? 0.4 : 1,
+              }}>{label}</button>
+            ))}
+            {/* The third way to answer. It closes nothing: a tension stays
+                open, with the next one behind it, until one of the two above. */}
+            <p style={{ flexBasis: '100%', margin: 0, fontSize: fs(11), lineHeight: 1.5, fontFamily: 'var(--sans)', color: 'var(--text-dim)' }}>
+              {hasText ? 'Or change your text.' : 'Or withdraw or reword one of your claims.'} This stays here until you answer it.
+            </p>
+          </div>
+        )}
       </div>
     </div>
   );
@@ -3660,6 +3657,14 @@ function describeReading(r) {
   return `${source}: ${parts.join(', ')}.`;
 }
 
+// "1 claim", "3 claims".
+function countOf(n, noun) {
+  return `${n} ${noun}${n === 1 ? '' : 's'}`;
+}
+
+// A respondent's message is shown exactly as it is stored, a button's
+// ("I accept tension T1.") included: the participant reviews this record
+// before release, and an administrator reads it as the conversation.
 function Message({ msg, fs, baseline }) {
   if (msg.role === 'system' || msg.role === 'error') {
     return (
@@ -3672,7 +3677,7 @@ function Message({ msg, fs, baseline }) {
 
   const isOpp = msg.role === 'opponent';
   // The baseline condition is an ordinary assistant: no protocol vocabulary.
-  const who = baseline ? (isOpp ? 'Assistant' : 'You') : (isOpp ? 'Opponent' : 'Respondent');
+  const who = baseline ? (isOpp ? 'Assistant' : 'You') : (isOpp ? 'AI' : 'You');
   if (msg.positum) return <PositumMessage msg={msg} fs={fs} who={who} />;
   return (
     <div style={{ display: 'flex', justifyContent: isOpp ? 'flex-start' : 'flex-end' }}>
@@ -7672,6 +7677,12 @@ function ReadOnlyDialectic({ fs, view, busy, onPdf, onRecords, onDelete, onClose
           {messages.map((m, i) => <Message key={i} msg={m} fs={fs} />)}
         </div>
         <div style={{ padding: '0 12px 12px', maxHeight: '62vh', overflowY: 'auto' }}>
+          {d.text && (
+            <div>
+              <div style={label}>TEXT · {countWords(d.text)} words</div>
+              <div style={{ ...item, whiteSpace: 'pre-wrap' }}>{d.text}</div>
+            </div>
+          )}
           {list('COMMITMENTS', d.commitments || [], x => x)}
           {list('DENIALS', d.denials || [], x => x)}
           {list('OPEN TENSIONS', openTensions, seq)}
@@ -8036,11 +8047,12 @@ function AdminDashboard({ fs, actor, onBack }) {
 
 // ── Study flow components (Sloan participants) ──
 
-// ─── Study: writing pane ─────────────────────────────────────────────
-// The participant's text is the study's judged artifact. It is written
-// here, beside the dialogue, in both conditions — same pane, same
-// wording — so nothing about the editor tells a judge (or the
-// participant) which condition a text came from.
+// ─── The writing pane ────────────────────────────────────────────────
+// The text beside the conversation: in a study session, and in a
+// dialectic of one's own, which is worked on in the same way. In the
+// study it is the judged artifact, written here in both conditions —
+// same pane, same wording — so nothing about the editor tells a judge
+// (or the participant) which condition a text came from.
 
 // The four things the panel rates (text_judging.DIMENSIONS), in the rubric's own
 // words: the registration (§2.5) says participants are told them in the task brief.
@@ -8049,13 +8061,14 @@ const STUDY_RATED_ON =
   'Your text will be rated on four things: coverage (the concepts and relationships a ' +
   'colleague new to the topic would need), correctness, concision, and whether the ' +
   'reasoning holds together.';
-const STUDY_TASK_INSTRUCTION =
+const WRITE_AN_INTRODUCTION =
   'Write the kind of introduction a well-informed colleague would want to read before ' +
   'working in this area. What are the key concepts? How is each defined? How do they ' +
   'relate to one another? Where do the boundaries lie, and what follows from drawing ' +
   'them where you do? Two or three paragraphs is the target, in your own words — what ' +
   'you actually believe about how these concepts fit together, including where you ' +
-  'think usage is unsettled. ' + STUDY_RATED_ON;
+  'think usage is unsettled.';
+const STUDY_TASK_INSTRUCTION = WRITE_AN_INTRODUCTION + ' ' + STUDY_RATED_ON;
 
 // The one line about editing that stays above the editor for the whole
 // session, and the words a turn carries when the edit is all there is.
@@ -8138,26 +8151,27 @@ function StudyPausedOverlay({ fs }) {
   );
 }
 
-function WritingPane({ fs, studySession, text, setText, textRead, setTextRead, unread,
+function WritingPane({ fs, session, textUrl, text, setText, textRead, setTextRead, unread,
                        flushRef, onBeginDialogue, onSendChanges, busy }) {
-  const isTutorial = studySession.state === 'tutorial';
+  const isTutorial = session.state === 'tutorial';
+  const own = session.state === 'own'; // a dialectic outside a study
   // Until the first draft has opened the dialogue, the pane is where the
   // session starts (design-notes/text-as-positum.md).
-  const positumPending = studySession.positum_done === false;
-  const positumMin = studySession.positum_min || { words: 50, sentences: 3 };
-  const paused = !isTutorial && !!studySession.paused;
+  const positumPending = session.positum_done === false;
+  const positumMin = session.positum_min || { words: 50, sentences: 3 };
+  const paused = !isTutorial && !!session.paused;
   const [loaded, setLoaded] = useState(false);
   const [saveState, setSaveState] = useState('saved'); // 'saved' | 'unsaved' | 'saving' | 'error'
   // The task is what matters until the first draft is written; from then
   // on the room is the text's, and SHOW TASK brings it back.
   const [briefOpen, setBriefOpen] = useState(positumPending);
-  useEffect(() => { setBriefOpen(positumPending); }, [studySession.id, studySession.state, positumPending]);
+  useEffect(() => { setBriefOpen(positumPending); }, [session.id, session.state, positumPending]);
   const lastSaved = useRef('');
   const latest = useRef(text);
   const nextTrigger = useRef('autosave');
   const saving = useRef(false);
   latest.current = text;
-  const elapsed = useTaskClock(studySession);
+  const elapsed = useTaskClock(session);
 
   // Load the saved draft for this phase (the tutorial and the task each
   // have their own text). Nothing autosaves until this has finished, so
@@ -8165,7 +8179,7 @@ function WritingPane({ fs, studySession, text, setText, textRead, setTextRead, u
   useEffect(() => {
     let cancelled = false;
     setLoaded(false);
-    api('/api/study/session/text').then(r => {
+    api(textUrl).then(r => {
       if (cancelled) return;
       lastSaved.current = r.content || '';
       setText(r.content || '');
@@ -8174,7 +8188,7 @@ function WritingPane({ fs, studySession, text, setText, textRead, setTextRead, u
       setLoaded(true);
     }).catch(() => { if (!cancelled) setLoaded(true); });
     return () => { cancelled = true; };
-  }, [studySession.id, studySession.state]);
+  }, [session.id, session.state]);
 
   // Resolves to whether the text as it was when called is on the server.
   const save = useCallback(async (trigger) => {
@@ -8184,7 +8198,7 @@ function WritingPane({ fs, studySession, text, setText, textRead, setTextRead, u
     let ok = true;
     saving.current = true; setSaveState('saving');
     try {
-      await api('/api/study/session/text', {
+      await api(textUrl, {
         method: 'PUT', body: JSON.stringify({ content, trigger }),
       });
       lastSaved.current = content;
@@ -8195,7 +8209,7 @@ function WritingPane({ fs, studySession, text, setText, textRead, setTextRead, u
     }
     saving.current = false;
     return ok;
-  }, [loaded]);
+  }, [loaded, textUrl]);
 
   // Save now, waiting out a save in flight — what a turn to the model
   // calls first, so the draft it is shown is the draft on screen.
@@ -8227,7 +8241,7 @@ function WritingPane({ fs, studySession, text, setText, textRead, setTextRead, u
   useEffect(() => {
     const flush = () => {
       if (!loaded || latest.current === lastSaved.current) return;
-      fetch(API + '/api/study/session/text', {
+      fetch(API + textUrl, {
         method: 'PUT', keepalive: true, credentials: 'same-origin',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ content: latest.current, trigger: 'blur' }),
@@ -8235,10 +8249,10 @@ function WritingPane({ fs, studySession, text, setText, textRead, setTextRead, u
     };
     window.addEventListener('pagehide', flush);
     return () => window.removeEventListener('pagehide', flush);
-  }, [loaded]);
+  }, [loaded, textUrl]);
 
   const logEvents = (events) => {
-    api('/api/study/session/text/events', { method: 'POST', body: JSON.stringify({ events }) })
+    api(`${textUrl}/events`, { method: 'POST', body: JSON.stringify({ events }) })
       .catch(() => {});
   };
 
@@ -8253,14 +8267,14 @@ function WritingPane({ fs, studySession, text, setText, textRead, setTextRead, u
   // first time each is shown; at the task length the editor locks and
   // the app refetches the session, which the server has ended by the
   // clock with the text as it stood.
-  const warnAt = studySession.soft_warning_minutes || [];
-  const taskMinutes = studySession.task_minutes || 60;
+  const warnAt = session.soft_warning_minutes || [];
+  const taskMinutes = session.task_minutes || 60;
   const elapsedMin = elapsed == null ? null : elapsed / 60;
   const crossed = elapsedMin == null ? [] : warnAt.filter(m => elapsedMin >= m);
   const crossedKey = crossed.join(',');
   useEffect(() => {
     crossed.forEach(m => {
-      const key = `elenchus-study-warned-${studySession.id}-${m}`;
+      const key = `elenchus-study-warned-${session.id}-${m}`;
       try {
         if (sessionStorage.getItem(key)) return;
         sessionStorage.setItem(key, '1');
@@ -8282,13 +8296,13 @@ function WritingPane({ fs, studySession, text, setText, textRead, setTextRead, u
   // In the tutorial, once the dialogue has begun: try an edit. Done when
   // the AI has read a text other than the one that opened the dialogue.
   const [firstRead, setFirstRead] = useState(null);
-  useEffect(() => { setFirstRead(null); }, [studySession.id, studySession.state]);
+  useEffect(() => { setFirstRead(null); }, [session.id, session.state]);
   useEffect(() => { if (firstRead == null && textRead != null) setFirstRead(textRead); }, [textRead, firstRead]);
   const practiseEdit = isTutorial && !positumPending
     && (firstRead == null || textRead == null || sameText(firstRead, textRead));
 
-  const title = isTutorial ? studySession.practice_topic_title : studySession.topic_title;
-  const brief = isTutorial ? studySession.practice_topic_brief : studySession.topic_brief;
+  const title = isTutorial ? session.practice_topic_title : session.topic_title;
+  const brief = isTutorial ? session.practice_topic_brief : session.topic_brief;
   const words = countWords(text);
   const sentences = countSentences(text);
   const positumReady = words >= positumMin.words || sentences >= positumMin.sentences;
@@ -8328,7 +8342,7 @@ function WritingPane({ fs, studySession, text, setText, textRead, setTextRead, u
         {briefOpen && (
           <div style={{ marginTop: 6, fontFamily: 'var(--sans)', fontSize: fs(12), lineHeight: 1.6, color: 'var(--text-dim)' }}>
             {brief && <p style={{ marginBottom: 6 }}>{brief}</p>}
-            {!isTutorial && <p>{STUDY_TASK_INSTRUCTION}</p>}
+            {!isTutorial && <p>{own ? WRITE_AN_INTRODUCTION : STUDY_TASK_INSTRUCTION}</p>}
           </div>
         )}
       </div>
@@ -8400,7 +8414,7 @@ function WritingPane({ fs, studySession, text, setText, textRead, setTextRead, u
           <span style={{ color: saveState === 'error' ? 'var(--deny)' : 'var(--text-muted)' }}>{saveLabel}</span>
           {positumPending && (
             <button onClick={onBeginDialogue} disabled={!positumReady || busy || !loaded || timeUp || paused}
-              title={positumReady ? 'Send this draft as your opening position and start the conversation' : 'Write a little more first'}
+              title={positumReady ? 'Send this draft and start the conversation' : 'Write a little more first'}
               style={{
                 padding: '6px 12px', border: 'none', borderRadius: 4, letterSpacing: 1, fontWeight: 500,
                 fontSize: fs(10), fontFamily: 'var(--mono)',

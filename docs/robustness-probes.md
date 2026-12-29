@@ -131,12 +131,12 @@ put it back.
 
 Also worth doing once: enroll two practice people, note which
 **condition** each has first, and do a session in each. In the
-*elenchus* condition the AI proposes tensions and there are accept /
-contest buttons; in *baseline* it is an ordinary assistant and there
-are none. The writing box, the clock and the questionnaires are the
-same in both — if you can tell the conditions apart from anything
-**other** than the conversation, that is a finding (a judge must not be
-able to).
+*elenchus* condition the AI proposes tensions, each with two buttons,
+*Yes, that follows* and *No, it doesn't follow*; in *baseline* it is an
+ordinary assistant and there are none. The writing box, the clock and the
+questionnaires are the same in both — if you can tell the conditions
+apart from anything **other** than the conversation, that is a finding (a
+judge must not be able to).
 
 ## Two at once
 

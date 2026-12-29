@@ -4,18 +4,21 @@ In the study flow the participant's first draft opens the dialogue, the
 dialogue is locked until it exists, every later turn carries the current
 draft (and the draft the model saw last time), and in the Elenchus
 condition a speech act the opponent reads off the text is logged with
-source 'text'. The ordinary interface is untouched.
+source 'text'. A dialectic outside a study is worked on in the same way,
+without the session's clock and end.
 """
 
 from __future__ import annotations
 
 import contextlib
+import io
 import json
+import tarfile
 
 import pytest
 from fastapi.testclient import TestClient
 
-from elenchus import auth, integrity, study_text
+from elenchus import auth, integrity, pdf_report, study_text
 from elenchus import server as srv
 from elenchus.db import get_registry
 from elenchus.db import platform as pdb
@@ -552,19 +555,157 @@ class TestFinishingWithUnreadChanges:
         assert summary["submitted_text_read_by_model"] is True
 
 
-class TestTheOrdinaryInterface:
-    def test_carries_no_draft(self, llm):
-        uid = pdb.create_actor(
-            _con(), kind="user", email="u@example.com", display_name="U", password_hash="h"
-        )
-        u = TestClient(app)
-        u.cookies.set(auth.SESSION_COOKIE, auth.create_session(uid))
+def _own(kind: str = "user", email: str = "u@example.com") -> TestClient:
+    uid = pdb.create_actor(_con(), kind=kind, email=email, display_name="U", password_hash="h")
+    u = TestClient(app)
+    u.cookies.set(auth.SESSION_COOKIE, auth.create_session(uid))
+    return u
+
+
+def _own_begun(llm, name: str = "mine", text: str = POSITUM) -> TestClient:
+    u = _own()
+    assert u.post("/api/sessions", json={"name": name, "topic": "Tides"}).status_code == 200
+    assert u.put(f"/api/dialectics/{name}/text", json={"content": text}).status_code == 200
+    r = u.post(f"/api/dialectics/{name}/positum")
+    assert r.status_code == 200, r.text
+    return u
+
+
+class TestADialecticOfOnesOwn:
+    def test_sends_the_model_what_a_study_session_does(self, llm):
+        """The same writing, the same turns: the Elenchus condition's
+        requests and one's own differ in nothing — prompt, state, drafts,
+        conversation. What the study tests is what one works with."""
+        revised = POSITUM + " Tidal bores occur in some estuaries."
+
+        def work(client, text_url, begin_url, base):
+            llm.requests.clear()
+            for content in (POSITUM, revised):
+                llm.next_acts = [{"type": "COMMIT", "proposition": content[:20], "source": "text"}]
+                assert client.put(text_url, json={"content": content}).status_code == 200
+                if content == POSITUM:
+                    r = client.post(begin_url)
+                else:
+                    r = client.post(
+                        f"/api/dialectics/{base}/message",
+                        json={"message": "I've revised my text.", "context": {"action": "revise"}},
+                    )
+                assert r.status_code == 200, r.text
+            shown = r.json()
+            turns = list_turns(_bcon(base))
+            logged = [(t["mode"], t["system_prompt_sha256"], t["action_context"]) for t in turns]
+            return (
+                json.loads(json.dumps(llm.requests)),
+                {k: shown[k] for k in ("text_read", "speech_acts", "condition")},
+                {k: v for k, v in shown["from_text"].items() if k != "turn_id"},
+                logged,
+            )
+
+        p, _ = _participant("elenchus")
+        base = _in_task(p)
+        study = work(p, "/api/study/session/text", "/api/study/session/positum", base)
+        u = _own()
+        topic = get_registry().get_handle(base).state.to_dict()["name"]
+        u.post("/api/sessions", json={"name": "mine", "topic": topic})
+        own = work(u, "/api/dialectics/mine/text", "/api/dialectics/mine/positum", "mine")
+        assert own == study
+        assert len(own[0]) == 2 and "PREVIOUS DRAFT (as of your last turn)" in str(own[0][1])
+
+    def test_begins_from_a_first_draft_under_the_studys_rule(self, llm):
+        u = _own()
+        sid = u.post("/api/sessions", json={"name": "mine"}).json()["session_id"]
+        waiting = {"positum_done": False, "positum_min": {"words": 50, "sentences": 3}}
+        assert u.get(f"/api/sessions/{sid}").json()["text"] == waiting
+        assert u.put(f"/api/sessions/{sid}/text", json={"content": SHORT}).status_code == 200
+        r = u.post(f"/api/sessions/{sid}/positum")
+        assert r.status_code == 422 and r.json()["detail"]["positum_short"] is True
+
+        u.put(f"/api/sessions/{sid}/text", json={"content": POSITUM})
+        llm.fail_next = 1  # a failed call opened nothing: the button is still there
+        assert u.post(f"/api/sessions/{sid}/positum").status_code >= 429
+        assert u.get(f"/api/sessions/{sid}").json()["text"] == waiting
+        r = u.post(f"/api/sessions/{sid}/positum")
+        assert r.status_code == 200 and r.json()["text"]["positum_done"] is True
+        assert r.json()["text_read"] == POSITUM and "session" not in r.json()
+
+        again = u.post(f"/api/sessions/{sid}/positum")
+        assert again.status_code == 409 and again.json()["detail"]["already_begun"] is True
+        got = u.get(f"/api/sessions/{sid}/text").json()
+        assert (got["content"], got["read_content"]) == (POSITUM, POSITUM)
+        paste = {"events": [{"type": "paste", "length": 12, "text": "never this"}]}
+        assert u.post(f"/api/sessions/{sid}/text/events", json=paste).json() == {"stored": 1}
+        (event,) = study_text.list_editor_events(_bcon("mine"))
+        assert event["payload"] == {"length": 12}
+
+    def test_the_lists_count_the_tensions_waiting_their_turn(self, llm):
+        """One is shown at a time; the working screen's own figure is all."""
+        llm.next_acts = [{"type": "COMMIT", "proposition": c, "source": "text"} for c in "AB"]
+        llm.next_tensions = [{"gamma": [c], "delta": ["C"], "reason": "r"} for c in "AB"]
+        u = _own_begun(llm)
+        for path in ("/api/sessions", "/api/dialectics"):
+            (row,) = u.get(path).json()
+            assert (row["commitments"], row["tensions"]) == (2, 2), path
+
+    def test_one_that_began_as_a_conversation_stays_one(self, llm):
+        """Those from before there was a text, and those opened through the API."""
+        u = _own()
         assert u.post("/api/sessions", json={"name": "mine"}).status_code == 200
         r = u.post("/api/dialectics/mine/message", json={"message": "Tides follow the Moon."})
         assert r.status_code == 200, r.text
         content = llm.last_user_content()
         assert "DRAFT" not in content and 'RESPONDENT SAYS: "Tides follow the Moon."' in content
-        (turn,) = list_turns(get_registry().get_handle("mine").state.base.con)
+        (turn,) = list_turns(_bcon("mine"))
         assert turn["draft_snapshot_id"] is None
         assert "from_text" not in r.json() and "text_read" not in r.json()
         assert "text" not in integrity._content_metrics(get_registry(), "mine")["capture"]
+
+        assert u.get("/api/dialectics/mine").json()["text"] is None
+        for method, path, body in (
+            ("GET", "text", None),
+            ("PUT", "text", {"content": POSITUM}),
+            ("POST", "positum", None),
+        ):
+            r = u.request(method, f"/api/dialectics/mine/{path}", json=body)
+            assert r.status_code == 409 and r.json()["detail"]["conversation_only"] is True, path
+        assert study_text.latest_snapshot(_bcon("mine")) is None
+
+    def test_a_study_text_is_changed_in_its_session_only(self, llm):
+        """The session's routes know its clock, its pause and its end."""
+        p, base = _begun()
+        assert p.get(f"/api/dialectics/{base}").json()["text"] is None
+        for method, path, body in (
+            ("GET", "text", None),
+            ("PUT", "text", {"content": "Changed."}),
+            ("POST", "text/events", {"events": []}),
+            ("POST", "positum", None),
+        ):
+            r = p.request(method, f"/api/dialectics/{base}/{path}", json=body)
+            assert r.status_code == 409 and r.json()["detail"]["study_record"] is True, path
+        assert study_text.latest_snapshot(_bcon(base))["content"] == POSITUM
+
+    def test_goes_wherever_the_dialectic_goes(self, llm, monkeypatch):
+        u = _own_begun(llm)
+        last = POSITUM + " Never sent."
+        u.put("/api/dialectics/mine/text", json={"content": last})
+        texts = []
+        monkeypatch.setattr(pdf_report.FPDF, "multi_cell", lambda self, *a, **k: texts.append(k))
+        monkeypatch.setattr(srv.opponent, "generate_summary", lambda *a, **k: "Summary.")
+        assert u.get("/api/dialectics/mine/report.pdf").status_code == 200
+        assert last in [k.get("text") for k in texts]
+
+        records = io.BytesIO(u.get("/api/dialectics/mine/records").content)
+        with tarfile.open(fileobj=records) as archive:
+            (member,) = [m for m in archive.getnames() if m.endswith("/text_snapshots.json")]
+            saved = json.load(archive.extractfile(member))
+        assert [t["trigger"] for t in saved] == ["autosave", "positum", "autosave"]
+        assert saved[-1]["content"] == last
+
+        admin = _own("admin", "a@example.com")
+        body = {
+            "base_id": "mine",
+            "category": "support_request",
+            "reason": "Asked for help with it.",
+        }
+        r = admin.post("/api/admin/dialectics/view", json=body)
+        assert r.status_code == 200, r.text
+        assert r.json()["dialectic"]["text"] == last

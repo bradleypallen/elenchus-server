@@ -44,6 +44,8 @@ API resource, not just swapping a path segment.
 | `GET /api/sessions` | `GET /api/dialectics` | `list_sessions_for_actor` joined with base counts |
 | `GET /api/sessions/{id}` | `GET /api/dialectics/{name}` | `find_session`→base |
 | `POST /api/sessions/{id}/message` | …/message | " |
+| `GET` / `PUT /api/sessions/{id}/text`, `POST …/text/events` | …/text | " |
+| `POST /api/sessions/{id}/positum` | …/positum | " |
 | `POST /api/sessions/{id}/tensions/{tid}` | …/tensions/{tid} | " |
 | `POST /api/sessions/{id}/retract` | …/retract | " |
 | `POST /api/sessions/{id}/derive` | …/derive | " |

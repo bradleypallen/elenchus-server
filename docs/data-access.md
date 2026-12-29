@@ -4,7 +4,7 @@ This page says what Elenchus records about your work, who can see it, and
 under what conditions. It applies to every instance run from this code;
 the people running an instance may add to it, never take away from it.
 
-*Policy version 12 — in force from release 0.22.0: the move log of the structured session is part of what a participant reviews and of what may be published; a request to see or correct your data is logged; each session records the application release it ran under. (Version 11, from 0.21.1: the open release carries, under each participant's code, their screening answers and the dates of their sessions; version 10, from 0.21.0: a study participant has one personal link, to a page of their own — their consent form, each of their sessions, and, once their last session has ended, their own material to look over before anything of theirs is released; an expert judge's consent form and coverage-checklist answers are held on the platform; withdrawal — a participant's or a judge's data is kept or erased through the application, and each withdrawal is logged; and the open release is built from what each participant allowed; version 9, from 0.20.0, put a study participant's consent form on the platform; version 8, from 0.18.0, spelled out what the study team logs about a session — breaks, time given back, the spoken confirmation of consent, and what a participant said; version 7, from 0.17.0, added the interview transcript, read by administrators only, whose audio is never held; version 6, from 0.16.0, added the audit log of sign-ins, exports, views of the key from codes to names, and uploads; version 5, from 0.13.0, added the notice every account holder reads, the research-use choice, and the owner's view of when an administrator looked at a dialectic; version 4, from 0.12.0, added the administrator's deletion; version 3, from 0.11.0, the development study; version 2, from 0.10.0, the administrator's view; version 1, from 0.9.5, had none.)*
+*Policy version 13 — in force from release 0.34.0: every dialectic, and not only a study session, has a text beside the conversation, and each saved draft of it is recorded and is part of what the owner can download, what an administrator sees when they view the dialectic for a stated reason, and what the research export carries for an owner who agreed to it. (Version 12, from 0.22.0: the move log of the structured session is part of what a participant reviews and of what may be published; a request to see or correct your data is logged; each session records the application release it ran under; version 11, from 0.21.1: the open release carries, under each participant's code, their screening answers and the dates of their sessions; version 10, from 0.21.0: a study participant has one personal link, to a page of their own — their consent form, each of their sessions, and, once their last session has ended, their own material to look over before anything of theirs is released; an expert judge's consent form and coverage-checklist answers are held on the platform; withdrawal — a participant's or a judge's data is kept or erased through the application, and each withdrawal is logged; and the open release is built from what each participant allowed; version 9, from 0.20.0, put a study participant's consent form on the platform; version 8, from 0.18.0, spelled out what the study team logs about a session — breaks, time given back, the spoken confirmation of consent, and what a participant said; version 7, from 0.17.0, added the interview transcript, read by administrators only, whose audio is never held; version 6, from 0.16.0, added the audit log of sign-ins, exports, views of the key from codes to names, and uploads; version 5, from 0.13.0, added the notice every account holder reads, the research-use choice, and the owner's view of when an administrator looked at a dialectic; version 4, from 0.12.0, added the administrator's deletion; version 3, from 0.11.0, the development study; version 2, from 0.10.0, the administrator's view; version 1, from 0.9.5, had none.)*
 
 ## The short version
 
@@ -36,15 +36,16 @@ the people running an instance may add to it, never take away from it.
 For every dialectic, whether or not it is part of a study:
 
 - the conversation: what you wrote and what the AI replied;
+- the text you write in the writing panel: every saved draft, and the
+  fact and length of a paste (never its content);
 - your position as it developed: commitments, denials, tensions, and each
   change to them, with the time and whether you or the AI made it;
 - for each exchange with the AI, exactly what was sent and what came
   back, the model that answered, and how long it took;
 - how much the exchange cost in tokens.
 
-For a study session, in addition: the text you write in the writing
-panel (every saved draft), the fact and length of a paste (never its
-content), the time you spent on the task, and your questionnaire answers.
+For a study session, in addition: the time you spent on the task, and
+your questionnaire answers.
 The person running your session also keeps a log of it, under your
 participant code: any break you took and how long it lasted, any time
 given back to you after a technical problem, anything that departed from

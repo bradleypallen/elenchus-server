@@ -130,6 +130,12 @@ curl -b cookies.txt -X POST http://localhost:8741/api/sessions/1/derive \
 curl -b cookies.txt http://localhost:8741/api/sessions
 ```
 
+> Sending a message first, as here, makes a dialectic that is a
+> conversation alone. The web interface begins from a first draft, which
+> then stays beside the conversation: `PUT /api/sessions/{id}/text`
+> (`{"content": "..."}`) saves it, `POST /api/sessions/{id}/positum` opens
+> the dialogue from it, and every later message carries it as last saved.
+
 > The legacy name-keyed routes (`/api/dialectics/{name}/...`) are
 > retained as a compatibility alias — the study-participant flow still
 > uses them — but new clients should use `/api/sessions/{id}`.
